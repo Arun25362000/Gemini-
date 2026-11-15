@@ -468,6 +468,437 @@ export function generateLoanListPdfDoc(options: LoanListPdfOptions): LoanListPdf
   };
 }
 
+export interface SingleLoanRepaymentPdfOptions {
+  loan: Loan;
+  allLoans?: Loan[];
+  loanPayments: LoanPayment[];
+  allUsers: UserProfile[];
+  paidInstallments?: number;
+  totalTenure?: number;
+  remainingTotal?: number;
+  statusLabel?: string;
+}
+
+export interface SingleLoanRepaymentPdfResult {
+  doc: jsPDF;
+  fileName: string;
+}
+
+/**
+ * Generates an A4 Portrait print-ready Loan Repayment Record for a single loan,
+ * separating Regular Principal, Extra Principal Paid, and Interest Paid with full reconciliation.
+ */
+export function generateSingleLoanRepaymentRecordPdfDoc(
+  options: SingleLoanRepaymentPdfOptions
+): SingleLoanRepaymentPdfResult {
+  const {
+    loan,
+    allLoans = [],
+    loanPayments,
+    allUsers,
+    paidInstallments: passedPaidInstallments,
+    totalTenure: passedTotalTenure,
+    remainingTotal: passedRemainingTotal,
+    statusLabel
+  } = options;
+
+  const now = new Date();
+  const exportDateStr = format(now, 'dd-MMM-yyyy hh:mm a');
+
+  const targetUser = allUsers.find(
+    u =>
+      (loan.userId && u.uid === loan.userId) ||
+      (loan.userEmail && u.email?.toLowerCase().trim() === loan.userEmail.toLowerCase().trim()) ||
+      (isPraneshMember(loan) && isPraneshMember(u))
+  );
+
+  const rawName = targetUser?.displayName || (loan as any).userName || loan.userEmail?.split('@')[0] || 'Member';
+  const memberPhone = targetUser?.phoneNumber || (targetUser as any)?.phone || (loan as any).phoneNumber || '-';
+  const memberEmail = targetUser?.email || loan.userEmail || '-';
+  const memberName = getSafeMemberDisplayName(targetUser || rawName, memberPhone, memberEmail) || rawName;
+
+  // Chronological loan sequence number (L#1, L#2, ...)
+  const getSanctionTime = (l: Loan): number => {
+    if (l.approvedAt?.toDate) return l.approvedAt.toDate().getTime();
+    if (l.approvedAt?.seconds) return l.approvedAt.seconds * 1000;
+    if (l.approvedAt instanceof Date) return l.approvedAt.getTime();
+    if (typeof l.approvedAt === 'string') {
+      const d = new Date(l.approvedAt);
+      if (!isNaN(d.getTime())) return d.getTime();
+    }
+    if (l.createdAt?.toDate) return l.createdAt.toDate().getTime();
+    if (l.createdAt?.seconds) return l.createdAt.seconds * 1000;
+    return 0;
+  };
+  const sourceLoans = allLoans.length > 0 ? allLoans : [loan];
+  const userLoans = sourceLoans.filter(
+    other =>
+      (other.status === 'approved' || other.status === 'paid') &&
+      (
+        (loan.userId && other.userId === loan.userId) ||
+        (loan.userEmail && other.userEmail && other.userEmail.toLowerCase().trim() === loan.userEmail.toLowerCase().trim()) ||
+        (targetUser &&
+          ((other.userId && other.userId === targetUser.uid) ||
+            (other.userEmail && targetUser.email && other.userEmail.toLowerCase().trim() === targetUser.email.toLowerCase().trim())))
+      )
+  );
+  const sortedUserLoans = [...userLoans].sort((a, b) => getSanctionTime(a) - getSanctionTime(b));
+  const seqIdx = sortedUserLoans.findIndex(l => l.id === loan.id);
+  const seqNum = seqIdx >= 0 ? seqIdx + 1 : 1;
+
+  const sanctionMs = getSanctionTime(loan);
+  const sanctionDateStr = sanctionMs > 0 ? format(new Date(sanctionMs), 'dd-MMM-yyyy') : '-';
+  const refCode = `LN-${(loan.id || 'RECORD').slice(-6).toUpperCase()}`;
+
+  // Payments belonging to this specific loan
+  const paidPayments = loanPayments.filter(p => p.loanId === loan.id && p.status === 'paid');
+
+  const isExtraPayment = (p: LoanPayment): boolean => {
+    if (p.isExtraPrincipal) return true;
+    const note = ((p as any).note || '').toLowerCase();
+    return note.includes('additional principal');
+  };
+
+  let regularPrincipalPaid = 0;
+  let extraPrincipalPaid = 0;
+  let totalInterestPaid = 0;
+
+  const sortedPayments = [...paidPayments].sort((a, b) => {
+    const ymA = (a.year || 0) * 100 + (a.month || 0);
+    const ymB = (b.year || 0) * 100 + (b.month || 0);
+    if (ymA !== ymB) return ymA - ymB;
+    const extraA = isExtraPayment(a) ? 1 : 0;
+    const extraB = isExtraPayment(b) ? 1 : 0;
+    if (extraA !== extraB) return extraA - extraB;
+    const tA = a.timestamp?.seconds || (a.timestamp?.toDate ? a.timestamp.toDate().getTime() / 1000 : 0);
+    const tB = b.timestamp?.seconds || (b.timestamp?.toDate ? b.timestamp.toDate().getTime() / 1000 : 0);
+    return tA - tB;
+  });
+
+  const MONTH_NAMES = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  const ledgerRows = sortedPayments.map((p, idx) => {
+    const amt = Number(p.amount) || 0;
+    const intr = Number(p.interest) || 0;
+    const isExtra = isExtraPayment(p);
+    const regPrin = isExtra ? 0 : amt;
+    const extPrin = isExtra ? amt : 0;
+
+    regularPrincipalPaid += regPrin;
+    extraPrincipalPaid += extPrin;
+    totalInterestPaid += intr;
+
+    let pDate = '-';
+    if (p.timestamp?.toDate) pDate = format(p.timestamp.toDate(), 'dd-MMM-yyyy');
+    else if (p.timestamp?.seconds) pDate = format(new Date(p.timestamp.seconds * 1000), 'dd-MMM-yyyy');
+    else if (p.timestamp instanceof Date) pDate = format(p.timestamp, 'dd-MMM-yyyy');
+    else if ((p as any).approvedAt?.toDate) pDate = format((p as any).approvedAt.toDate(), 'dd-MMM-yyyy');
+
+    const periodStr =
+      p.month && p.year && MONTH_NAMES[p.month]
+        ? `${MONTH_NAMES[p.month]} ${p.year}`
+        : '-';
+
+    const typeLabel = isExtra
+      ? 'Extra Principal'
+      : (p as any).isSettlement
+        ? 'Settlement'
+        : p.isAdvance
+          ? 'Advance EMI'
+          : 'Regular EMI';
+
+    const mode = (p.paymentMode || p.paymentMethod || (p as any).mode || '-').toUpperCase();
+
+    return [
+      String(idx + 1),
+      periodStr,
+      pDate,
+      typeLabel,
+      mode,
+      `Rs. ${regPrin.toLocaleString('en-IN')}`,
+      `Rs. ${extPrin.toLocaleString('en-IN')}`,
+      `Rs. ${intr.toLocaleString('en-IN')}`,
+      `Rs. ${(amt + intr).toLocaleString('en-IN')}`
+    ];
+  });
+
+  const totalPrincipalPaid = regularPrincipalPaid + extraPrincipalPaid;
+  const grandTotalPaid = totalPrincipalPaid + totalInterestPaid;
+  const sanctionedPrincipal = Number(loan.approvedAmount || loan.amount || 0);
+  const remainingPrincipal = Math.max(0, sanctionedPrincipal - totalPrincipalPaid);
+
+  // Accurate fallback installment count if not provided
+  const paidInstallmentMonths = new Set<string>();
+  let fallbackPaidCount = 0;
+  paidPayments
+    .filter(p => !isExtraPayment(p))
+    .forEach(p => {
+      if (p.isAdvance && Array.isArray(p.coveredMonths) && p.coveredMonths.length > 0) {
+        p.coveredMonths.forEach((cm: any) => {
+          if (cm?.year && cm?.month) paidInstallmentMonths.add(`${cm.year}-${cm.month}`);
+          else fallbackPaidCount += 1;
+        });
+      } else if (p.year && p.month) {
+        paidInstallmentMonths.add(`${p.year}-${p.month}`);
+      } else {
+        fallbackPaidCount += 1;
+      }
+    });
+  const computedPaidInstallments = paidInstallmentMonths.size + fallbackPaidCount;
+  const totalTenure = passedTotalTenure ?? (loan.installments || 10);
+  const paidInstallments = passedPaidInstallments ?? computedPaidInstallments;
+
+  // Remaining total balance (Principal + projected future 0.5% interest) if not provided
+  let remainingTotal = passedRemainingTotal;
+  if (remainingTotal === undefined) {
+    let remTotal = 0;
+    if (remainingPrincipal > 0) {
+      const remInst = Math.ceil(remainingPrincipal / 5000);
+      for (let i = 0; i < remInst; i++) {
+        const curBal = remainingPrincipal - i * 5000;
+        const nextInt = Math.round(Math.max(0, curBal * 0.005));
+        const nextPrin = i === remInst - 1 ? (remainingPrincipal % 5000 || 5000) : 5000;
+        remTotal += nextPrin + nextInt;
+      }
+    }
+    remainingTotal = remTotal;
+  }
+
+  const effectiveStatus = statusLabel || (loan.status === 'paid' || remainingPrincipal <= 0 ? 'Closed' : 'Active');
+
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4'
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const marginX = 12;
+  const availWidth = pageWidth - marginX * 2;
+
+  // Header
+  doc.setFontSize(17);
+  doc.setTextColor(30, 27, 75);
+  doc.setFont('helvetica', 'bold');
+  doc.text('UNNATI TRUST (R)', pageWidth / 2, 15, { align: 'center' });
+
+  doc.setFontSize(11.5);
+  doc.setTextColor(79, 70, 229);
+  doc.setFont('helvetica', 'bold');
+  doc.text('INDIVIDUAL LOAN REPAYMENT RECORD', pageWidth / 2, 21.5, { align: 'center' });
+
+  doc.setFontSize(8.2);
+  doc.setTextColor(71, 85, 105);
+  doc.setFont('helvetica', 'normal');
+  doc.text(
+    `Ref: ${refCode}   •   Slot: L#${seqNum}   •   Sanctioned: ${sanctionDateStr}   •   Printed: ${exportDateStr}`,
+    pageWidth / 2,
+    27,
+    { align: 'center' }
+  );
+
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.45);
+  doc.line(marginX, 30, pageWidth - marginX, 30);
+
+  // Borrower & Loan Summary Table
+  autoTable(doc, {
+    startY: 33,
+    margin: { left: marginX, right: marginX },
+    theme: 'grid',
+    styles: {
+      font: 'helvetica',
+      fontSize: 8.5,
+      cellPadding: 2.5,
+      lineColor: [226, 232, 240],
+      lineWidth: 0.25,
+      textColor: [30, 41, 59]
+    },
+    body: [
+      [
+        { content: 'Borrower:', styles: { fontStyle: 'bold', fillColor: [248, 250, 252], cellWidth: 32 } },
+        { content: `${memberName} (L#${seqNum})`, styles: { fontStyle: 'bold', cellWidth: 61 } },
+        { content: 'Sanctioned Principal:', styles: { fontStyle: 'bold', fillColor: [248, 250, 252], cellWidth: 36 } },
+        { content: `Rs. ${sanctionedPrincipal.toLocaleString('en-IN')}`, styles: { fontStyle: 'bold' } }
+      ],
+      [
+        { content: 'Phone / Email:', styles: { fontStyle: 'bold', fillColor: [248, 250, 252] } },
+        { content: `${memberPhone}${memberEmail && memberEmail !== '-' ? ` / ${memberEmail}` : ''}` },
+        { content: 'Installment Progress:', styles: { fontStyle: 'bold', fillColor: [248, 250, 252] } },
+        { content: `${paidInstallments} / ${totalTenure} Paid`, styles: { fontStyle: 'bold' } }
+      ],
+      [
+        { content: 'Current Status:', styles: { fontStyle: 'bold', fillColor: [248, 250, 252] } },
+        { content: effectiveStatus.toUpperCase(), styles: { fontStyle: 'bold', textColor: [79, 70, 229] } },
+        { content: 'Remaining Principal:', styles: { fontStyle: 'bold', fillColor: [248, 250, 252] } },
+        {
+          content: `Rs. ${remainingPrincipal.toLocaleString('en-IN')} (Est. Due: Rs. ${remainingTotal.toLocaleString('en-IN')})`,
+          styles: { fontStyle: 'bold', textColor: remainingPrincipal === 0 ? [5, 150, 105] : [190, 18, 60] }
+        }
+      ]
+    ]
+  });
+
+  const afterInfoY = ((doc as any).lastAutoTable?.finalY || 56) + 4;
+
+  // 4 Exact Summary Cards: Regular Principal, Extra Principal Paid, Interest Paid, Total Paid
+  const cardGap = 3;
+  const cardW = (availWidth - cardGap * 3) / 4;
+  const cardH = 15;
+  const metricCards = [
+    {
+      label: 'REGULAR PRINCIPAL',
+      value: `Rs. ${regularPrincipalPaid.toLocaleString('en-IN')}`,
+      bg: [238, 242, 255],
+      border: [199, 210, 254],
+      text: [67, 56, 202]
+    },
+    {
+      label: 'EXTRA PRINCIPAL PAID',
+      value: `Rs. ${extraPrincipalPaid.toLocaleString('en-IN')}`,
+      bg: [245, 243, 255],
+      border: [221, 214, 254],
+      text: [109, 40, 217]
+    },
+    {
+      label: 'INTEREST PAID',
+      value: `Rs. ${totalInterestPaid.toLocaleString('en-IN')}`,
+      bg: [255, 251, 235],
+      border: [253, 230, 138],
+      text: [180, 83, 9]
+    },
+    {
+      label: 'TOTAL AMOUNT PAID',
+      value: `Rs. ${grandTotalPaid.toLocaleString('en-IN')}`,
+      bg: [236, 253, 245],
+      border: [167, 243, 208],
+      text: [4, 120, 87]
+    }
+  ];
+
+  metricCards.forEach((mc, i) => {
+    const cx = marginX + i * (cardW + cardGap);
+    doc.setFillColor(mc.bg[0], mc.bg[1], mc.bg[2]);
+    doc.setDrawColor(mc.border[0], mc.border[1], mc.border[2]);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(cx, afterInfoY, cardW, cardH, 1.8, 1.8, 'FD');
+
+    doc.setFontSize(6.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(100, 116, 139);
+    doc.text(mc.label, cx + cardW / 2, afterInfoY + 5, { align: 'center' });
+
+    doc.setFontSize(9.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(mc.text[0], mc.text[1], mc.text[2]);
+    doc.text(mc.value, cx + cardW / 2, afterInfoY + 11.5, { align: 'center' });
+  });
+
+  // Reconciliation Note
+  const reconY = afterInfoY + cardH + 4.5;
+  doc.setFontSize(7.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    `Principal Reconciliation: Regular (Rs. ${regularPrincipalPaid.toLocaleString('en-IN')}) + Extra (Rs. ${extraPrincipalPaid.toLocaleString('en-IN')}) = Total Principal Paid (Rs. ${totalPrincipalPaid.toLocaleString('en-IN')})`,
+    pageWidth / 2,
+    reconY,
+    { align: 'center' }
+  );
+
+  // Payment-by-Payment Repayment Ledger Table
+  autoTable(doc, {
+    startY: reconY + 3,
+    margin: { left: marginX, right: marginX },
+    head: [['#', 'Period', 'Payment Date', 'Type', 'Mode', 'Regular Prin.', 'Extra Prin.', 'Interest', 'Total Paid']],
+    body: ledgerRows.length > 0 ? ledgerRows : [['-', 'No repayments recorded yet', '-', '-', '-', 'Rs. 0', 'Rs. 0', 'Rs. 0', 'Rs. 0']],
+    foot: [
+      [
+        'TOTAL',
+        `${paidPayments.length} Txn(s)`,
+        '-',
+        '-',
+        '-',
+        `Rs. ${regularPrincipalPaid.toLocaleString('en-IN')}`,
+        `Rs. ${extraPrincipalPaid.toLocaleString('en-IN')}`,
+        `Rs. ${totalInterestPaid.toLocaleString('en-IN')}`,
+        `Rs. ${grandTotalPaid.toLocaleString('en-IN')}`
+      ]
+    ],
+    theme: 'striped',
+    showHead: 'everyPage',
+    showFoot: 'lastPage',
+    styles: {
+      font: 'helvetica',
+      fontSize: 7.8,
+      cellPadding: 2.1,
+      lineColor: [226, 232, 240],
+      lineWidth: 0.2,
+      textColor: [30, 41, 59],
+      valign: 'middle'
+    },
+    headStyles: {
+      fillColor: [30, 27, 75],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: 7.8,
+      halign: 'center'
+    },
+    footStyles: {
+      fillColor: [241, 245, 249],
+      textColor: [15, 23, 42],
+      fontStyle: 'bold',
+      fontSize: 8,
+      lineWidth: 0.3,
+      lineColor: [203, 213, 225]
+    },
+    columnStyles: {
+      0: { cellWidth: 10, halign: 'center' },
+      1: { cellWidth: 21, halign: 'left', fontStyle: 'bold' },
+      2: { cellWidth: 23, halign: 'center' },
+      3: { cellWidth: 26, halign: 'center' },
+      4: { cellWidth: 16, halign: 'center' },
+      5: { cellWidth: 23, halign: 'right' },
+      6: { cellWidth: 22, halign: 'right' },
+      7: { cellWidth: 20, halign: 'right' },
+      8: { cellWidth: 25, halign: 'right', fontStyle: 'bold' }
+    },
+    didParseCell: (data) => {
+      if (data.section === 'foot' && data.column.index >= 5) {
+        data.cell.styles.halign = 'right';
+      }
+      if (data.section === 'body' && data.column.index === 3) {
+        const text = String(data.cell.raw || '');
+        if (text === 'Extra Principal') {
+          data.cell.styles.textColor = [109, 40, 217];
+          data.cell.styles.fontStyle = 'bold';
+        } else if (text === 'Regular EMI') {
+          data.cell.styles.textColor = [5, 150, 105];
+          data.cell.styles.fontStyle = 'bold';
+        }
+      }
+    },
+    didDrawPage: () => {
+      doc.setFontSize(7.5);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(148, 163, 184);
+      doc.text('Confidential • Unnati Trust (R) Official Loan Repayment Record', marginX, pageHeight - 7);
+      doc.text(
+        `Page ${(doc as any).internal.getNumberOfPages()}`,
+        pageWidth - marginX,
+        pageHeight - 7,
+        { align: 'right' }
+      );
+    }
+  });
+
+  const safeSlug = memberName.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'Member';
+  const fileName = `Unnati_Loan_Repayment_${safeSlug}_L${seqNum}_${format(now, 'ddMMMyyyy')}.pdf`;
+
+  return { doc, fileName };
+}
+
 import { universalQuickPrintPdf } from './printService';
 
 /**

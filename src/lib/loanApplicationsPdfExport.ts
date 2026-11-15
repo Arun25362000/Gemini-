@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { format } from 'date-fns';
-import { Loan, UserProfile } from '../types';
+import { Loan, LoanPayment, UserProfile } from '../types';
 import { getSafeMemberDisplayName, normalizePhoneNumber, isPraneshMember } from './utils';
 
 export interface LoanApplicationsPdfOptions {
@@ -380,5 +380,267 @@ export function generateLoanApplicationsPdfDoc(options: LoanApplicationsPdfOptio
       closedAmount
     }
   };
+}
+
+export interface SingleLoanApplicationPdfOptions {
+  loan: Loan;
+  allLoans?: Loan[];
+  allUsers: UserProfile[];
+  loanPayments?: LoanPayment[];
+}
+
+export interface SingleLoanApplicationPdfResult {
+  doc: jsPDF;
+  fileName: string;
+}
+
+export function generateSingleLoanApplicationPdfDoc(
+  options: SingleLoanApplicationPdfOptions
+): SingleLoanApplicationPdfResult {
+  const { loan, allLoans = [], allUsers, loanPayments = [] } = options;
+  const now = new Date();
+  const exportDateStr = format(now, 'dd-MMM-yyyy hh:mm a');
+
+  const targetUser = allUsers.find(
+    u => (loan.userId && u.uid === loan.userId) ||
+         (loan.userEmail && u.email?.toLowerCase().trim() === loan.userEmail.toLowerCase().trim()) ||
+         (isPraneshMember(loan) && isPraneshMember(u))
+  );
+
+  const rawPhone = targetUser?.phoneNumber || (targetUser as any)?.phone || (loan as any).phoneNumber || '-';
+  const memberEmail = targetUser?.email || loan.userEmail || '-';
+  const rawName = targetUser?.displayName || (loan as any).userName || (loan.userEmail ? loan.userEmail.split('@')[0] : 'Member');
+  const memberName = getSafeMemberDisplayName(rawName, rawPhone, memberEmail) || rawName;
+
+  // Determine chronological L# sequence number across member's loans
+  const sourceLoans = allLoans.length > 0 ? allLoans : [loan];
+  const userLoans = sourceLoans.filter(other =>
+    (loan.userId && other.userId === loan.userId) ||
+    (loan.userEmail && other.userEmail && other.userEmail.toLowerCase().trim() === loan.userEmail.toLowerCase().trim()) ||
+    (targetUser && (
+      (other.userId && (other.userId === targetUser.uid || other.userId === targetUser.id)) ||
+      (other.userEmail && targetUser.email && other.userEmail.toLowerCase().trim() === targetUser.email.toLowerCase().trim())
+    ))
+  );
+  const parseD = (item: Loan) => {
+    const itemAny = item as any;
+    const dates = [
+      item.approvedAt?.toDate ? item.approvedAt.toDate() : (item.approvedAt?.seconds ? new Date(item.approvedAt.seconds * 1000) : null),
+      item.createdAt?.toDate ? item.createdAt.toDate() : (item.createdAt?.seconds ? new Date(item.createdAt.seconds * 1000) : null),
+      itemAny.loanDate ? new Date(itemAny.loanDate) : null,
+      itemAny.date ? new Date(itemAny.date) : null
+    ].filter(Boolean) as Date[];
+    return dates.length > 0 ? Math.max(...dates.map(d => d.getTime())) : 0;
+  };
+  const sortedUserLoans = [...userLoans].sort((a, b) => parseD(a) - parseD(b));
+  const seqIdx = sortedUserLoans.findIndex(item => item.id === loan.id);
+  const seqNum = seqIdx >= 0 ? seqIdx + 1 : 1;
+
+  const formatPdfDate = (val: any): string => {
+    if (!val) return '-';
+    let d: Date | null = null;
+    if (val?.toDate) d = val.toDate();
+    else if (val?.seconds) d = new Date(val.seconds * 1000);
+    else d = new Date(val);
+    return d && !isNaN(d.getTime()) ? format(d, 'dd-MMM-yyyy hh:mm a') : '-';
+  };
+
+  const appDateStr = formatPdfDate(loan.createdAt || loan.approvedAt);
+  const sanctionDateStr = (loan.status === 'approved' || loan.status === 'paid') && loan.approvedAt
+    ? formatPdfDate(loan.approvedAt)
+    : '-';
+
+  const loanAmt = loan.approvedAmount || loan.amount || 0;
+  const installments = loan.installments || 10;
+  const details = loan.details && loan.details.trim() ? loan.details.trim() : 'General Purpose';
+  const mode = loan.paymentMode || (loan as any).paymentMethod || (loan as any).disbursalMode || 'Pending';
+
+  let statusText = 'ACTIVE';
+  if (loan.status === 'paid') statusText = 'SETTLED (CLOSED)';
+  else if (loan.status === 'approved') statusText = 'ACTIVE';
+  else if (loan.status === 'pending') statusText = 'PENDING';
+  else if (loan.status === 'declined') statusText = 'DECLINED';
+  else if (loan.status) statusText = String(loan.status).toUpperCase();
+
+  const refCode = `LN-${(loan.id || 'RECORD').slice(-6).toUpperCase()}`;
+
+  // Repayment summary for this specific loan
+  const paidPayments = loanPayments.filter(p => p.loanId === loan.id && p.status === 'paid');
+  const paidInstallmentMonths = new Set<string>();
+  let fallbackPaidCount = 0;
+  paidPayments
+    .filter(p => !p.isExtraPrincipal)
+    .forEach(p => {
+      if (p.isAdvance && Array.isArray(p.coveredMonths) && p.coveredMonths.length > 0) {
+        p.coveredMonths.forEach((cm: any) => {
+          if (cm?.year && cm?.month) {
+            paidInstallmentMonths.add(`${cm.year}-${cm.month}`);
+          } else {
+            fallbackPaidCount += 1;
+          }
+        });
+      } else if (p.year && p.month) {
+        paidInstallmentMonths.add(`${p.year}-${p.month}`);
+      } else {
+        fallbackPaidCount += 1;
+      }
+    });
+  const paidInstallmentsCount = paidInstallmentMonths.size + fallbackPaidCount;
+  const principalRepaid = paidPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
+  const interestPaid = paidPayments.reduce((sum, p) => sum + (p.interest || 0), 0);
+  const remainingPrincipal = Math.max(0, loanAmt - principalRepaid);
+
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4'
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const marginX = 16;
+
+  // Header
+  doc.setFontSize(18);
+  doc.setTextColor(30, 27, 75);
+  doc.setFont('helvetica', 'bold');
+  doc.text('UNNATI TRUST (R)', pageWidth / 2, 18, { align: 'center' });
+
+  doc.setFontSize(12);
+  doc.setTextColor(79, 70, 229);
+  doc.setFont('helvetica', 'bold');
+  doc.text('LOAN APPLICATION RECORD', pageWidth / 2, 25, { align: 'center' });
+
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  doc.setFont('helvetica', 'normal');
+  doc.text(
+    `Ref: ${refCode}   •   Loan Slot: L#${seqNum}   •   Printed: ${exportDateStr}`,
+    pageWidth / 2,
+    31,
+    { align: 'center' }
+  );
+
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.5);
+  doc.line(marginX, 35, pageWidth - marginX, 35);
+
+  // Highlight Summary Strip
+  const stripY = 40;
+  const stripW = (pageWidth - marginX * 2 - 8) / 3;
+  const cards = [
+    { label: 'APPLICANT', value: `${memberName} (L#${seqNum})`, bg: [238, 242, 255], border: [199, 210, 254], text: [30, 27, 75] },
+    { label: 'LOAN AMOUNT', value: `Rs. ${loanAmt.toLocaleString('en-IN')}`, bg: [236, 253, 245], border: [167, 243, 208], text: [4, 120, 87] },
+    { label: 'APPLICATION STATUS', value: statusText, bg: [248, 250, 252], border: [203, 213, 225], text: [15, 23, 42] }
+  ];
+
+  cards.forEach((c, i) => {
+    const x = marginX + i * (stripW + 4);
+    doc.setFillColor(c.bg[0], c.bg[1], c.bg[2]);
+    doc.setDrawColor(c.border[0], c.border[1], c.border[2]);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(x, stripY, stripW, 16, 2, 2, 'FD');
+
+    doc.setFontSize(7);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(100, 116, 139);
+    doc.text(c.label, x + stripW / 2, stripY + 5.5, { align: 'center' });
+
+    doc.setFontSize(9.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(c.text[0], c.text[1], c.text[2]);
+    doc.text(c.value, x + stripW / 2, stripY + 12, { align: 'center', maxWidth: stripW - 4 });
+  });
+
+  // Details Table
+  const detailRows: [string, string][] = [
+    ['Applicant Name', `${memberName} (L#${seqNum})`],
+    ['Phone Number', String(rawPhone)],
+    ['Email Address', String(memberEmail)],
+    ['Application Reference', `${refCode}${loan.id ? ` (${loan.id})` : ''}`],
+    ['Application Date', appDateStr],
+    ...(sanctionDateStr !== '-' ? [['Sanction / Approval Date', sanctionDateStr] as [string, string]] : []),
+    ['Requested / Approved Amount', `Rs. ${loanAmt.toLocaleString('en-IN')}`],
+    ['Loan Tenure', `${installments} Months`],
+    ['Interest Rate', '0.5% per month (Reducing Balance)'],
+    ['Payment / Disbursal Mode', String(mode)],
+    ['Status', statusText],
+    ['Purpose / Details', details],
+    ...(loan.status === 'declined' && loan.declineReason ? [['Admin Comment', loan.declineReason] as [string, string]] : [])
+  ];
+
+  autoTable(doc, {
+    startY: 62,
+    margin: { left: marginX, right: marginX },
+    head: [['Application Field', 'Recorded Value']],
+    body: detailRows,
+    theme: 'grid',
+    styles: {
+      font: 'helvetica',
+      fontSize: 9.5,
+      cellPadding: 3.5,
+      lineColor: [226, 232, 240],
+      lineWidth: 0.25,
+      textColor: [30, 41, 59],
+      valign: 'middle'
+    },
+    headStyles: {
+      fillColor: [30, 27, 75],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: 9.5
+    },
+    columnStyles: {
+      0: { cellWidth: 62, fontStyle: 'bold', fillColor: [248, 250, 252], textColor: [51, 65, 85] },
+      1: { cellWidth: 'auto', textColor: [15, 23, 42] }
+    }
+  });
+
+  // Optional Repayment Snapshot Table if repayments exist
+  if (paidPayments.length > 0 || loan.status === 'approved' || loan.status === 'paid') {
+    const afterTableY = ((doc as any).lastAutoTable?.finalY || 170) + 8;
+    autoTable(doc, {
+      startY: afterTableY,
+      margin: { left: marginX, right: marginX },
+      head: [['Repayment Snapshot', 'Amount / Count']],
+      body: [
+        ['Installments Paid', `${paidInstallmentsCount} payment(s)`],
+        ['Principal Repaid', `Rs. ${principalRepaid.toLocaleString('en-IN')}`],
+        ['Interest Paid', `Rs. ${interestPaid.toLocaleString('en-IN')}`],
+        ['Remaining Principal Balance', `Rs. ${remainingPrincipal.toLocaleString('en-IN')}`]
+      ],
+      theme: 'grid',
+      styles: {
+        font: 'helvetica',
+        fontSize: 9,
+        cellPadding: 3,
+        lineColor: [226, 232, 240],
+        lineWidth: 0.25,
+        textColor: [30, 41, 59]
+      },
+      headStyles: {
+        fillColor: [79, 70, 229],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+        fontSize: 9
+      },
+      columnStyles: {
+        0: { cellWidth: 62, fontStyle: 'bold', fillColor: [248, 250, 252], textColor: [51, 65, 85] },
+        1: { cellWidth: 'auto', fontStyle: 'bold' }
+      }
+    });
+  }
+
+  // Footer
+  doc.setFontSize(8);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(148, 163, 184);
+  doc.text('Confidential • Unnati Trust (R) Official Loan Application Record', marginX, pageHeight - 10);
+  doc.text('Page 1', pageWidth - marginX, pageHeight - 10, { align: 'right' });
+
+  const safeSlug = memberName.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'Member';
+  const fileName = `Unnati_Loan_App_${safeSlug}_L${seqNum}_${format(now, 'ddMMMyyyy')}.pdf`;
+
+  return { doc, fileName };
 }
 

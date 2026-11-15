@@ -46,11 +46,11 @@ import {
   isExemptAdministrator,
   launchWhatsApp,
 } from './lib/pushNotificationService';
-import { generateLoanListPdfDoc, quickPrintLoanPdf } from './lib/loanPdfExport';
+import { generateLoanListPdfDoc, generateSingleLoanRepaymentRecordPdfDoc, quickPrintLoanPdf } from './lib/loanPdfExport';
 import { generateMonthlyCollectionPdfDoc } from './lib/monthlyCollectionPdfExport';
 import { generateMemberDetailsPdfDoc } from './lib/memberDetailsPdfExport';
 import { generateLoanProjectionPdfDoc } from './lib/loanProjectionPdfExport';
-import { generateLoanApplicationsPdfDoc } from './lib/loanApplicationsPdfExport';
+import { generateLoanApplicationsPdfDoc, generateSingleLoanApplicationPdfDoc } from './lib/loanApplicationsPdfExport';
 import { 
   generatePaymentReceiptPdfDoc, 
   downloadPaymentReceiptPdf, 
@@ -8507,6 +8507,50 @@ ${scheduleHighlights}
     }
   };
 
+  const printSingleLoanApplication = (loan: Loan) => {
+    try {
+      const { doc, fileName } = generateSingleLoanApplicationPdfDoc({
+        loan,
+        allLoans: loans,
+        allUsers,
+        loanPayments
+      });
+      quickPrintLoanPdf(doc, fileName, 'Loan Application Record');
+      notify('info', 'Opening print preview for loan application record...');
+    } catch (err: any) {
+      console.error('Failed to print loan application record:', err);
+      notify('error', `Failed to print loan application record: ${err?.message || 'Unknown error'}`);
+    }
+  };
+
+  const printSingleLoanRepaymentRecord = (
+    loan: Loan,
+    meta?: {
+      paidInstallments?: number;
+      totalTenure?: number;
+      remainingTotal?: number;
+      statusLabel?: string;
+    }
+  ) => {
+    try {
+      const { doc, fileName } = generateSingleLoanRepaymentRecordPdfDoc({
+        loan,
+        allLoans: loans,
+        loanPayments,
+        allUsers,
+        paidInstallments: meta?.paidInstallments,
+        totalTenure: meta?.totalTenure,
+        remainingTotal: meta?.remainingTotal,
+        statusLabel: meta?.statusLabel
+      });
+      quickPrintLoanPdf(doc, fileName, 'Loan Repayment Record');
+      notify('info', 'Opening print preview for loan repayment record...');
+    } catch (err: any) {
+      console.error('Failed to print loan repayment record:', err);
+      notify('error', `Failed to print loan repayment record: ${err?.message || 'Unknown error'}`);
+    }
+  };
+
   const calculateDividends = () => {
     const totalInterestEarned = loanPayments.filter(p => p.status === 'paid').reduce((acc, p) => acc + p.interest, 0);
     const totalMembers = allUsers.length;
@@ -11992,6 +12036,15 @@ ${scheduleHighlights}
                                         {showActions && (
                                           <td className="px-3 sm:px-3.5 py-3 text-right">
                                             <div className="flex items-center justify-end gap-1.5">
+                                              <button
+                                                type="button"
+                                                onClick={() => printSingleLoanApplication(l)}
+                                                className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 active:scale-95 text-blue-600 border border-blue-200/90 transition-all shadow-2xs cursor-pointer"
+                                                title="Print Loan Application Record"
+                                                aria-label="Print Loan Application Record"
+                                              >
+                                                <Printer className="w-3.5 h-3.5" />
+                                              </button>
                                               {(hasRepayments || l.status === 'paid') ? (
                                                 <button 
                                                   onClick={() => {
@@ -12096,8 +12149,8 @@ ${scheduleHighlights}
                                   )}>
                                     {isOldestPending ? 'FCFS PRIORITY' : `#${idx + 1}`}
                                   </div>
-                                  <div className="flex items-center justify-between mb-4">
-                                    <div className="flex flex-col">
+                                  <div className="flex items-start justify-between gap-2 mb-4 pt-1">
+                                    <div className="flex flex-col min-w-0">
                                       <div className="flex items-center gap-2 flex-wrap">
                                         <span className="text-sm font-bold text-slate-900">{getSafeMemberDisplayName(targetUser, l.phoneNumber, l.userEmail) || targetUser?.displayName || l.userName || l.userEmail?.split('@')[0]}</span>
                                           <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
@@ -12108,29 +12161,43 @@ ${scheduleHighlights}
                                         {l.createdAt?.toDate ? format(l.createdAt.toDate(), 'MMM dd, yyyy') : 'Just now'}
                                       </span>
                                     </div>
-                                    {l.status === 'pending' ? (
-                                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200/90 shadow-2xs">
-                                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
-                                        <Clock className="w-2.5 h-2.5 text-amber-600 animate-pulse shrink-0" />
-                                        <span>Pending</span>
-                                      </span>
-                                    ) : l.status === 'approved' ? (
-                                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/90 shadow-2xs">
-                                        <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 shrink-0" />
-                                        <Activity className="w-2.5 h-2.5 text-indigo-600 shrink-0" />
-                                        <span>Active</span>
-                                      </span>
-                                    ) : l.status === 'paid' ? (
-                                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/90 shadow-2xs dark:bg-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600">
-                                        <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                        <span>SETTLED</span>
-                                      </span>
-                                    ) : (
-                                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200/90 shadow-2xs">
-                                        <XCircle className="w-2.5 h-2.5 text-rose-600 shrink-0" />
-                                        <span>{l.status === 'declined' ? 'Declined' : ((l.status as any)?.toUpperCase?.() || 'Declined')}</span>
-                                      </span>
-                                    )}
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      {l.status === 'pending' ? (
+                                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200/90 shadow-2xs">
+                                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+                                          <Clock className="w-2.5 h-2.5 text-amber-600 animate-pulse shrink-0" />
+                                          <span>Pending</span>
+                                        </span>
+                                      ) : l.status === 'approved' ? (
+                                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/90 shadow-2xs">
+                                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 shrink-0" />
+                                          <Activity className="w-2.5 h-2.5 text-indigo-600 shrink-0" />
+                                          <span>Active</span>
+                                        </span>
+                                      ) : l.status === 'paid' ? (
+                                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/90 shadow-2xs dark:bg-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600">
+                                          <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                          <span>SETTLED</span>
+                                        </span>
+                                      ) : (
+                                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200/90 shadow-2xs">
+                                          <XCircle className="w-2.5 h-2.5 text-rose-600 shrink-0" />
+                                          <span>{l.status === 'declined' ? 'Declined' : ((l.status as any)?.toUpperCase?.() || 'Declined')}</span>
+                                        </span>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          printSingleLoanApplication(l);
+                                        }}
+                                        className="p-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 active:scale-95 text-blue-600 border border-blue-200/90 transition-all shadow-2xs cursor-pointer"
+                                        title="Print Loan Application Record"
+                                        aria-label="Print Loan Application Record"
+                                      >
+                                        <Printer className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
                                   </div>
                                   
                                   <div className="mb-4 grid grid-cols-3 gap-2 bg-slate-50/80 p-3 rounded-2xl border border-slate-100">
@@ -12644,6 +12711,32 @@ ${scheduleHighlights}
                                                    )}
                                                 </div>
                                               )}
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  printSingleLoanRepaymentRecord(l, {
+                                                    paidInstallments,
+                                                    totalTenure,
+                                                    remainingTotal,
+                                                    statusLabel: isSettledTable
+                                                      ? 'Closed'
+                                                      : (isPaidThisMonth || isFullyPaid)
+                                                        ? 'PAID'
+                                                        : isPendingThisMonth
+                                                          ? 'AWAITING APPROVAL'
+                                                          : loanStartsFuture
+                                                            ? `STARTS ${startsMonthLabel}`
+                                                            : isLate
+                                                              ? 'OVERDUE'
+                                                              : 'PENDING'
+                                                  })
+                                                }
+                                                className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 active:scale-95 text-blue-600 border border-blue-200/90 transition-all shadow-2xs cursor-pointer"
+                                                title="Print Loan Repayment Record"
+                                                aria-label="Print Loan Repayment Record"
+                                              >
+                                                <Printer className="w-3.5 h-3.5" />
+                                              </button>
                                               <button 
                                                 onClick={() => setSelectedLoan(selectedLoan?.id === l.id ? null : l)}
                                                 className={cn(
@@ -13041,7 +13134,7 @@ ${scheduleHighlights}
                                     #{idx + 1}
                                   </div>
                                   <div className="p-5 flex flex-col gap-4">
-                                    <div className="flex items-center justify-between pr-8">
+                                    <div className="flex items-start justify-between gap-2 pt-2">
                                       <div className="flex items-center gap-3 min-w-0">
                                         <div className="w-10 h-10 bg-indigo-100 text-indigo-600 rounded-2xl flex items-center justify-center font-bold text-base shrink-0">
                                           {targetUser?.displayName ? targetUser.displayName[0].toUpperCase() : '?'}
@@ -13058,6 +13151,33 @@ ${scheduleHighlights}
                                           </p>
                                         </div>
                                       </div>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          printSingleLoanRepaymentRecord(l, {
+                                            paidInstallments,
+                                            totalTenure,
+                                            remainingTotal,
+                                            statusLabel: isSettledTable
+                                              ? 'Closed'
+                                              : (isPaidThisMonth || isFullyPaid)
+                                                ? 'PAID'
+                                                : isPendingThisMonth
+                                                  ? 'AWAITING APPROVAL'
+                                                  : loanStartsFuture
+                                                    ? `STARTS ${startsMonthLabel}`
+                                                    : isLate
+                                                      ? 'OVERDUE'
+                                                      : 'PENDING'
+                                          });
+                                        }}
+                                        className="p-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 active:scale-95 text-blue-600 border border-blue-200/90 transition-all shadow-2xs cursor-pointer shrink-0"
+                                        title="Print Loan Repayment Record"
+                                        aria-label="Print Loan Repayment Record"
+                                      >
+                                        <Printer className="w-3.5 h-3.5" />
+                                      </button>
                                     </div>
 
                                     <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50/80 rounded-2xl border border-slate-100 text-xs">
