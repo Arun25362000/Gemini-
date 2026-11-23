@@ -123,7 +123,6 @@ import {
   Filter,
   Scale,
   BarChart2,
-  BarChart3,
   Calculator,
   Archive,
   MapPin,
@@ -142,7 +141,6 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import Graphs from './components/Graphs';
-import MemberContributionChart from './components/MemberContributionChart';
 import { ReportsTab } from './components/ReportsTab';
 import { MonthWiseLoanBreakdown } from './components/MonthWiseLoanBreakdown';
 import { MobileQuickSort } from './components/MobileQuickSort';
@@ -295,29 +293,16 @@ const ADMIN_EMAILS = ['arun2102000@gmail.com', 'unnati.finance2026@gmail.com', '
 const SYSTEM_ADMIN_EMAIL = 'unnati.finance2026@gmail.com';
 const DEV_USER_NAMES = ['System Admin', 'Arun J', 'Anusha JM', 'shwetha JV'];
 const getUPIConfig = () => {
-  const isMobileApp = typeof window !== 'undefined' && 
-    (window.location.hostname === 'localhost' || 
-     window.location.protocol === 'file:' || 
-     /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)) &&
-    !window.location.hostname.includes('asia-southeast1.run.app');
-
-  if (isMobileApp && /Android/i.test(navigator.userAgent)) {
-    return {
-      vpa: "arun2102000@oksbi",
-      name: "Arun J",
-      mcc: "0000",
-      isPersonal: true
-    };
-  }
   return {
-    vpa: "9535173734@okbizaxis",
+    vpa: "shwethajv07-1@okicici",
+    phone: "9535173734",
     name: "Unnati Trust",
-    mcc: "6012",
-    isPersonal: false
+    mcc: "0000",
+    isPersonal: true
   };
 };
 
-const { vpa: UPI_VPA, name: PI_NAME, mcc: MERCHANT_CODE, isPersonal: IS_PERSONAL_UPI } = getUPIConfig();
+const { vpa: UPI_VPA, phone: UPI_PHONE, name: PI_NAME, mcc: MERCHANT_CODE, isPersonal: IS_PERSONAL_UPI } = getUPIConfig();
 const MERCHANT_ID = "BCR2DN5TQ322VPIY"; // Merchant ID for Google Pay
 const GROUP_NAME = "Unnati Trust";
 
@@ -830,8 +815,6 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [paymentMethodFilter, setPaymentMethodFilter] = useState<'all' | 'cash' | 'online' | 'advance'>('all');
   const [isMemberActionsCollapsed, setIsMemberActionsCollapsed] = useState<boolean>(false);
-  const [isMemberTimelineCollapsed, setIsMemberTimelineCollapsed] = useState<boolean>(false);
-  const [selectedTimelineMember, setSelectedTimelineMember] = useState<UserProfile | null>(null);
   const [isMemberDetailsCollapsed, setIsMemberDetailsCollapsed] = useState<boolean>(false);
   const [showAdvanceSummaryModal, setShowAdvanceSummaryModal] = useState<boolean>(false);
   const [showMyAdvanceModal, setShowMyAdvanceModal] = useState<boolean>(false);
@@ -10941,47 +10924,6 @@ ${scheduleHighlights}
               </div>
             </div>
 
-            {/* Member Performance Timeline & Audit */}
-            <div className="space-y-3">
-              <div 
-                onClick={() => setIsMemberTimelineCollapsed(!isMemberTimelineCollapsed)}
-                className="flex items-center justify-between p-4 bg-gradient-to-r from-indigo-50/90 via-slate-50 to-white hover:from-indigo-100 hover:to-indigo-50/60 border-2 border-indigo-200/90 rounded-2xl cursor-pointer select-none group transition-all shadow-xs"
-                title={isMemberTimelineCollapsed ? "Click to expand" : "Click to collapse"}
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold shadow-xs shrink-0 group-hover:scale-105 transition-transform">
-                    <BarChart3 className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h4 className="font-bold text-slate-900 text-sm sm:text-base group-hover:text-indigo-600 transition-colors flex items-center gap-2">
-                        Member Performance Timeline &amp; Audit
-                        <ChevronDown className={cn("w-4 h-4 text-indigo-500 group-hover:text-indigo-600 transition-transform duration-200", isMemberTimelineCollapsed && "-rotate-90")} />
-                      </h4>
-                    </div>
-                    <p className="text-xs text-slate-500 font-medium mt-0.5">
-                      Contributions, loans &amp; audit
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {!isMemberTimelineCollapsed && (
-                <MemberContributionChart
-                  selectedMember={selectedTimelineMember || (allUsers.length > 0 ? allUsers[0] : null)}
-                  members={allUsers.filter(u => !(u.email || '').toLowerCase().includes('admin@unnati.in') && (u.email || '').toLowerCase() !== 'unnati.finance2026@gmail.com')}
-                  contributions={contributions}
-                  loans={loans}
-                  loanPayments={loanPayments}
-                  onSelectMember={(m) => setSelectedTimelineMember(m)}
-                  onExportPDF={(m) => generateMemberStatement(m)}
-                  onExportExcel={(m) => exportMemberStatementToExcel(m)}
-                  currentMonth={selectedMonth}
-                  currentYear={selectedYear}
-                />
-              )}
-            </div>
-
             {/* Section 2: Member Details */}
             <div className="space-y-4">
               <div 
@@ -12405,32 +12347,46 @@ ${scheduleHighlights}
 
 
 
-                    {/* Summary Section / Loan Overview */}
-                    <div className="mb-6 space-y-3">
-                      <div className="flex items-center justify-between px-1">
-                        <button
-                          type="button"
+                    {/* Summary Section / Loan Overview Ribbon */}
+                    <div className="bg-gradient-to-r from-indigo-50/90 via-slate-50 to-white text-slate-900 rounded-2xl sm:rounded-3xl p-3.5 sm:p-6 shadow-sm border-2 border-indigo-200/90 transition-all max-w-full overflow-hidden mb-6">
+                      <div className={cn("flex flex-col sm:flex-row sm:items-center justify-between gap-3", isLoanOverviewExpanded && "pb-4 sm:pb-5 border-b border-indigo-100/80")}>
+                        <div
                           onClick={() => setIsLoanOverviewExpanded(!isLoanOverviewExpanded)}
-                          className="flex items-center gap-2.5 px-3.5 py-1.5 bg-gradient-to-r from-indigo-50/70 via-slate-50 to-white hover:from-indigo-100 hover:to-indigo-50/50 border-2 border-indigo-200/90 rounded-xl transition-all cursor-pointer group text-left select-none shadow-2xs"
+                          className="flex items-center gap-3.5 cursor-pointer group select-none"
                         >
-                          <div className="w-6 h-6 rounded-lg bg-indigo-600 text-white flex items-center justify-center shadow-xs">
-                            <Layers className="w-3.5 h-3.5" />
+                          <div className="w-10 h-10 bg-indigo-600 rounded-2xl flex items-center justify-center text-white shrink-0 group-hover:scale-105 transition-transform shadow-xs">
+                            <Layers className="w-5 h-5" />
                           </div>
-                          <h3 className="font-bold text-sm sm:text-base text-slate-900 group-hover:text-indigo-600 transition-colors">Loan Overview</h3>
-                          <ChevronDown className={cn("w-4 h-4 text-indigo-500 group-hover:text-indigo-600 transition-transform duration-200", !isLoanOverviewExpanded && "-rotate-90")} />
-                        </button>
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h3 className="font-bold text-base sm:text-lg text-slate-900 group-hover:text-indigo-600 transition-colors flex items-center gap-2">
+                                Loan Overview
+                                <ChevronDown className={cn("w-4 h-4 text-indigo-500 group-hover:text-indigo-600 transition-transform duration-200", !isLoanOverviewExpanded && "-rotate-90")} />
+                              </h3>
+                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                Live
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-500 font-medium mt-0.5">
+                              {isLoanOverviewExpanded
+                                ? `${loans.filter(l => l.status === 'approved').length} Active • ${loans.filter(l => l.status === 'paid').length} Settled`
+                                : `Issued: ₹${financials.totalLoanIssued.toLocaleString('en-IN')} • Outstanding: ₹${financials.outstandingPrincipal.toLocaleString('en-IN')}`
+                              }
+                            </p>
+                          </div>
+                        </div>
                       </div>
 
                       {isLoanOverviewExpanded && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5 mt-4 sm:mt-5 max-w-full">
                           {/* Card 1: Total Loan Issued (Purple) */}
-                          <div className="bg-gradient-to-br from-purple-50/90 via-purple-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-purple-200/90 hover:border-purple-400 hover:shadow-md hover:shadow-purple-100/50 transition-all flex flex-col justify-between group relative overflow-hidden">
+                          <div className="bg-gradient-to-br from-purple-50/90 via-purple-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-purple-200/90 hover:border-purple-400 hover:shadow-md hover:shadow-purple-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
                             <div>
                               <div className="flex items-center justify-between gap-1.5 mb-2.5">
                                 <div className="w-7.5 h-7.5 rounded-xl bg-purple-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                                   <CreditCard className="w-4 h-4" />
                                 </div>
-                                <span className="text-[10px] font-bold text-purple-700 bg-purple-100/90 border border-purple-200 px-2 py-0.5 rounded-md uppercase tracking-wider">
+                                <span className="text-[10px] font-bold text-purple-700 bg-purple-100/90 border border-purple-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
                                   Disbursed
                                 </span>
                               </div>
@@ -12439,20 +12395,20 @@ ${scheduleHighlights}
                                 ₹{financials.totalLoanIssued.toLocaleString('en-IN')}
                               </div>
                             </div>
-                            <div className="mt-2.5 pt-2 border-t border-purple-100/90 flex items-center justify-between text-[10.5px]">
-                              <span className="font-semibold text-slate-500">Cumulative:</span>
-                              <span className="font-bold text-purple-700">All Time</span>
+                            <div className="mt-2.5 pt-2 border-t border-purple-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+                              <span className="font-semibold text-slate-500 whitespace-nowrap">Cumulative:</span>
+                              <span className="font-bold text-purple-700 whitespace-nowrap">All Time</span>
                             </div>
                           </div>
 
                           {/* Card 2: Loan Paid (Emerald) */}
-                          <div className="bg-gradient-to-br from-emerald-50/90 via-emerald-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-emerald-200/90 hover:border-emerald-400 hover:shadow-md hover:shadow-emerald-100/50 transition-all flex flex-col justify-between group relative overflow-hidden">
+                          <div className="bg-gradient-to-br from-emerald-50/90 via-emerald-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-emerald-200/90 hover:border-emerald-400 hover:shadow-md hover:shadow-emerald-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
                             <div>
                               <div className="flex items-center justify-between gap-1.5 mb-2.5">
                                 <div className="w-7.5 h-7.5 rounded-xl bg-emerald-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                                   <CheckCircle2 className="w-4 h-4" />
                                 </div>
-                                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-200 px-2 py-0.5 rounded-md uppercase tracking-wider">
+                                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
                                   Recovered
                                 </span>
                               </div>
@@ -12461,20 +12417,20 @@ ${scheduleHighlights}
                                 ₹{financials.totalLoanPaid.toLocaleString('en-IN')}
                               </div>
                             </div>
-                            <div className="mt-2.5 pt-2 border-t border-emerald-100/90 flex items-center justify-between text-[10.5px]">
-                              <span className="font-semibold text-slate-500">Principal:</span>
-                              <span className="font-bold text-emerald-700">Repaid</span>
+                            <div className="mt-2.5 pt-2 border-t border-emerald-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+                              <span className="font-semibold text-slate-500 whitespace-nowrap">Principal:</span>
+                              <span className="font-bold text-emerald-700 whitespace-nowrap">Repaid</span>
                             </div>
                           </div>
 
                           {/* Card 3: Interest Paid (Amber) */}
-                          <div className="bg-gradient-to-br from-amber-50/90 via-amber-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-amber-200/90 hover:border-amber-400 hover:shadow-md hover:shadow-amber-100/50 transition-all flex flex-col justify-between group relative overflow-hidden">
+                          <div className="bg-gradient-to-br from-amber-50/90 via-amber-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-amber-200/90 hover:border-amber-400 hover:shadow-md hover:shadow-amber-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
                             <div>
                               <div className="flex items-center justify-between gap-1.5 mb-2.5">
                                 <div className="w-7.5 h-7.5 rounded-xl bg-amber-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                                   <Percent className="w-4 h-4" />
                                 </div>
-                                <span className="text-[10px] font-bold text-amber-800 bg-amber-100/90 border border-amber-200 px-2 py-0.5 rounded-md uppercase tracking-wider">
+                                <span className="text-[10px] font-bold text-amber-800 bg-amber-100/90 border border-amber-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
                                   Interest
                                 </span>
                               </div>
@@ -12483,20 +12439,20 @@ ${scheduleHighlights}
                                 ₹{financials.totalInterest.toLocaleString('en-IN')}
                               </div>
                             </div>
-                            <div className="mt-2.5 pt-2 border-t border-amber-100/90 flex items-center justify-between text-[10.5px]">
-                              <span className="font-semibold text-slate-500">Income:</span>
-                              <span className="font-bold text-amber-700">Earned</span>
+                            <div className="mt-2.5 pt-2 border-t border-amber-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+                              <span className="font-semibold text-slate-500 whitespace-nowrap">Income:</span>
+                              <span className="font-bold text-amber-700 whitespace-nowrap">Earned</span>
                             </div>
                           </div>
 
                           {/* Card 4: Outstanding Balance (Rose) */}
-                          <div className="bg-gradient-to-br from-rose-50/90 via-rose-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-rose-200/90 hover:border-rose-400 hover:shadow-md hover:shadow-rose-100/50 transition-all flex flex-col justify-between group relative overflow-hidden">
+                          <div className="bg-gradient-to-br from-rose-50/90 via-rose-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-rose-200/90 hover:border-rose-400 hover:shadow-md hover:shadow-rose-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
                             <div>
                               <div className="flex items-center justify-between gap-1.5 mb-2.5">
                                 <div className="w-7.5 h-7.5 rounded-xl bg-rose-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                                   <AlertCircle className="w-4 h-4" />
                                 </div>
-                                <span className="text-[10px] font-bold text-rose-700 bg-rose-100/90 border border-rose-200 px-2 py-0.5 rounded-md uppercase tracking-wider">
+                                <span className="text-[10px] font-bold text-rose-700 bg-rose-100/90 border border-rose-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
                                   Principal
                                 </span>
                               </div>
@@ -12505,9 +12461,9 @@ ${scheduleHighlights}
                                 ₹{financials.outstandingPrincipal.toLocaleString('en-IN')}
                               </div>
                             </div>
-                            <div className="mt-2.5 pt-2 border-t border-rose-100/90 flex items-center justify-between text-[10.5px]">
-                              <span className="font-semibold text-slate-500">Balance:</span>
-                              <span className="font-bold text-rose-700">Due</span>
+                            <div className="mt-2.5 pt-2 border-t border-rose-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+                              <span className="font-semibold text-slate-500 whitespace-nowrap">Balance:</span>
+                              <span className="font-bold text-rose-700 whitespace-nowrap">Due</span>
                             </div>
                           </div>
                         </div>
@@ -15038,142 +14994,150 @@ ${scheduleHighlights}
                         "grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5 mt-4 sm:mt-5 max-w-full",
                         monthlyLateFeesTotal > 0 
                           ? "md:grid-cols-3 xl:grid-cols-5" 
-                          : "md:grid-cols-2 xl:grid-cols-4"
+                          : "lg:grid-cols-4"
                       )}>
-                        {/* Card 1: Total Received */}
-                        <div className="bg-gradient-to-br from-emerald-50/90 via-emerald-50/30 to-white border border-emerald-200/80 rounded-xl sm:rounded-2xl p-3 sm:p-4 shadow-xs relative overflow-hidden group hover:border-emerald-300 transition-all flex flex-col justify-between min-w-0 max-w-full">
+                        {/* Card 1: Total Received (Emerald) */}
+                        <div className="bg-gradient-to-br from-emerald-50/90 via-emerald-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-emerald-200/90 hover:border-emerald-400 hover:shadow-md hover:shadow-emerald-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
                           <div>
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider">
-                                Total Received
-                              </span>
-                              <div className="w-6 h-6 rounded-lg bg-emerald-100/80 text-emerald-700 flex items-center justify-center font-bold">
-                                <IndianRupee className="w-3.5 h-3.5" />
+                            <div className="flex items-center justify-between gap-1.5 mb-2.5">
+                              <div className="w-7.5 h-7.5 rounded-xl bg-emerald-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                                <IndianRupee className="w-4 h-4" />
                               </div>
+                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
+                                Total
+                              </span>
                             </div>
-                            <p className="text-xl sm:text-2xl font-black text-emerald-700 tracking-tight whitespace-nowrap">
+                            <h4 className="text-emerald-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Total Received</h4>
+                            <div className="mt-0.5 text-xl sm:text-2xl font-black text-emerald-700 tracking-tight truncate">
                               ₹{grandTotalMonthlyReceived.toLocaleString("en-IN")}
-                            </p>
+                            </div>
                           </div>
-                          <div className="flex items-center justify-between gap-1.5 sm:gap-2 mt-3 pt-2 border-t border-emerald-200/60 text-[11px] flex-wrap">
-                            <div className="flex items-center gap-1 whitespace-nowrap">
-                              <span className="text-[10px] sm:text-[10.5px] font-semibold text-slate-600">By Cash:</span>
+                          <div className="mt-2.5 pt-2 border-t border-emerald-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+                            <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="By Cash" aria-label="By Cash">
+                              <Banknote className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                               <span className="font-black text-amber-700">₹{grandTotalCashReceived.toLocaleString("en-IN")}</span>
                             </div>
-                            <div className="flex items-center gap-1 whitespace-nowrap">
-                              <span className="text-[10px] sm:text-[10.5px] font-semibold text-slate-600">By Online:</span>
+                            <span className="text-slate-300 select-none">|</span>
+                            <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="By Online" aria-label="By Online">
+                              <Smartphone className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                               <span className="font-black text-indigo-700">₹{grandTotalOnlineReceived.toLocaleString("en-IN")}</span>
                             </div>
                           </div>
                         </div>
 
-                        {/* Card 2: Base Contributions */}
-                        <div className="bg-gradient-to-br from-indigo-50/90 via-indigo-50/30 to-white border border-indigo-200/80 rounded-xl sm:rounded-2xl p-3 sm:p-4 shadow-xs relative overflow-hidden group hover:border-indigo-300 transition-all flex flex-col justify-between min-w-0 max-w-full">
+                        {/* Card 2: Base Contributions (Indigo) */}
+                        <div className="bg-gradient-to-br from-indigo-50/90 via-indigo-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-indigo-200/90 hover:border-indigo-400 hover:shadow-md hover:shadow-indigo-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
                           <div>
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="text-[10px] font-bold text-indigo-800 uppercase tracking-wider">
-                                Base Contributions
-                              </span>
-                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100/80 text-indigo-700 whitespace-nowrap">
+                            <div className="flex items-center justify-between gap-1.5 mb-2.5">
+                              <div className="w-7.5 h-7.5 rounded-xl bg-indigo-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                                <Wallet className="w-4 h-4" />
+                              </div>
+                              <span className="text-[10px] font-bold text-indigo-700 bg-indigo-100/90 border border-indigo-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
                                 {monthlyPaidContributions.length} Paid
                               </span>
                             </div>
-                            <p className="text-xl sm:text-2xl font-black text-indigo-950 tracking-tight whitespace-nowrap">
+                            <h4 className="text-indigo-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Base Contributions</h4>
+                            <div className="mt-0.5 text-xl sm:text-2xl font-black text-indigo-950 tracking-tight truncate">
                               ₹{monthlyBaseContributionsTotal.toLocaleString("en-IN")}
-                            </p>
+                            </div>
                           </div>
-                          <div className="flex items-center justify-between gap-1.5 sm:gap-2 mt-3 pt-2 border-t border-indigo-200/60 text-[11px] flex-wrap">
-                            <div className="flex items-center gap-1 whitespace-nowrap">
-                              <span className="text-[10px] sm:text-[10.5px] font-semibold text-slate-600">Base Cash:</span>
+                          <div className="mt-2.5 pt-2 border-t border-indigo-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+                            <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="Base Cash" aria-label="Base Cash">
+                              <Banknote className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                               <span className="font-black text-amber-700">₹{monthlyBaseContribCash.toLocaleString("en-IN")}</span>
                             </div>
-                            <div className="flex items-center gap-1 whitespace-nowrap">
-                              <span className="text-[10px] sm:text-[10.5px] font-semibold text-slate-600">Base Online:</span>
+                            <span className="text-slate-300 select-none">|</span>
+                            <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="Base Online" aria-label="Base Online">
+                              <Smartphone className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                               <span className="font-black text-indigo-700">₹{monthlyBaseContribOnline.toLocaleString("en-IN")}</span>
                             </div>
                           </div>
                         </div>
 
-                        {/* Card 3: Group Penalties (Late Fees) - Only shown when late payments / penalties occur */}
+                        {/* Card 3: Late Fees (Rose) - Only shown when late payments / penalties occur */}
                         {monthlyLateFeesTotal > 0 && (
-                          <div className="border rounded-xl sm:rounded-2xl p-3 sm:p-4 shadow-xs relative overflow-hidden transition-all flex flex-col justify-between min-w-0 max-w-full bg-gradient-to-br from-rose-50/90 via-amber-50/30 to-white border-rose-200/90 hover:border-rose-300">
+                          <div className="bg-gradient-to-br from-rose-50/90 via-rose-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-rose-200/90 hover:border-rose-400 hover:shadow-md hover:shadow-rose-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
                             <div>
-                              <div className="flex items-center justify-between mb-2">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-rose-800">
-                                  Group Penalties (Late Fees)
-                                </span>
-                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-extrabold whitespace-nowrap">
+                              <div className="flex items-center justify-between gap-1.5 mb-2.5">
+                                <div className="w-7.5 h-7.5 rounded-xl bg-rose-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                                  <AlertCircle className="w-4 h-4" />
+                                </div>
+                                <span className="text-[10px] font-bold text-rose-700 bg-rose-100/90 border border-rose-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
                                   {monthlyLateFeesCount} {monthlyLateFeesCount === 1 ? 'Penalty' : 'Penalties'}
                                 </span>
                               </div>
-                              <p className="text-xl sm:text-2xl font-black tracking-tight text-rose-700 whitespace-nowrap">
+                              <h4 className="text-rose-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Late Fees</h4>
+                              <div className="mt-0.5 text-xl sm:text-2xl font-black text-rose-700 tracking-tight truncate">
                                 ₹{monthlyLateFeesTotal.toLocaleString("en-IN")}
-                              </p>
+                              </div>
                             </div>
-                            <div className="flex items-center justify-between gap-1.5 sm:gap-2 mt-3 pt-2 border-t text-[11px] flex-wrap border-rose-200/60">
-                              <div className="flex items-center gap-1 whitespace-nowrap">
-                                <span className="text-[10px] sm:text-[10.5px] font-semibold text-slate-600">Late Cash:</span>
+                            <div className="mt-2.5 pt-2 border-t border-rose-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+                              <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="Late Cash" aria-label="Late Cash">
+                                <Banknote className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                                 <span className="font-black text-amber-700">₹{monthlyLateFeesCash.toLocaleString("en-IN")}</span>
                               </div>
-                              <div className="flex items-center gap-1 whitespace-nowrap">
-                                <span className="text-[10px] sm:text-[10.5px] font-semibold text-slate-600">Late Online:</span>
+                              <span className="text-slate-300 select-none">|</span>
+                              <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="Late Online" aria-label="Late Online">
+                                <Smartphone className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                                 <span className="font-black text-indigo-700">₹{monthlyLateFeesOnline.toLocaleString("en-IN")}</span>
                               </div>
                             </div>
                           </div>
                         )}
 
-                        {/* Card 4: Total Loan Repayments */}
-                        <div className="bg-gradient-to-br from-purple-50/90 via-purple-50/30 to-white border border-purple-200/80 rounded-xl sm:rounded-2xl p-3 sm:p-4 shadow-xs relative overflow-hidden group hover:border-purple-300 transition-all flex flex-col justify-between min-w-0 max-w-full">
+                        {/* Card 4: Loan Repayments (Purple) */}
+                        <div className="bg-gradient-to-br from-purple-50/90 via-purple-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-purple-200/90 hover:border-purple-400 hover:shadow-md hover:shadow-purple-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
                           <div>
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="text-[10px] font-bold text-purple-800 uppercase tracking-wider">
-                                Loan Repayments
-                              </span>
-                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-100/80 text-purple-700 whitespace-nowrap">
-                                {monthlyPaidLoanPayments.length} Collected
+                            <div className="flex items-center justify-between gap-1.5 mb-2.5">
+                              <div className="w-7.5 h-7.5 rounded-xl bg-purple-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                                <Coins className="w-4 h-4" />
+                              </div>
+                              <span className="text-[10px] font-bold text-purple-700 bg-purple-100/90 border border-purple-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
+                                {monthlyPaidLoanPayments.length} Paid
                               </span>
                             </div>
-                            <p className="text-xl sm:text-2xl font-black text-purple-950 tracking-tight whitespace-nowrap">
+                            <h4 className="text-purple-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Loan Repayments</h4>
+                            <div className="mt-0.5 text-xl sm:text-2xl font-black text-purple-950 tracking-tight truncate">
                               ₹{monthlyLoanTotalCollected.toLocaleString("en-IN")}
-                            </p>
+                            </div>
                           </div>
-                          <div className="flex items-center justify-between gap-1.5 sm:gap-2 mt-3 pt-2 border-t border-purple-200/60 text-[11px] flex-wrap">
-                            <div className="flex items-center gap-1 whitespace-nowrap">
-                              <span className="text-[10px] sm:text-[10.5px] font-semibold text-slate-600">By Cash:</span>
+                          <div className="mt-2.5 pt-2 border-t border-purple-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+                            <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="By Cash" aria-label="By Cash">
+                              <Banknote className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                               <span className="font-black text-amber-700">₹{monthlyLoanCashReceived.toLocaleString("en-IN")}</span>
                             </div>
-                            <div className="flex items-center gap-1 whitespace-nowrap">
-                              <span className="text-[10px] sm:text-[10.5px] font-semibold text-slate-600">By Online:</span>
+                            <span className="text-slate-300 select-none">|</span>
+                            <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="By Online" aria-label="By Online">
+                              <Smartphone className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                               <span className="font-black text-indigo-700">₹{monthlyLoanOnlineReceived.toLocaleString("en-IN")}</span>
                             </div>
                           </div>
                         </div>
 
-                        {/* Card 5: Principal & Interest Split */}
-                        <div className="bg-gradient-to-br from-amber-50/90 via-amber-50/30 to-white border border-amber-200/80 rounded-xl sm:rounded-2xl p-3 sm:p-4 shadow-xs relative overflow-hidden group hover:border-amber-300 transition-all flex flex-col justify-between min-w-0 max-w-full">
+                        {/* Card 5: Principal & Interest Split (Amber) */}
+                        <div className="bg-gradient-to-br from-amber-50/90 via-amber-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-amber-200/90 hover:border-amber-400 hover:shadow-md hover:shadow-amber-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
                           <div>
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="text-[10px] font-bold text-amber-800 uppercase tracking-wider">
-                                Principal &amp; Interest
-                              </span>
-                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 whitespace-nowrap">
+                            <div className="flex items-center justify-between gap-1.5 mb-2.5">
+                              <div className="w-7.5 h-7.5 rounded-xl bg-amber-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                                <Percent className="w-4 h-4" />
+                              </div>
+                              <span className="text-[10px] font-bold text-amber-800 bg-amber-100/90 border border-amber-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
                                 Split
                               </span>
                             </div>
-                            <div className="text-base sm:text-lg font-black text-slate-900 flex items-center flex-wrap gap-1">
-                              <span>₹{monthlyLoanPrincipalCollected.toLocaleString("en-IN")}</span>
-                              <span className="text-xs font-normal text-slate-400">+</span>
-                              <span className="text-amber-700 font-bold">₹{monthlyLoanInterestCollected.toLocaleString("en-IN")}</span>
+                            <h4 className="text-amber-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Principal &amp; Interest</h4>
+                            <div className="mt-0.5 text-xl sm:text-2xl font-black text-amber-700 tracking-tight truncate">
+                              ₹{monthlyLoanTotalCollected.toLocaleString("en-IN")}
                             </div>
                           </div>
-                          <div className="flex items-center justify-between gap-1.5 sm:gap-2 mt-3 pt-2 border-t border-amber-200/60 text-[11px] flex-wrap">
-                            <div className="flex items-center gap-1 whitespace-nowrap">
-                              <span className="text-[10px] sm:text-[10.5px] font-semibold text-slate-600">Principal:</span>
+                          <div className="mt-2.5 pt-2 border-t border-amber-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+                            <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="Principal Collected">
+                              <span className="font-semibold text-slate-500">Prin:</span>
                               <span className="font-black text-slate-700">₹{monthlyLoanPrincipalCollected.toLocaleString("en-IN")}</span>
                             </div>
-                            <div className="flex items-center gap-1 whitespace-nowrap">
-                              <span className="text-[10px] sm:text-[10.5px] font-semibold text-slate-600">Interest:</span>
+                            <span className="text-slate-300 select-none">|</span>
+                            <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="Interest Collected">
+                              <span className="font-semibold text-slate-500">Int:</span>
                               <span className="font-black text-amber-700">₹{monthlyLoanInterestCollected.toLocaleString("en-IN")}</span>
                             </div>
                           </div>
@@ -16421,11 +16385,19 @@ ${scheduleHighlights}
                       <p className="text-2xl font-black text-slate-900">₹{paymentModal.amount.toLocaleString('en-IN')}</p>
                     </div>
                     
-                    <div className="w-full bg-slate-50 p-4 rounded-xl border border-slate-100 text-center">
+                    <div className="w-full bg-slate-50 p-4 rounded-xl border border-slate-100 text-center space-y-2">
                       <p className="text-[11px] text-slate-600 font-semibold leading-relaxed">
                         Please proceed to make the bank transfer or UPI payment of <strong className="text-indigo-600 font-extrabold">₹{paymentModal.amount.toLocaleString('en-IN')}</strong> using your preferred banking/UPI application.
                       </p>
-                      <p className="text-[10px] text-slate-500 font-bold leading-relaxed mt-2">
+                      <div className="bg-white rounded-lg border border-indigo-100 px-3 py-2 text-[11px] space-y-1">
+                        <p className="text-slate-700 font-bold">
+                          UPI Phone Number: <span className="text-indigo-700 font-black select-all">{UPI_PHONE}</span>
+                        </p>
+                        <p className="text-slate-600 font-semibold">
+                          UPI ID: <span className="text-indigo-700 font-bold select-all">{UPI_VPA}</span>
+                        </p>
+                      </div>
+                      <p className="text-[10px] text-slate-500 font-bold leading-relaxed">
                         After transferring, tap "Confirm Paid" below to notify the admin for verification.
                       </p>
                     </div>

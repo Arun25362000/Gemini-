@@ -537,15 +537,15 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
       </div>
 
       {/* 4 Cards Ribbon matching Monthly Collection / Loan Repayment color and pattern */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 mt-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5 mt-4 sm:mt-5">
         {/* Card 1: Principal (Purple) */}
-        <div className="bg-gradient-to-br from-purple-50/90 via-purple-50/40 to-white p-4 rounded-2xl shadow-xs border-2 border-purple-200/90 hover:border-purple-400 hover:shadow-md hover:shadow-purple-100/50 transition-all flex flex-col justify-between group relative overflow-hidden">
+        <div className="bg-gradient-to-br from-purple-50/90 via-purple-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-purple-200/90 hover:border-purple-400 hover:shadow-md hover:shadow-purple-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
           <div>
             <div className="flex items-center justify-between gap-1.5 mb-2.5">
               <div className="w-7.5 h-7.5 rounded-xl bg-purple-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                 <CreditCard className="w-4 h-4" />
               </div>
-              <span className="text-[10px] font-bold text-purple-700 bg-purple-100/90 border border-purple-200 px-2 py-0.5 rounded-md uppercase tracking-wider">
+              <span className="text-[10px] font-bold text-purple-700 bg-purple-100/90 border border-purple-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
                 Sanctioned
               </span>
             </div>
@@ -554,20 +554,20 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
               ₹{stats.sanctionedAmount.toLocaleString('en-IN')}
             </div>
           </div>
-          <div className="mt-2.5 pt-2 border-t border-purple-100/90 flex items-center justify-between text-[10.5px]">
-            <span className="font-semibold text-slate-500">Tenure:</span>
-            <span className="font-bold text-purple-700">{stats.totalTenure} Months (0.5%)</span>
+          <div className="mt-2.5 pt-2 border-t border-purple-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+            <span className="font-semibold text-slate-500 whitespace-nowrap">Tenure:</span>
+            <span className="font-bold text-purple-700 whitespace-nowrap">{stats.totalTenure} Mo • 0.5%</span>
           </div>
         </div>
 
         {/* Card 2: Total Paid (Emerald) */}
-        <div className="bg-gradient-to-br from-emerald-50/90 via-emerald-50/40 to-white p-4 rounded-2xl shadow-xs border-2 border-emerald-200/90 hover:border-emerald-400 hover:shadow-md hover:shadow-emerald-100/50 transition-all flex flex-col justify-between group relative overflow-hidden">
+        <div className="bg-gradient-to-br from-emerald-50/90 via-emerald-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-emerald-200/90 hover:border-emerald-400 hover:shadow-md hover:shadow-emerald-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
           <div>
             <div className="flex items-center justify-between gap-1.5 mb-2.5">
               <div className="w-7.5 h-7.5 rounded-xl bg-emerald-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                 <CheckCircle2 className="w-4 h-4" />
               </div>
-              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-200 px-2 py-0.5 rounded-md uppercase tracking-wider">
+              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
                 {stats.totalMonthsPaid}/{stats.totalTenure}
               </span>
             </div>
@@ -576,20 +576,20 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
               ₹{stats.totalPaid.toLocaleString('en-IN')}
             </div>
           </div>
-          <div className="mt-2.5 pt-2 border-t border-emerald-100/90 flex items-center justify-between text-[10.5px]">
-            <span className="font-semibold text-slate-500">Principal: ₹{stats.repaidPrincipal.toLocaleString('en-IN')}</span>
-            <span className="font-bold text-emerald-700">Int: ₹{stats.repaidInterest.toLocaleString('en-IN')}</span>
+          <div className="mt-2.5 pt-2 border-t border-emerald-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+            <span className="font-semibold text-slate-500 whitespace-nowrap">Prin: ₹{stats.repaidPrincipal.toLocaleString('en-IN')}</span>
+            <span className="font-bold text-emerald-700 whitespace-nowrap">Int: ₹{stats.repaidInterest.toLocaleString('en-IN')}</span>
           </div>
         </div>
 
         {/* Card 3: Next Installment (Indigo) */}
-        <div className="bg-gradient-to-br from-indigo-50/90 via-indigo-50/40 to-white p-4 rounded-2xl shadow-xs border-2 border-indigo-200/90 hover:border-indigo-400 hover:shadow-md hover:shadow-indigo-100/50 transition-all flex flex-col justify-between group relative overflow-hidden">
+        <div className="bg-gradient-to-br from-indigo-50/90 via-indigo-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-indigo-200/90 hover:border-indigo-400 hover:shadow-md hover:shadow-indigo-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
           <div>
             <div className="flex items-center justify-between gap-1.5 mb-2.5">
               <div className="w-7.5 h-7.5 rounded-xl bg-indigo-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                 <Calendar className="w-4 h-4" />
               </div>
-              <span className="text-[10px] font-bold text-indigo-700 bg-indigo-100/90 border border-indigo-200 px-2 py-0.5 rounded-md uppercase tracking-wider">
+              <span className="text-[10px] font-bold text-indigo-700 bg-indigo-100/90 border border-indigo-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
                 {stats.nextInstallmentNumber}/{stats.totalTenure}
               </span>
             </div>
@@ -598,22 +598,27 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
               ₹{stats.nextTotalAmount.toLocaleString('en-IN')}
             </div>
           </div>
-          <div className="mt-2.5 pt-2 border-t border-indigo-100/90 flex items-center justify-between text-[10.5px]">
-            <span className="font-semibold text-slate-500">
-              {stats.isStartsNextMonth ? 'Starts Next Month' : `Due: ${stats.nextPaymentDateStr}`}
+          <div className="mt-2.5 pt-2 border-t border-indigo-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+            <span
+              className="font-semibold text-slate-500 whitespace-nowrap truncate"
+              title={stats.isStartsNextMonth ? 'Starts Next Month' : `Due: ${stats.nextPaymentDateStr}`}
+            >
+              {stats.isStartsNextMonth ? 'Next Mo' : stats.nextPaymentDateStr}
             </span>
-            <span className="font-bold text-indigo-700">P: ₹{stats.nextPrincipal.toLocaleString('en-IN')} + I: ₹{stats.nextInterest.toLocaleString('en-IN')}</span>
+            <span className="font-bold text-indigo-700 whitespace-nowrap shrink-0">
+              P:₹{stats.nextPrincipal.toLocaleString('en-IN')} + I:₹{stats.nextInterest.toLocaleString('en-IN')}
+            </span>
           </div>
         </div>
 
         {/* Card 4: Outstanding Balance (Rose) */}
-        <div className="bg-gradient-to-br from-rose-50/90 via-rose-50/40 to-white p-4 rounded-2xl shadow-xs border-2 border-rose-200/90 hover:border-rose-400 hover:shadow-md hover:shadow-rose-100/50 transition-all flex flex-col justify-between group relative overflow-hidden">
+        <div className="bg-gradient-to-br from-rose-50/90 via-rose-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-rose-200/90 hover:border-rose-400 hover:shadow-md hover:shadow-rose-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
           <div>
             <div className="flex items-center justify-between gap-1.5 mb-2.5">
               <div className="w-7.5 h-7.5 rounded-xl bg-rose-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                 <AlertCircle className="w-4 h-4" />
               </div>
-              <span className="text-[10px] font-bold text-rose-700 bg-rose-100/90 border border-rose-200 px-2 py-0.5 rounded-md uppercase tracking-wider">
+              <span className="text-[10px] font-bold text-rose-700 bg-rose-100/90 border border-rose-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
                 Pending
               </span>
             </div>
@@ -622,9 +627,9 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
               ₹{stats.remainingPrincipal.toLocaleString('en-IN')}
             </div>
           </div>
-          <div className="mt-2.5 pt-2 border-t border-rose-100/90 flex items-center justify-between text-[10.5px]">
-            <span className="font-semibold text-slate-500">Balance Due:</span>
-            <span className="font-bold text-rose-700">{stats.remainingInstallmentsCount} Installments Left</span>
+          <div className="mt-2.5 pt-2 border-t border-rose-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+            <span className="font-semibold text-slate-500 whitespace-nowrap">Balance:</span>
+            <span className="font-bold text-rose-700 whitespace-nowrap">{stats.remainingInstallmentsCount} EMIs Left</span>
           </div>
         </div>
       </div>
