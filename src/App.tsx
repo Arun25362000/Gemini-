@@ -12735,7 +12735,7 @@ ${scheduleHighlights}
                                                         <span className="text-xs font-bold text-indigo-700">— {targetUser?.displayName || l.userEmail}</span>
                                                       </h4>
                                                       <p className="text-[11px] text-slate-600 font-semibold mt-0.5">
-                                                        Loan: ₹{(l.approvedAmount || 0).toLocaleString('en-IN')} • 0.5% Monthly Interest • {totalTenure} Months Tenure
+                                                        Loan: ₹{(l.approvedAmount || 0).toLocaleString('en-IN')} • Int: 0.5% p.m • EMI {totalTenure}
                                                       </p>
                                                     </div>
                                                   </div>
@@ -12832,7 +12832,7 @@ ${scheduleHighlights}
                                                           </div>
                                                           <div className="min-w-0">
                                                             <div className="flex items-center gap-2 flex-wrap">
-                                                              <p className="text-sm font-black text-slate-900">{format(installmentDate, 'MMMM yyyy')}</p>
+                                                              <p className="text-sm font-black text-slate-900" title={format(installmentDate, 'MMMM yyyy')}>{format(installmentDate, 'MMMyy')}</p>
                                                               <span className={cn(
                                                                 "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border shadow-2xs",
                                                                 isPaid ? "bg-emerald-100 text-emerald-800 border-emerald-300" :
@@ -12846,10 +12846,10 @@ ${scheduleHighlights}
                                                               </span>
                                                             </div>
                                                             <p className="text-[11px] text-slate-600 font-medium mt-0.5">
-                                                              <span className="font-bold text-slate-800">Principal: ₹{principalToDisplay.toLocaleString('en-IN')}</span>
+                                                              <span className="font-bold text-slate-800">Prin: ₹{principalToDisplay.toLocaleString('en-IN')}</span>
                                                               {item.hasMultiplePayments && (
                                                                 <span className="text-[10px] text-indigo-700 bg-indigo-50 border border-indigo-200 font-extrabold px-1.5 py-0.5 rounded ml-1.5 inline-block">
-                                                                  {item.paidPaymentsInMonth?.length} payments (₹{item.paidPaymentsInMonth?.map(p => (p.amount || 0).toLocaleString('en-IN')).join(' + ')})
+                                                                  (₹{item.paidPaymentsInMonth?.map(p => (p.amount || 0).toLocaleString('en-IN')).join(' + ')})
                                                                 </span>
                                                               )}
                                                               {item.hasPendingExtra && (
@@ -12858,7 +12858,7 @@ ${scheduleHighlights}
                                                                 </span>
                                                               )}
                                                               <span className="mx-1 text-slate-400">•</span>
-                                                              <span className="font-bold text-indigo-700">Interest (0.5%): ₹{interestToDisplay.toLocaleString('en-IN')}</span>
+                                                              <span className="font-bold text-indigo-700">Int: ₹{interestToDisplay.toLocaleString('en-IN')}</span>
                                                             </p>
                                                           </div>
                                                         </div>
@@ -12958,7 +12958,7 @@ ${scheduleHighlights}
                                                                     title="Record Additional Principal for this month (Interest ₹0)"
                                                                   >
                                                                     <PlusCircle className="w-3.5 h-3.5" />
-                                                                    <span>+ Add Principal</span>
+                                                                    <span>Prin</span>
                                                                   </button>
                                                                 )}
                                                                 {(payment?.id || displayPayment?.id) && (
@@ -13236,7 +13236,7 @@ ${scheduleHighlights}
                                               Repayment Schedule <span className="text-indigo-700 font-bold">— {targetUser?.displayName || l.userEmail}</span>
                                             </h4>
                                             <p className="text-[11px] text-slate-600 font-semibold mt-0.5">
-                                              Loan: ₹{(l.approvedAmount || 0).toLocaleString('en-IN')} • 0.5% Monthly Interest • {totalTenure} Months Tenure
+                                              Loan: ₹{(l.approvedAmount || 0).toLocaleString('en-IN')} • Int: 0.5% p.m • EMI {totalTenure}
                                             </p>
                                           </div>
                                         </div>
@@ -13337,7 +13337,7 @@ ${scheduleHighlights}
                                                     {installmentNum}
                                                   </div>
                                                   <div>
-                                                    <p className="text-xs sm:text-sm font-black text-slate-900">{format(installmentDate, 'MMMM yyyy')}</p>
+                                                    <p className="text-xs sm:text-sm font-black text-slate-900" title={format(installmentDate, 'MMMM yyyy')}>{format(installmentDate, 'MMMyy')}</p>
                                                     <span className={cn(
                                                       "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-extrabold border mt-0.5",
                                                       isPaid ? "bg-emerald-100 text-emerald-800 border-emerald-300" :
@@ -13381,11 +13381,11 @@ ${scheduleHighlights}
 
                                               <div className="grid grid-cols-2 gap-2 bg-white/90 backdrop-blur-xs p-3 rounded-xl border border-slate-200/80 text-xs shadow-2xs">
                                                 <div>
-                                                  <span className="text-[9.5px] font-bold text-slate-400 uppercase block">Principal</span>
+                                                  <span className="text-[9.5px] font-bold text-slate-400 uppercase block">Prin</span>
                                                   <span className="font-extrabold text-slate-900">₹{principalToDisplay.toLocaleString('en-IN')}</span>
                                                 </div>
                                                 <div>
-                                                  <span className="text-[9.5px] font-bold text-indigo-500 uppercase block">Interest (0.5%)</span>
+                                                  <span className="text-[9.5px] font-bold text-indigo-500 uppercase block">Int</span>
                                                   <span className="font-extrabold text-indigo-700">₹{interestToDisplay.toLocaleString('en-IN')}</span>
                                                 </div>
                                                 <div className="pt-1.5 border-t border-slate-100">
@@ -13474,7 +13474,7 @@ ${scheduleHighlights}
                                                     title="Record Additional Principal Payment"
                                                   >
                                                     <PlusCircle className="w-4 h-4 text-white" />
-                                                    <span>+ Add Principal in Same Month</span>
+                                                    <span>Prin</span>
                                                   </button>
                                                 </div>
                                               )}
