@@ -217,7 +217,7 @@ export function generateLoanReceiptPdfDoc(options: LoanReceiptPdfOptions): LoanR
     body: [
       [
         '1',
-        'Principal & Interest Repayment',
+        'Principal & Interest',
         `#${installmentNum}/${l.installments || 10}`,
         `Rs. ${principal.toLocaleString('en-IN')}`,
         `Rs. ${interest.toLocaleString('en-IN')}`,
@@ -482,6 +482,7 @@ export function generateCumulativeLoanReceiptPdfDoc(options: CumulativeLoanRecei
   autoTable(doc, {
     startY: finalY1 + 5,
     margin: { left: marginX + 6, right: marginX + 6 },
+    tableWidth: contentWidth - 12,
     theme: 'striped',
     head: [['#', 'Month & Year', 'Payment Date', 'Mode', 'Principal (Rs.)', 'Interest (Rs.)', 'Total (Rs.)']],
     body: tableRows.length > 0 ? tableRows : [['-', 'No repayments recorded yet', '-', '-', '0', '0', '0']],
@@ -489,21 +490,22 @@ export function generateCumulativeLoanReceiptPdfDoc(options: CumulativeLoanRecei
       fillColor: primaryIndigo as any,
       textColor: [255, 255, 255],
       fontStyle: 'bold',
-      fontSize: 8.5,
+      fontSize: 8,
+      cellPadding: 2.5,
       halign: 'center'
     },
     bodyStyles: {
       fontSize: 8,
-      cellPadding: 3,
+      cellPadding: 2.5,
       halign: 'center'
     },
     columnStyles: {
       0: { cellWidth: 10, halign: 'center' },
-      1: { cellWidth: 35, halign: 'left' },
-      2: { cellWidth: 28, halign: 'center' },
-      3: { cellWidth: 20, halign: 'center' },
-      4: { cellWidth: 28, halign: 'right' },
-      5: { cellWidth: 28, halign: 'right' },
+      1: { cellWidth: 27, halign: 'left' },
+      2: { cellWidth: 27, halign: 'center' },
+      3: { cellWidth: 18, halign: 'center' },
+      4: { cellWidth: 29, halign: 'right' },
+      5: { cellWidth: 29, halign: 'right' },
       6: { cellWidth: 30, halign: 'right', fontStyle: 'bold' }
     }
   });

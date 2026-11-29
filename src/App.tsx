@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo, useCallback, Fragment } from 'react';
+import React, { useEffect, useState, useMemo, useCallback, useRef, Fragment } from 'react';
 import { createPortal } from 'react-dom';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
@@ -1278,12 +1278,27 @@ export default function App() {
     }));
   };
 
+  const prevMemberSortBeforeActiveLoanRef = useRef<{ field: 'name' | 'contact' | 'joinDate' | 'totalPaid' | 'status' | 'activeLoan' | null, direction: 'asc' | 'desc' }>({ field: 'name', direction: 'asc' });
+
   const handleSortMembers = (field: 'name' | 'contact' | 'joinDate' | 'totalPaid' | 'status' | 'activeLoan') => {
+    if (field === 'activeLoan') {
+      if (memberSortConfig.field === 'activeLoan') {
+        const prevSort = prevMemberSortBeforeActiveLoanRef.current;
+        setMemberSortConfig(
+          prevSort && prevSort.field !== 'activeLoan'
+            ? prevSort
+            : { field: 'name', direction: 'asc' }
+        );
+      } else {
+        prevMemberSortBeforeActiveLoanRef.current = memberSortConfig;
+        setMemberSortConfig({ field: 'activeLoan', direction: 'desc' });
+      }
+      return;
+    }
+
     setMemberSortConfig(prev => ({
       field,
-      direction: field === 'activeLoan'
-        ? (prev.field === 'activeLoan' && prev.direction === 'desc' ? 'asc' : 'desc')
-        : (prev.field === field && prev.direction === 'asc' ? 'desc' : 'asc')
+      direction: prev.field === field && prev.direction === 'asc' ? 'desc' : 'asc'
     }));
   };
 
@@ -8095,12 +8110,12 @@ export default function App() {
       }
 
       const periodText = isAdvance && coveredList.length > 1
-        ? `${format(new Date(coveredList[0].year, coveredList[0].month - 1), 'MMMM yyyy')} — ${format(new Date(coveredList[coveredList.length - 1].year, coveredList[coveredList.length - 1].month - 1), 'MMMM yyyy')} (${coveredList.length} Months)`
-        : format(new Date(c.year, c.month - 1), 'MMMM yyyy');
+        ? `${format(new Date(coveredList[0].year, coveredList[0].month - 1), 'MMM yyyy')} — ${format(new Date(coveredList[coveredList.length - 1].year, coveredList[coveredList.length - 1].month - 1), 'MMM yyyy')} (${coveredList.length} Months)`
+        : format(new Date(c.year, c.month - 1), 'MMM yyyy');
 
       let paymentDate = 'Recent';
       if (c.timestamp?.toDate) {
-        paymentDate = format(c.timestamp.toDate(), 'dd MMMM yyyy, hh:mm a');
+        paymentDate = format(c.timestamp.toDate(), 'dd MMM yyyy, hh:mm a');
       }
 
       const res = await fetch(`${API_BASE_URL}/api/send-receipt-email`, {
@@ -8180,7 +8195,7 @@ export default function App() {
           receiptNumber,
           title: `Loan Installment Repayment (Installment #${options.installmentNum || 1})`,
           amount: totalAmount,
-          date: options.installmentDate ? format(options.installmentDate, 'dd MMMM yyyy') : format(new Date(), 'dd MMMM yyyy'),
+          date: options.installmentDate ? format(options.installmentDate, 'dd MMM yyyy') : format(new Date(), 'dd MMM yyyy'),
           paymentMode: (options.payment.paymentMode || options.payment.paymentMethod || 'Online').toUpperCase(),
           pdfBase64,
           fileName
@@ -8240,7 +8255,7 @@ export default function App() {
           receiptNumber,
           title: 'Consolidated Loan Repayment Statement & Receipt',
           amount: totalPaidAmount,
-          date: format(new Date(), 'dd MMMM yyyy'),
+          date: format(new Date(), 'dd MMM yyyy'),
           paymentMode: 'Consolidated Online & Cash',
           pdfBase64,
           fileName
@@ -11870,7 +11885,7 @@ ${scheduleHighlights}
                                       onClick={() => handleSortLoans('paymentMode')}
                                     >
                                       <div className="flex items-center gap-1.5">
-                                        Payment Mode
+                                        Mode
                                         {loanSortConfig.field === 'paymentMode' ? (
                                           loanSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
                                         ) : (
@@ -12060,7 +12075,7 @@ ${scheduleHighlights}
                                 { key: 'amount', label: 'Loan Amount' },
                                 { key: 'details', label: 'Details' },
                                 { key: 'status', label: 'Status' },
-                                { key: 'paymentMode', label: 'Payment Mode' }
+                                { key: 'paymentMode', label: 'Mode' }
                               ]}
                               activeField={loanSortConfig.field}
                               direction={loanSortConfig.direction}
@@ -12166,7 +12181,7 @@ ${scheduleHighlights}
 
                                   <div className={cn("grid grid-cols-2 gap-4", showActions ? "mb-6" : "mb-0")}>
                                     <div>
-                                       <p className="text-[10px] font-bold text-slate-400 uppercase mb-1">Payment Mode</p>
+                                       <p className="text-[10px] font-bold text-slate-400 uppercase mb-1">Mode</p>
                                        <p className={cn(
                                          "text-xs font-bold",
                                          (l.paymentMode || getInferredPaymentMode(l)) === 'Online' ? "text-indigo-600" : (l.paymentMode || getInferredPaymentMode(l)) === 'Cash' ? "text-amber-600" : "text-slate-400 italic"
@@ -12759,7 +12774,7 @@ ${scheduleHighlights}
                                                         title={paidPayments.length > 0 ? "View & Print Consolidated Receipt for all paid installments" : "No installment payments recorded yet"}
                                                       >
                                                         <FileText className="w-3.5 h-3.5 text-indigo-600" />
-                                                        <span>Receipt</span>
+                                                        <span>Rcpt</span>
                                                       </button>
                                                       <button 
                                                         type="button"
@@ -12875,7 +12890,7 @@ ${scheduleHighlights}
                                                           </div>
 
                                                           <div className="bg-white/80 backdrop-blur-xs px-2 py-1 rounded-xl border border-slate-200/80 text-center flex flex-col items-center justify-center min-w-[85px]">
-                                                            <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">Receipt</p>
+                                                            <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">Rcpt</p>
                                                             {isPaid && (payment || displayPayment) ? (
                                                               <div className="inline-flex items-center rounded-lg shadow-2xs border border-indigo-200/90 overflow-hidden bg-white">
                                                                 <button 
@@ -12896,7 +12911,7 @@ ${scheduleHighlights}
                                                                   title="View & Print Loan Installment Receipt"
                                                                 >
                                                                   <FileText className="w-3 h-3 text-indigo-600" />
-                                                                  <span>Receipt</span>
+                                                                  <span>Rcpt</span>
                                                                 </button>
                                                                 <button 
                                                                   type="button"
@@ -13260,7 +13275,7 @@ ${scheduleHighlights}
                                               title={paidPayments.length > 0 ? "View & Print Consolidated Receipt for all paid installments" : "No installment payments recorded yet"}
                                             >
                                               <FileText className="w-3 h-3 text-indigo-600" />
-                                              <span>Receipt</span>
+                                              <span>Rcpt</span>
                                             </button>
                                             <button 
                                               type="button"
@@ -13398,7 +13413,7 @@ ${scheduleHighlights}
                                                   </span>
                                                 </div>
                                                 <div className="pt-1.5 border-t border-slate-100">
-                                                  <span className="text-[9.5px] font-bold text-slate-400 uppercase block mb-0.5">Receipt</span>
+                                                  <span className="text-[9.5px] font-bold text-slate-400 uppercase block mb-0.5">Rcpt</span>
                                                   {isPaid && (payment || displayPayment) ? (
                                                     <div className="inline-flex items-center rounded-lg shadow-2xs border border-indigo-200/90 overflow-hidden bg-white">
                                                       <button 
@@ -13419,7 +13434,7 @@ ${scheduleHighlights}
                                                         title="View & Print Loan Installment Receipt"
                                                       >
                                                         <FileText className="w-3 h-3 text-indigo-600" />
-                                                        <span>Receipt</span>
+                                                        <span>Rcpt</span>
                                                       </button>
                                                       <button 
                                                         type="button"
@@ -14130,7 +14145,7 @@ ${scheduleHighlights}
                                             title={paidPayments.length > 0 ? "View & Print Consolidated Receipt for all paid installments" : "No installment payments recorded yet"}
                                           >
                                             <FileText className="w-3.5 h-3.5 text-indigo-600" />
-                                            <span>Receipt</span>
+                                            <span>Rcpt</span>
                                           </button>
                                           <button 
                                             type="button"
@@ -14264,7 +14279,7 @@ ${scheduleHighlights}
                                                         </p>
                                                       </div>
                                                       <div>
-                                                        <p className="text-[9.5px] font-extrabold text-slate-500 uppercase mb-0.5">Receipt</p>
+                                                        <p className="text-[9.5px] font-extrabold text-slate-500 uppercase mb-0.5">Rcpt</p>
                                                         {isPaid && (payment || displayPayment) ? (
                                                           <div className="inline-flex items-center rounded-lg shadow-2xs border border-indigo-200/90 overflow-hidden bg-white mt-0.5">
                                                             <button 
@@ -14285,7 +14300,7 @@ ${scheduleHighlights}
                                                               title="View & Print Loan Installment Receipt"
                                                             >
                                                               <FileText className="w-3.5 h-3.5 text-indigo-600" />
-                                                              <span>Receipt</span>
+                                                              <span>Rcpt</span>
                                                             </button>
                                                             <button 
                                                               type="button"
@@ -15845,7 +15860,7 @@ ${scheduleHighlights}
                             </div>
                           </th>
                           <th className="px-3 sm:px-3.5 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider text-right select-none">
-                            {isAdmin ? 'Receipt / Actions' : 'Receipt'}
+                            Actions
                           </th>
                         </tr>
                       </thead>
@@ -15934,7 +15949,7 @@ ${scheduleHighlights}
                                         title="View & Print Payment Receipt"
                                       >
                                         <FileText className="w-3.5 h-3.5 text-indigo-600" />
-                                        <span>Receipt</span>
+                                        <span>Rcpt</span>
                                       </button>
                                       <button 
                                         type="button"
@@ -16110,7 +16125,7 @@ ${scheduleHighlights}
                                   title="View & Print Payment Receipt"
                                 >
                                   <FileText className="w-3.5 h-3.5 text-indigo-600" />
-                                  <span>Receipt</span>
+                                  <span>Rcpt</span>
                                 </button>
                                 <button 
                                   type="button"
@@ -19074,10 +19089,10 @@ ${scheduleHighlights}
             ? `UT-ADV-${c.year}-${String(c.month).padStart(2, '0')}-${uniqueIdSuffix}`
             : `UT-REC-${c.year}-${String(c.month).padStart(2, '0')}-${uniqueIdSuffix}`;
 
-          const paymentDate = c.timestamp?.toDate ? format(c.timestamp.toDate(), 'dd MMMM yyyy, hh:mm a') : 'Recent';
+          const paymentDate = c.timestamp?.toDate ? format(c.timestamp.toDate(), 'dd MMM yyyy, hh:mm a') : 'Recent';
           const periodText = isAdvance && coveredList.length > 1
-            ? `${format(new Date(coveredList[0].year, coveredList[0].month - 1), 'MMMM yyyy')} — ${format(new Date(coveredList[coveredList.length - 1].year, coveredList[coveredList.length - 1].month - 1), 'MMMM yyyy')} (${coveredList.length} Months)`
-            : format(new Date(c.year, c.month - 1), 'MMMM yyyy');
+            ? `${format(new Date(coveredList[0].year, coveredList[0].month - 1), 'MMM yyyy')} — ${format(new Date(coveredList[coveredList.length - 1].year, coveredList[coveredList.length - 1].month - 1), 'MMM yyyy')} (${coveredList.length} Months)`
+            : format(new Date(c.year, c.month - 1), 'MMM yyyy');
 
           return (
             <div className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
@@ -19200,7 +19215,7 @@ ${scheduleHighlights}
                           {coveredList.map((m, idx) => (
                             <div key={`rec-breakdown-${idx}`} className="flex items-center justify-between text-xs py-0.5">
                               <span className="text-slate-700 font-medium">
-                                {idx + 1}. {format(new Date(m.year, m.month - 1), 'MMMM yyyy')} Contribution
+                                {idx + 1}. {format(new Date(m.year, m.month - 1), 'MMM yyyy')} Contribution
                               </span>
                               <span className="font-mono font-bold text-slate-900">
                                 ₹{(m.amount || 0).toLocaleString('en-IN')}
@@ -19313,7 +19328,7 @@ ${scheduleHighlights}
           const memberEmail = targetMember?.email || l.userEmail || p.userEmail || '-';
           const memberName = getSafeMemberDisplayName(targetMember || rawName, memberPhone, memberEmail) || rawName || 'Borrower';
 
-          const periodText = `${format(installmentDate, 'MMMM')} ${installmentYear}`;
+          const periodText = `${format(installmentDate, 'MMM')} ${installmentYear}`;
           const amountInWords = numberToIndianWords(total);
 
           const uniqueIdSuffix = (p?.id || l?.id || Math.random().toString(36).substring(2, 7)).slice(-6).toUpperCase();
@@ -19322,9 +19337,9 @@ ${scheduleHighlights}
 
           let paymentDate = 'Recent';
           if (p?.timestamp?.toDate) {
-            paymentDate = format(p.timestamp.toDate(), 'dd MMMM yyyy, hh:mm a');
+            paymentDate = format(p.timestamp.toDate(), 'dd MMM yyyy, hh:mm a');
           } else if (p?.approvedAt?.toDate) {
-            paymentDate = format(p.approvedAt.toDate(), 'dd MMMM yyyy, hh:mm a');
+            paymentDate = format(p.approvedAt.toDate(), 'dd MMM yyyy, hh:mm a');
           }
 
           const paymentMode = p.paymentMode || p.paymentMethod || 'Online';
@@ -19594,8 +19609,8 @@ ${scheduleHighlights}
             const lastP = sortedPayments[sortedPayments.length - 1];
             const firstDate = new Date(firstP.year, firstP.month - 1);
             const lastDate = new Date(lastP.year, lastP.month - 1);
-            const firstStr = format(firstDate, 'MMMM yyyy');
-            const lastStr = format(lastDate, 'MMMM yyyy');
+            const firstStr = format(firstDate, 'MMM yyyy');
+            const lastStr = format(lastDate, 'MMM yyyy');
             periodSpanText = sortedPayments.length === 1 ? firstStr : `${firstStr} — ${lastStr} (${sortedPayments.length} Payments)`;
           }
 
@@ -19739,7 +19754,7 @@ ${scheduleHighlights}
                             </thead>
                             <tbody className="divide-y divide-slate-200 bg-white">
                               {sortedPayments.map((p, idx) => {
-                                const pMonthName = format(new Date(p.year, p.month - 1), 'MMMM yyyy');
+                                const pMonthName = format(new Date(p.year, p.month - 1), 'MMM yyyy');
                                 const pPrincipal = p.amount || 0;
                                 const pInterest = p.interest || 0;
                                 const pTotal = pPrincipal + pInterest;
