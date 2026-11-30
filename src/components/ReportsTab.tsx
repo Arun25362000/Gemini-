@@ -113,8 +113,20 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
   });
 
   const [dividendYear, setDividendYear] = useState<number | 'all'>(collectionYear || currentSystemYear);
+  const [bankInterestInput, setBankInterestInput] = useState<string>('');
+  const [expensesInput, setExpensesInput] = useState<string>('');
   const [isExportingDividendExcel, setIsExportingDividendExcel] = useState(false);
   const [isPrintingDividend, setIsPrintingDividend] = useState(false);
+
+  const parsedBankInterest = useMemo(() => {
+    const val = parseFloat(bankInterestInput);
+    return isNaN(val) || val < 0 ? 0 : val;
+  }, [bankInterestInput]);
+
+  const parsedExpenses = useMemo(() => {
+    const val = parseFloat(expensesInput);
+    return isNaN(val) || val < 0 ? 0 : val;
+  }, [expensesInput]);
 
   const dividendCalculation = useMemo(() => {
     return calculateDividendPayout({
@@ -122,9 +134,11 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
       contributions,
       loans,
       loanPayments,
-      targetYear: dividendYear
+      targetYear: dividendYear,
+      bankInterest: parsedBankInterest,
+      expenses: parsedExpenses
     });
-  }, [allUsers, contributions, loans, loanPayments, dividendYear]);
+  }, [allUsers, contributions, loans, loanPayments, dividendYear, parsedBankInterest, parsedExpenses]);
 
   const handleExportDividendExcel = async () => {
     try {
@@ -236,13 +250,83 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                     </select>
                   </div>
 
-                  <div className="flex items-center gap-2 font-medium">
-                    <div className="w-1.5 h-1.5 rounded-full bg-amber-600 shrink-0" />
-                    <span>Total Interest Earned = <strong className="text-amber-900 font-mono">₹{dividendCalculation.totalInterestEarned.toLocaleString('en-IN')}</strong></span>
+                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-amber-200/50">
+                    <label htmlFor="dividend-bank-interest-input" className="font-semibold text-slate-600">
+                      Bank Interest:
+                    </label>
+                    <div className="relative flex items-center">
+                      <span className="absolute left-2 text-xs font-bold text-slate-500 pointer-events-none">₹</span>
+                      <input
+                        id="dividend-bank-interest-input"
+                        type="text"
+                        inputMode="decimal"
+                        value={bankInterestInput}
+                        onChange={(e) => {
+                          const raw = e.target.value.replace(/[^0-9.]/g, '');
+                          const parts = raw.split('.');
+                          const sanitized = parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : raw;
+                          setBankInterestInput(sanitized);
+                        }}
+                        placeholder="0"
+                        className="w-32 pl-5 pr-2 py-0.5 bg-white text-slate-900 rounded-lg border border-amber-200 text-xs font-bold text-right font-mono focus:outline-none focus:ring-2 focus:ring-amber-400/60 focus:border-amber-400"
+                        aria-label="Bank Interest"
+                      />
+                    </div>
                   </div>
+
+                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-amber-200/50">
+                    <label htmlFor="dividend-expenses-input" className="font-semibold text-slate-600">
+                      Expenses:
+                    </label>
+                    <div className="relative flex items-center">
+                      <span className="absolute left-2 text-xs font-bold text-slate-500 pointer-events-none">₹</span>
+                      <input
+                        id="dividend-expenses-input"
+                        type="text"
+                        inputMode="decimal"
+                        value={expensesInput}
+                        onChange={(e) => {
+                          const raw = e.target.value.replace(/[^0-9.]/g, '');
+                          const parts = raw.split('.');
+                          const sanitized = parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : raw;
+                          setExpensesInput(sanitized);
+                        }}
+                        placeholder="0"
+                        className="w-32 pl-5 pr-2 py-0.5 bg-white text-slate-900 rounded-lg border border-amber-200 text-xs font-bold text-right font-mono focus:outline-none focus:ring-2 focus:ring-amber-400/60 focus:border-amber-400"
+                        aria-label="Expenses"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 font-medium flex-wrap">
+                    <div className="w-1.5 h-1.5 rounded-full bg-amber-600 shrink-0" />
+                    <span>
+                      Total Interest Earned = <strong className="text-amber-900 font-mono">₹{dividendCalculation.totalInterestEarned.toLocaleString('en-IN')}</strong>
+                      {parsedBankInterest > 0 && (
+                        <span className="text-[11px] text-amber-700/90 ml-1.5">
+                          (Loan: ₹{dividendCalculation.loanInterestEarned.toLocaleString('en-IN')} + Bank: ₹{parsedBankInterest.toLocaleString('en-IN')})
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                  {parsedExpenses > 0 && (
+                    <div className="flex items-center gap-2 font-medium flex-wrap">
+                      <div className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
+                      <span>
+                        Net Dividend Pool = <strong className="text-slate-900 font-mono">₹{dividendCalculation.netDividendPool.toLocaleString('en-IN')}</strong>
+                        <span className="text-[11px] text-rose-700 ml-1.5">
+                          (− ₹{parsedExpenses.toLocaleString('en-IN')} Expenses)
+                        </span>
+                      </span>
+                    </div>
+                  )}
                   <div className="flex items-center gap-2 font-medium">
                     <div className="w-1.5 h-1.5 rounded-full bg-amber-600 shrink-0" />
                     <span>Total members = <strong className="text-slate-900">{dividendCalculation.totalRegisteredMembers}</strong></span>
+                  </div>
+                  <div className="flex items-center gap-2 font-medium">
+                    <div className="w-1.5 h-1.5 rounded-full bg-amber-600 shrink-0" />
+                    <span>Dividend % = <strong className="text-indigo-700 font-mono">{Number(dividendCalculation.dividendPercentage.toFixed(2))}%</strong></span>
                   </div>
                   <div className="flex items-center gap-2 font-medium">
                     <div className="w-1.5 h-1.5 rounded-full bg-amber-600 shrink-0" />
