@@ -835,6 +835,7 @@ export default function App() {
   const [selectedCumulativeLoanReceipt, setSelectedCumulativeLoanReceipt] = useState<{
     loan: Loan;
     paidPayments: LoanPayment[];
+    paidInstallments?: number;
     totalTenure: number;
     targetUser?: UserProfile | null;
   } | null>(null);
@@ -1430,7 +1431,7 @@ export default function App() {
         ? format(new Date(cleanLoanDate + 'T12:00:00'), 'dd MMM yyyy') 
         : format(new Date(), 'dd MMM yyyy');
 
-      const waMessage = `*Unnati Trust - Loan Acknowledgment* 📋✅\n\nDear *${memberName}*,\nYour loan has been successfully recorded.\n\n• *Loan Amount:* ₹${adminLoanAmount.toLocaleString('en-IN')}\n• *Tenure:* ${tenure} Months (${tenure} Installments)\n• *First EMI Amount:* ₹${firstMonthEmi.toLocaleString('en-IN')} (Principal: ₹${monthlyPrincipal.toLocaleString('en-IN')} + 1st Mo Interest: ₹${firstMonthInterest.toLocaleString('en-IN')})\n• *Payment Mode:* ${adminLoanPaymentMode}\n• *Date:* ${formattedLoanDate}\n\n*Note:* Repayment starts from next month. Installments of ₹5,000 principal plus 0.5% monthly reducing interest are due between the 1st and 10th of every month starting from next month.\n\nThank you!`;
+      const waMessage = `*Unnati Trust - Loan Acknowledgment* 📋✅\n\nDear *${memberName}*,\nYour loan has been successfully recorded.\n\n• *Loan Amount:* ₹${adminLoanAmount.toLocaleString('en-IN')}\n• *Tenure:* ${tenure} Months (${tenure} Installments)\n• *First EMI Amount:* ₹${firstMonthEmi.toLocaleString('en-IN')} (Principal: ₹${monthlyPrincipal.toLocaleString('en-IN')} + 1st Mo Interest: ₹${firstMonthInterest.toLocaleString('en-IN')})\n• *Payment Mode:* ${adminLoanPaymentMode}\n• *Date:* ${formattedLoanDate}\n\n*Note:* Repayment starts from next month. Installments of ₹5,000 principal plus 0.5% monthly reducing interest are due between the 1st and 10th of every month starting from next month.\n\nThank you`;
 
       // Never leave WhatsApp modal dialog on the Unnati app
       setPendingWhatsAppModal(null);
@@ -4167,20 +4168,20 @@ export default function App() {
       actionBadge = 'Advance Subscription Recorded';
       modalTitle = 'Advance Contribution Recorded';
       const spanStr = params.advanceSpanText || `${monthName} ${params.year}`;
-      message = `*Unnati Trust - Advance Payment Acknowledgment* ✅\n\nDear *${memberName}*,\nYour advance subscription payment of *₹${params.amount.toLocaleString('en-IN')}* for *${spanStr}* has been successful.\n\n• Payment Mode: ${modeStr}\n• Date: ${dateStr}\n• Status: Paid.\n• Covered Period: ${spanStr}\n• Allocation: Split at ₹1,000 / month to your savings ledger\n• Total Subscription Balance: ₹${totalSubscriptionBalance.toLocaleString('en-IN')}\n\nThank you for your prompt advance contribution!`;
+      message = `*Unnati Trust - Advance Payment Acknowledgment* ✅\n\nDear *${memberName}*,\nYour advance subscription payment of *₹${params.amount.toLocaleString('en-IN')}* for *${spanStr}* has been successful.\n\n• Payment Mode: ${modeStr}\n• Date: ${dateStr}\n• Status: Paid.\n• Covered Period: ${spanStr}\n• Allocation: Split at ₹1,000 / month to your savings ledger\n• Total Subscription Balance: ₹${totalSubscriptionBalance.toLocaleString('en-IN')}\n\nThank you`;
     } else if (params.type === 'advance_subscription_approved' || (params.isAdvance && params.type === 'subscription_approved')) {
       actionBadge = 'Advance Subscription Approved';
       modalTitle = 'Advance Payment Approved';
       const spanStr = params.advanceSpanText || `${monthName} ${params.year}`;
-      message = `*Unnati Trust - Advance Payment Approved* ✅\n\nDear *${memberName}*,\nYour advance subscription payment of *₹${params.amount.toLocaleString('en-IN')}* for *${spanStr}* has been verified and approved.\n\n• Payment Mode: ${modeStr}\n• Date: ${dateStr}\n• Status: Verified & Approved\n• Covered Period: ${spanStr}\n• Allocation: Split at ₹1,000 / month to your savings ledger\n• Total Subscription Balance: ₹${totalSubscriptionBalance.toLocaleString('en-IN')}\n\nThank you!`;
+      message = `*Unnati Trust - Advance Payment Approved* ✅\n\nDear *${memberName}*,\nYour advance subscription payment of *₹${params.amount.toLocaleString('en-IN')}* for *${spanStr}* has been verified and approved.\n\n• Payment Mode: ${modeStr}\n• Date: ${dateStr}\n• Status: Verified & Approved\n• Covered Period: ${spanStr}\n• Allocation: Split at ₹1,000 / month to your savings ledger\n• Total Subscription Balance: ₹${totalSubscriptionBalance.toLocaleString('en-IN')}\n\nThank you`;
     } else if (params.type === 'subscription_recorded') {
       actionBadge = 'Subscription Recorded';
       modalTitle = 'Subscription Payment Recorded';
-      message = `*Unnati Trust - Payment Acknowledgment* ✅\n\nDear *${memberName}*,\nYour monthly subscription payment of *₹${params.amount.toLocaleString('en-IN')}* for *${monthName} ${params.year}* has been successful.\n\n• Payment Mode: ${modeStr}\n• Date: ${dateStr}\n• Status: Paid.\n• Total Subscription Balance: ₹${totalSubscriptionBalance.toLocaleString('en-IN')}\n\nThank you for your prompt contribution!`;
+      message = `*Unnati Trust - Payment Acknowledgment* ✅\n\nDear *${memberName}*,\nYour monthly subscription payment of *₹${params.amount.toLocaleString('en-IN')}* for *${monthName} ${params.year}* has been successful.\n\n• Payment Mode: ${modeStr}\n• Date: ${dateStr}\n• Status: Paid.\n• Total Subscription Balance: ₹${totalSubscriptionBalance.toLocaleString('en-IN')}\n\nThank you`;
     } else if (params.type === 'subscription_approved') {
       actionBadge = 'Subscription Approved';
       modalTitle = 'Subscription Payment Approved';
-      message = `*Unnati Trust - Payment Approved* ✅\n\nDear *${memberName}*,\nYour monthly subscription payment of *₹${params.amount.toLocaleString('en-IN')}* for *${monthName} ${params.year}* has been verified and approved.\n\n• Payment Mode: ${modeStr}\n• Date: ${dateStr}\n• Status: Verified & Approved\n• Total Subscription Balance: ₹${totalSubscriptionBalance.toLocaleString('en-IN')}\n\nThank you!`;
+      message = `*Unnati Trust - Payment Approved* ✅\n\nDear *${memberName}*,\nYour monthly subscription payment of *₹${params.amount.toLocaleString('en-IN')}* for *${monthName} ${params.year}* has been verified and approved.\n\n• Payment Mode: ${modeStr}\n• Date: ${dateStr}\n• Status: Verified & Approved\n• Total Subscription Balance: ₹${totalSubscriptionBalance.toLocaleString('en-IN')}\n\nThank you`;
     } else if (params.type === 'loan_recorded') {
       actionBadge = 'Loan Payment Recorded';
       modalTitle = 'Loan Payment Recorded';
@@ -4188,7 +4189,7 @@ export default function App() {
       const interestStr = params.interest !== undefined ? `₹${params.interest.toLocaleString('en-IN')}` : '';
       const breakdown = (principalStr && interestStr) ? ` (Principal: ${principalStr} + Interest: ${interestStr})` : '';
 
-      message = `*Unnati Trust - Loan Payment Acknowledgment* ✅\n\nDear *${memberName}*,\nYour ${emiLabel} repayment of *₹${params.amount.toLocaleString('en-IN')}*${breakdown} for *${monthName} ${params.year}* has been successful.\n\n• Installment: ${installmentDetail}\n• Payment Mode: ${modeStr}\n• Date: ${dateStr}\n• Total Principal Paid: ₹${(totalPrincipalPaid ?? 0).toLocaleString('en-IN')}\n• Total Interest Paid: ₹${(totalInterestPaid ?? 0).toLocaleString('en-IN')}\n${params.isLoanFullyPaid ? '🎉 *Loan Status: Fully Paid & Closed!*' : (params.remainingLoanPrincipal !== undefined ? `• Loan Balance: ₹${params.remainingLoanPrincipal.toLocaleString('en-IN')}` : '')}${nextEmiField}\n\nThank you for your prompt repayment!`;
+      message = `*Unnati Trust - Loan Payment Acknowledgment* ✅\n\nDear *${memberName}*,\nYour ${emiLabel} repayment of *₹${params.amount.toLocaleString('en-IN')}*${breakdown} for *${monthName} ${params.year}* has been successful.\n\n• Installment: ${installmentDetail}\n• Payment Mode: ${modeStr}\n• Date: ${dateStr}\n• Total Principal Paid: ₹${(totalPrincipalPaid ?? 0).toLocaleString('en-IN')}\n• Total Interest Paid: ₹${(totalInterestPaid ?? 0).toLocaleString('en-IN')}\n${params.isLoanFullyPaid ? '🎉 *Loan Status: Fully Paid & Closed!*' : (params.remainingLoanPrincipal !== undefined ? `• Loan Balance: ₹${params.remainingLoanPrincipal.toLocaleString('en-IN')}` : '')}${nextEmiField}\n\nThank you`;
     } else if (params.type === 'loan_approved') {
       actionBadge = 'Loan Payment Approved';
       modalTitle = 'Loan Payment Approved';
@@ -4196,7 +4197,7 @@ export default function App() {
       const interestStr = params.interest !== undefined ? `₹${params.interest.toLocaleString('en-IN')}` : '';
       const breakdown = (principalStr && interestStr) ? ` (Principal: ${principalStr} + Interest: ${interestStr})` : '';
 
-      message = `*Unnati Trust - Loan Payment Approved* ✅\n\nDear *${memberName}*,\nYour ${emiLabel} repayment of *₹${params.amount.toLocaleString('en-IN')}*${breakdown} for *${monthName} ${params.year}* has been verified and approved.\n\n• Installment: ${installmentDetail}\n• Payment Mode: ${modeStr}\n• Date: ${dateStr}\n• Status: Verified & Approved\n• Total Principal Paid: ₹${(totalPrincipalPaid ?? 0).toLocaleString('en-IN')}\n• Total Interest Paid: ₹${(totalInterestPaid ?? 0).toLocaleString('en-IN')}\n${params.isLoanFullyPaid ? '🎉 *Loan Status: Fully Paid & Closed!*' : (params.remainingLoanPrincipal !== undefined ? `• Loan Balance: ₹${params.remainingLoanPrincipal.toLocaleString('en-IN')}` : '')}${nextEmiField}\n\nThank you!`;
+      message = `*Unnati Trust - Loan Payment Approved* ✅\n\nDear *${memberName}*,\nYour ${emiLabel} repayment of *₹${params.amount.toLocaleString('en-IN')}*${breakdown} for *${monthName} ${params.year}* has been verified and approved.\n\n• Installment: ${installmentDetail}\n• Payment Mode: ${modeStr}\n• Date: ${dateStr}\n• Status: Verified & Approved\n• Total Principal Paid: ₹${(totalPrincipalPaid ?? 0).toLocaleString('en-IN')}\n• Total Interest Paid: ₹${(totalInterestPaid ?? 0).toLocaleString('en-IN')}\n${params.isLoanFullyPaid ? '🎉 *Loan Status: Fully Paid & Closed!*' : (params.remainingLoanPrincipal !== undefined ? `• Loan Balance: ₹${params.remainingLoanPrincipal.toLocaleString('en-IN')}` : '')}${nextEmiField}\n\nThank you`;
     }
 
     // Do not show or leave WhatsApp dialog modal on screen when recording payment
@@ -8002,6 +8003,7 @@ export default function App() {
     options: {
       loan: Loan;
       paidPayments: LoanPayment[];
+      paidInstallments?: number;
       totalTenure?: number;
       borrower?: UserProfile | null;
     }
@@ -8016,6 +8018,7 @@ export default function App() {
       const { doc, fileName, receiptNumber } = generateCumulativeLoanReceiptPdfDoc({
         loan: options.loan,
         paidPayments: options.paidPayments,
+        paidInstallments: options.paidInstallments,
         totalTenure: options.totalTenure || options.loan.installments || 10,
         borrower: targetMember
       });
@@ -8045,6 +8048,7 @@ export default function App() {
     options: {
       loan: Loan;
       paidPayments: LoanPayment[];
+      paidInstallments?: number;
       totalTenure?: number;
       borrower?: UserProfile | null;
     }
@@ -8058,6 +8062,7 @@ export default function App() {
       const { doc, receiptNumber, fileName } = generateCumulativeLoanReceiptPdfDoc({
         loan: options.loan,
         paidPayments: options.paidPayments,
+        paidInstallments: options.paidInstallments,
         totalTenure: options.totalTenure || options.loan.installments || 10,
         borrower: targetMember
       });
@@ -8220,6 +8225,7 @@ export default function App() {
     options: {
       loan: Loan;
       paidPayments: LoanPayment[];
+      paidInstallments?: number;
       totalTenure?: number;
       borrower?: UserProfile | null;
     }
@@ -8240,6 +8246,7 @@ export default function App() {
       const { doc, fileName, receiptNumber, totalPaidAmount } = generateCumulativeLoanReceiptPdfDoc({
         loan: options.loan,
         paidPayments: options.paidPayments,
+        paidInstallments: options.paidInstallments,
         totalTenure: options.totalTenure || options.loan.installments || 10,
         borrower: targetMember
       });
@@ -8566,12 +8573,14 @@ ${scheduleHighlights}
       const isActuallyAdmin = profile?.role === 'admin';
       
       // Create a final settlement payment
-      await addDoc(collection(db, 'loanPayments'), {
+      const settlementMonth = new Date(settleDate).getMonth() + 1;
+      const settlementYear = new Date(settleDate).getFullYear();
+      const settlementDocRef = await addDoc(collection(db, 'loanPayments'), {
         loanId: loan.id,
         userId: loan.userId,
         userEmail: loan.userEmail,
-        month: new Date(settleDate).getMonth() + 1,
-        year: new Date(settleDate).getFullYear(),
+        month: settlementMonth,
+        year: settlementYear,
         amount: settlePrincipal,
         interest: settleInterest,
         status: isActuallyAdmin ? 'paid' : 'pending',
@@ -8610,7 +8619,40 @@ ${scheduleHighlights}
         if (targetUser?.phoneNumber || (targetUser as any)?.phone) {
           const formattedPhone = formatWhatsAppNumber(targetUser.phoneNumber || (targetUser as any).phone);
           if (formattedPhone) {
-            const message = `*Loan Fully Settled - Unnati Trust*\n\nHi ${targetUser.displayName || 'Member'},\n\nCongratulations! Your loan of ₹${loan.approvedAmount?.toLocaleString('en-IN')} is now *Paid in Full*.\n\n*Settlement Details:*\n- Principal: ₹${settlePrincipal.toLocaleString('en-IN')}\n- Interest: ₹${settleInterest.toLocaleString('en-IN')}\n- Date: ${format(new Date(settleDate), 'MMM dd, yyyy')}\n\nThank you for being a responsible member!`;
+            const priorPaidPayments = loanPayments.filter(
+              p => p.loanId === loan.id && p.status === 'paid' && p.id !== settlementDocRef.id
+            );
+            const allLoanPaidPayments: LoanPayment[] = [
+              ...priorPaidPayments,
+              {
+                id: settlementDocRef.id,
+                loanId: loan.id!,
+                userId: loan.userId,
+                userEmail: loan.userEmail,
+                month: settlementMonth,
+                year: settlementYear,
+                amount: Number(settlePrincipal) || 0,
+                interest: Number(settleInterest) || 0,
+                status: 'paid',
+                timestamp: settlementTimestamp,
+                approvedAt: settlementTimestamp,
+                paymentMethod: settlePaymentMode,
+                paymentMode: settlePaymentMode,
+                isSettlement: true
+              } as LoanPayment
+            ];
+            const settledSchedule = getAdjustedLoanSchedule(
+              { ...loan, status: 'paid' },
+              allLoanPaidPayments
+            );
+            const schedulePaidCount = settledSchedule.filter(item => item.isPaid).length;
+            const uniquePaidMonths = new Set(
+              allLoanPaidPayments.map(p => `${p.year}-${p.month}`)
+            ).size;
+            const totalInstallmentsPaid = schedulePaidCount > 0 ? schedulePaidCount : uniquePaidMonths;
+            const totalPrincipalPaidAll = priorPaidPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0) + (Number(settlePrincipal) || 0);
+            const totalInterestPaidAll = priorPaidPayments.reduce((acc, p) => acc + (Number(p.interest) || 0), 0) + (Number(settleInterest) || 0);
+            const message = `*Loan Fully Settled - Unnati Trust*\n\nHi ${targetUser.displayName || 'Member'},\n\nCongratulations! Your loan of ₹${loan.approvedAmount?.toLocaleString('en-IN')} is now *Paid in Full*.\n\n*Settlement Details:*\n- Principal: ₹${settlePrincipal.toLocaleString('en-IN')}\n- Interest: ₹${settleInterest.toLocaleString('en-IN')}\n- Date: ${format(new Date(settleDate), 'MMM dd, yyyy')}\n\n*Loan Summary:*\n- Total Installments Paid: ${totalInstallmentsPaid}\n- Total Principal Paid: ₹${totalPrincipalPaidAll.toLocaleString('en-IN')}\n- Total Interest Paid: ₹${totalInterestPaidAll.toLocaleString('en-IN')}\n\nThank you`;
             launchWhatsApp(formattedPhone, message);
           }
         }
@@ -12362,123 +12404,106 @@ ${scheduleHighlights}
 
 
 
-                    {/* Summary Section / Loan Overview Ribbon */}
-                    <div className="bg-gradient-to-r from-indigo-50/90 via-slate-50 to-white text-slate-900 rounded-2xl sm:rounded-3xl p-3.5 sm:p-6 shadow-sm border-2 border-indigo-200/90 transition-all max-w-full overflow-hidden mb-6">
-                      <div className={cn("flex flex-col sm:flex-row sm:items-center justify-between gap-3", isLoanOverviewExpanded && "pb-4 sm:pb-5 border-b border-indigo-100/80")}>
-                        <div
-                          onClick={() => setIsLoanOverviewExpanded(!isLoanOverviewExpanded)}
-                          className="flex items-center gap-3.5 cursor-pointer group select-none"
-                        >
-                          <div className="w-10 h-10 bg-indigo-600 rounded-2xl flex items-center justify-center text-white shrink-0 group-hover:scale-105 transition-transform shadow-xs">
-                            <Layers className="w-5 h-5" />
+                    {/* Summary Section / Loan Overview Sleek Horizontal KPI Ticker Bar */}
+                    <div className="w-full min-w-0 bg-white text-slate-900 rounded-2xl shadow-xs border border-indigo-200/90 transition-all overflow-hidden mb-5">
+                      <div
+                        onClick={() => setIsLoanOverviewExpanded(!isLoanOverviewExpanded)}
+                        className={cn(
+                          "px-3.5 sm:px-4 py-2.5 bg-gradient-to-r from-indigo-50/90 via-slate-50/80 to-white flex flex-wrap items-center justify-between gap-2 cursor-pointer group select-none",
+                          isLoanOverviewExpanded && "border-b border-indigo-100/90"
+                        )}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="w-7 h-7 bg-indigo-600 rounded-xl flex items-center justify-center text-white shrink-0 group-hover:scale-105 transition-transform shadow-2xs">
+                            <Layers className="w-3.5 h-3.5" />
                           </div>
-                          <div>
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <h3 className="font-bold text-base sm:text-lg text-slate-900 group-hover:text-indigo-600 transition-colors flex items-center gap-2">
-                                Loan Overview
-                                <ChevronDown className={cn("w-4 h-4 text-indigo-500 group-hover:text-indigo-600 transition-transform duration-200", !isLoanOverviewExpanded && "-rotate-90")} />
-                              </h3>
-                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                Live
-                              </span>
-                            </div>
-                            <p className="text-xs text-slate-500 font-medium mt-0.5">
-                              {isLoanOverviewExpanded
-                                ? `${loans.filter(l => l.status === 'approved').length} Active • ${loans.filter(l => l.status === 'paid').length} Settled`
-                                : `Issued: ₹${financials.totalLoanIssued.toLocaleString('en-IN')} • Outstanding: ₹${financials.outstandingPrincipal.toLocaleString('en-IN')}`
-                              }
-                            </p>
+                          <div className="flex items-center gap-2 flex-wrap min-w-0">
+                            <h3 className="font-bold text-sm sm:text-base text-slate-900 group-hover:text-indigo-600 transition-colors flex items-center gap-1.5">
+                              Loan Overview
+                              <ChevronDown className={cn("w-4 h-4 text-indigo-500 group-hover:text-indigo-600 transition-transform duration-200", !isLoanOverviewExpanded && "-rotate-90")} />
+                            </h3>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                              Live
+                            </span>
                           </div>
                         </div>
+
+                        <p className="text-[11px] sm:text-xs text-slate-500 font-semibold min-w-0 max-w-full truncate">
+                          {isLoanOverviewExpanded
+                            ? `${loans.filter(l => l.status === 'approved').length} Active • ${loans.filter(l => l.status === 'paid').length} Settled`
+                            : `Issued: ₹${financials.totalLoanIssued.toLocaleString('en-IN')} • Outstanding: ₹${financials.outstandingPrincipal.toLocaleString('en-IN')}`
+                          }
+                        </p>
                       </div>
 
                       {isLoanOverviewExpanded && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5 mt-4 sm:mt-5 max-w-full">
-                          {/* Card 1: Total Loan Issued (Purple) */}
-                          <div className="bg-gradient-to-br from-purple-50/90 via-purple-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-purple-200/90 hover:border-purple-400 hover:shadow-md hover:shadow-purple-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
-                            <div>
-                              <div className="flex items-center justify-between gap-1.5 mb-2.5">
-                                <div className="w-7.5 h-7.5 rounded-xl bg-purple-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                                  <CreditCard className="w-4 h-4" />
-                                </div>
-                                <span className="text-[10px] font-bold text-purple-700 bg-purple-100/90 border border-purple-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
-                                  Disbursed
-                                </span>
+                        <div className="grid grid-cols-2 lg:grid-cols-4 lg:divide-x divide-slate-200/80 bg-white">
+                          {/* KPI 1: Total Loan Issued */}
+                          <div className="px-3 sm:px-4 py-2.5 sm:py-3 hover:bg-purple-50/30 transition-colors flex flex-col justify-between min-w-0 border-r border-b border-slate-200/80 lg:border-r-0 lg:border-b-0">
+                            <div className="flex items-center justify-between gap-1.5 min-w-0">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="w-2 h-2 rounded-full bg-purple-600 shrink-0" />
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">Total Loan Issued</span>
                               </div>
-                              <h4 className="text-purple-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Total Loan Issued</h4>
-                              <div className="mt-0.5 text-xl sm:text-2xl font-black text-purple-950 tracking-tight truncate">
+                              <CreditCard className="w-3.5 h-3.5 text-purple-500 shrink-0" />
+                            </div>
+                            <div className="mt-1 min-w-0">
+                              <div className="text-base sm:text-xl font-black text-purple-950 tracking-tight tabular-nums truncate">
                                 ₹{financials.totalLoanIssued.toLocaleString('en-IN')}
                               </div>
-                            </div>
-                            <div className="mt-2.5 pt-2 border-t border-purple-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
-                              <span className="font-semibold text-slate-500 whitespace-nowrap">Cumulative:</span>
-                              <span className="font-bold text-purple-700 whitespace-nowrap">All Time</span>
+                              <div className="text-[10px] font-semibold text-purple-700 mt-0.5 truncate">All Time</div>
                             </div>
                           </div>
 
-                          {/* Card 2: Loan Paid (Emerald) */}
-                          <div className="bg-gradient-to-br from-emerald-50/90 via-emerald-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-emerald-200/90 hover:border-emerald-400 hover:shadow-md hover:shadow-emerald-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
-                            <div>
-                              <div className="flex items-center justify-between gap-1.5 mb-2.5">
-                                <div className="w-7.5 h-7.5 rounded-xl bg-emerald-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                                  <CheckCircle2 className="w-4 h-4" />
-                                </div>
-                                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
-                                  Recovered
-                                </span>
+                          {/* KPI 2: Loan Paid */}
+                          <div className="px-3 sm:px-4 py-2.5 sm:py-3 hover:bg-emerald-50/30 transition-colors flex flex-col justify-between min-w-0 border-b border-slate-200/80 lg:border-b-0">
+                            <div className="flex items-center justify-between gap-1.5 min-w-0">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="w-2 h-2 rounded-full bg-emerald-600 shrink-0" />
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">Loan Paid</span>
                               </div>
-                              <h4 className="text-emerald-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Loan Paid</h4>
-                              <div className="mt-0.5 text-xl sm:text-2xl font-black text-emerald-700 tracking-tight truncate">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                            </div>
+                            <div className="mt-1 min-w-0">
+                              <div className="text-base sm:text-xl font-black text-emerald-700 tracking-tight tabular-nums truncate">
                                 ₹{financials.totalLoanPaid.toLocaleString('en-IN')}
                               </div>
-                            </div>
-                            <div className="mt-2.5 pt-2 border-t border-emerald-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
-                              <span className="font-semibold text-slate-500 whitespace-nowrap">Principal:</span>
-                              <span className="font-bold text-emerald-700 whitespace-nowrap">Repaid</span>
+                              <div className="text-[10px] font-semibold text-emerald-700 mt-0.5 truncate">Recovered</div>
                             </div>
                           </div>
 
-                          {/* Card 3: Interest Paid (Amber) */}
-                          <div className="bg-gradient-to-br from-amber-50/90 via-amber-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-amber-200/90 hover:border-amber-400 hover:shadow-md hover:shadow-amber-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
-                            <div>
-                              <div className="flex items-center justify-between gap-1.5 mb-2.5">
-                                <div className="w-7.5 h-7.5 rounded-xl bg-amber-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                                  <Percent className="w-4 h-4" />
-                                </div>
-                                <span className="text-[10px] font-bold text-amber-800 bg-amber-100/90 border border-amber-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
-                                  Interest
-                                </span>
+                          {/* KPI 3: Interest Paid */}
+                          <div className="px-3 sm:px-4 py-2.5 sm:py-3 hover:bg-amber-50/30 transition-colors flex flex-col justify-between min-w-0 border-r border-slate-200/80 lg:border-r-0">
+                            <div className="flex items-center justify-between gap-1.5 min-w-0">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">Interest Paid</span>
                               </div>
-                              <h4 className="text-amber-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Interest Paid</h4>
-                              <div className="mt-0.5 text-xl sm:text-2xl font-black text-amber-700 tracking-tight truncate">
+                              <Percent className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                            </div>
+                            <div className="mt-1 min-w-0">
+                              <div className="text-base sm:text-xl font-black text-amber-700 tracking-tight tabular-nums truncate">
                                 ₹{financials.totalInterest.toLocaleString('en-IN')}
                               </div>
-                            </div>
-                            <div className="mt-2.5 pt-2 border-t border-amber-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
-                              <span className="font-semibold text-slate-500 whitespace-nowrap">Income:</span>
-                              <span className="font-bold text-amber-700 whitespace-nowrap">Earned</span>
+                              <div className="text-[10px] font-semibold text-amber-700 mt-0.5 truncate">Earned</div>
                             </div>
                           </div>
 
-                          {/* Card 4: Outstanding Balance (Rose) */}
-                          <div className="bg-gradient-to-br from-rose-50/90 via-rose-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-rose-200/90 hover:border-rose-400 hover:shadow-md hover:shadow-rose-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
-                            <div>
-                              <div className="flex items-center justify-between gap-1.5 mb-2.5">
-                                <div className="w-7.5 h-7.5 rounded-xl bg-rose-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                                  <AlertCircle className="w-4 h-4" />
-                                </div>
-                                <span className="text-[10px] font-bold text-rose-700 bg-rose-100/90 border border-rose-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
-                                  Principal
-                                </span>
+                          {/* KPI 4: Outstanding Balance */}
+                          <div className="px-3 sm:px-4 py-2.5 sm:py-3 hover:bg-rose-50/30 transition-colors flex flex-col justify-between min-w-0">
+                            <div className="flex items-center justify-between gap-1.5 min-w-0">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="w-2 h-2 rounded-full bg-rose-600 shrink-0" />
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">Outstanding Balance</span>
                               </div>
-                              <h4 className="text-rose-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Outstanding Balance</h4>
-                              <div className="mt-0.5 text-xl sm:text-2xl font-black text-rose-700 tracking-tight truncate">
+                              <AlertCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                            </div>
+                            <div className="mt-1 min-w-0">
+                              <div className="text-base sm:text-xl font-black text-rose-700 tracking-tight tabular-nums truncate">
                                 ₹{financials.outstandingPrincipal.toLocaleString('en-IN')}
                               </div>
-                            </div>
-                            <div className="mt-2.5 pt-2 border-t border-rose-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
-                              <span className="font-semibold text-slate-500 whitespace-nowrap">Balance:</span>
-                              <span className="font-bold text-rose-700 whitespace-nowrap">Due</span>
+                              <div className="text-[10px] font-semibold text-rose-700 mt-0.5 truncate">Principal Due</div>
                             </div>
                           </div>
                         </div>
@@ -12762,6 +12787,7 @@ ${scheduleHighlights}
                                                         onClick={() => setSelectedCumulativeLoanReceipt({
                                                           loan: l,
                                                           paidPayments,
+                                                          paidInstallments,
                                                           totalTenure,
                                                           targetUser
                                                         })}
@@ -12782,6 +12808,7 @@ ${scheduleHighlights}
                                                         onClick={() => handleDownloadCumulativeLoanReceipt({
                                                           loan: l,
                                                           paidPayments,
+                                                          paidInstallments,
                                                           totalTenure,
                                                           borrower: targetUser
                                                         })}
@@ -13263,6 +13290,7 @@ ${scheduleHighlights}
                                               onClick={() => setSelectedCumulativeLoanReceipt({
                                                 loan: l,
                                                 paidPayments,
+                                                paidInstallments,
                                                 totalTenure,
                                                 targetUser
                                               })}
@@ -13283,6 +13311,7 @@ ${scheduleHighlights}
                                               onClick={() => handleDownloadCumulativeLoanReceipt({
                                                 loan: l,
                                                 paidPayments,
+                                                paidInstallments,
                                                 totalTenure,
                                                 borrower: targetUser
                                               })}
@@ -14133,6 +14162,7 @@ ${scheduleHighlights}
                                             onClick={() => setSelectedCumulativeLoanReceipt({
                                               loan: l,
                                               paidPayments,
+                                              paidInstallments,
                                               totalTenure,
                                               targetUser: profile
                                             })}
@@ -14153,6 +14183,7 @@ ${scheduleHighlights}
                                             onClick={() => handleDownloadCumulativeLoanReceipt({
                                               loan: l,
                                               paidPayments,
+                                              paidInstallments,
                                               totalTenure,
                                               borrower: profile
                                             })}
@@ -19574,6 +19605,7 @@ ${scheduleHighlights}
           const {
             loan: l,
             paidPayments = [],
+            paidInstallments: passedPaidInstallments,
             totalTenure = l.installments || 10,
             targetUser: passedTargetUser
           } = selectedCumulativeLoanReceipt;
@@ -19596,6 +19628,24 @@ ${scheduleHighlights}
             const timeB = b.timestamp?.seconds || (b.timestamp?.toDate ? b.timestamp.toDate().getTime() : 0);
             return timeA - timeB;
           });
+
+          const uniquePaidMonths = new Set<string>();
+          let unmappedPaidCount = 0;
+          sortedPayments.forEach((p: any) => {
+            if (p.isAdvance && Array.isArray(p.coveredMonths) && p.coveredMonths.length > 0) {
+              p.coveredMonths.forEach((cm: any) => {
+                if (cm?.year && cm?.month) uniquePaidMonths.add(`${cm.year}-${cm.month}`);
+                else unmappedPaidCount += 1;
+              });
+            } else if (p.year && p.month) {
+              uniquePaidMonths.add(`${p.year}-${p.month}`);
+            } else {
+              unmappedPaidCount += 1;
+            }
+          });
+          const paidInstallmentsCount = passedPaidInstallments !== undefined
+            ? passedPaidInstallments
+            : (uniquePaidMonths.size + unmappedPaidCount);
 
           const totalPrincipalPaid = sortedPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
           const totalInterestPaid = sortedPayments.reduce((sum, p) => sum + (p.interest || 0), 0);
@@ -19703,7 +19753,7 @@ ${scheduleHighlights}
                       </div>
                       <div>
                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Repayment Progress</span>
-                        <span className="font-semibold text-emerald-700 text-xs sm:text-sm">{sortedPayments.length} / {totalTenure} Installments Paid</span>
+                        <span className="font-semibold text-emerald-700 text-xs sm:text-sm">{paidInstallmentsCount} / {totalTenure} Installments Paid</span>
                       </div>
                       <div>
                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Period Span Covered</span>
@@ -19865,6 +19915,7 @@ ${scheduleHighlights}
                       onClick={() => handleEmailCumulativeLoanReceipt({
                         loan: l,
                         paidPayments,
+                        paidInstallments: paidInstallmentsCount,
                         totalTenure,
                         borrower: targetMember
                       })}
@@ -19880,6 +19931,7 @@ ${scheduleHighlights}
                       onClick={() => handlePrintCumulativeLoanReceipt({
                         loan: l,
                         paidPayments,
+                        paidInstallments: paidInstallmentsCount,
                         totalTenure,
                         borrower: targetMember
                       })}
@@ -19893,6 +19945,7 @@ ${scheduleHighlights}
                       onClick={() => handleDownloadCumulativeLoanReceipt({
                         loan: l,
                         paidPayments,
+                        paidInstallments: paidInstallmentsCount,
                         totalTenure,
                         borrower: targetMember
                       })}

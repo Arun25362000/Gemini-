@@ -33,6 +33,7 @@ export interface LoanReceiptPdfResult {
 export interface CumulativeLoanReceiptPdfOptions {
   loan: Loan;
   paidPayments: LoanPayment[];
+  paidInstallments?: number;
   totalTenure?: number;
   borrower?: UserProfile | null;
   societyName?: string;
@@ -320,6 +321,7 @@ export function generateCumulativeLoanReceiptPdfDoc(options: CumulativeLoanRecei
   const {
     loan: l,
     paidPayments,
+    paidInstallments: passedPaidInstallments,
     totalTenure = l.installments || 10,
     borrower,
     societyName = 'UNNATI TRUST (R)',
@@ -337,6 +339,24 @@ export function generateCumulativeLoanReceiptPdfDoc(options: CumulativeLoanRecei
     const timeB = b.timestamp?.seconds ? b.timestamp.seconds : (b.year * 100 + b.month);
     return timeA - timeB;
   });
+
+  const uniquePaidMonths = new Set<string>();
+  let unmappedPaidCount = 0;
+  sortedPayments.forEach((p: any) => {
+    if (p.isAdvance && Array.isArray(p.coveredMonths) && p.coveredMonths.length > 0) {
+      p.coveredMonths.forEach((cm: any) => {
+        if (cm?.year && cm?.month) uniquePaidMonths.add(`${cm.year}-${cm.month}`);
+        else unmappedPaidCount += 1;
+      });
+    } else if (p.year && p.month) {
+      uniquePaidMonths.add(`${p.year}-${p.month}`);
+    } else {
+      unmappedPaidCount += 1;
+    }
+  });
+  const paidInstallmentsCount = passedPaidInstallments !== undefined
+    ? passedPaidInstallments
+    : (uniquePaidMonths.size + unmappedPaidCount);
 
   const totalPrincipalRepaid = sortedPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
   const totalInterestRepaid = sortedPayments.reduce((sum, p) => sum + (p.interest || 0), 0);
@@ -443,7 +463,7 @@ export function generateCumulativeLoanReceiptPdfDoc(options: CumulativeLoanRecei
       ],
       [
         { content: 'Installments Paid:', styles: { fontStyle: 'bold' } },
-        { content: `${sortedPayments.length} of ${totalTenure} Paid` },
+        { content: `${paidInstallmentsCount} of ${totalTenure} Paid` },
         { content: 'Outstanding Principal:', styles: { fontStyle: 'bold' } },
         { content: `Rs. ${outstandingPrincipal.toLocaleString('en-IN')}`, styles: { fontStyle: 'bold', textColor: outstandingPrincipal === 0 ? emeraldColor as any : [220, 38, 38] as any } }
       ]
