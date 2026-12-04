@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { format } from 'date-fns';
 import { 
   CreditCard, CheckCircle2, Calendar, AlertCircle, ChevronDown, Search, Check, IndianRupee, Layers,
@@ -22,8 +22,25 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
   selectedLoanId,
   onSelectLoan
 }) => {
+  const [isExpanded, setIsExpanded] = useState(true);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [searchFilter, setSearchFilter] = useState('');
+
+  useEffect(() => {
+    if (selectedLoanId) {
+      setIsExpanded(true);
+    }
+  }, [selectedLoanId]);
+
+  const handleToggleExpanded = () => {
+    setIsExpanded(prev => {
+      if (prev) {
+        setIsDropdownOpen(false);
+        setSearchFilter('');
+      }
+      return !prev;
+    });
+  };
 
   // Current calendar month & year for Monthly Collection reconciliation
   const now = new Date();
@@ -340,67 +357,100 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
   };
 
   return (
-    <div className="bg-gradient-to-r from-indigo-50/90 via-slate-50 to-white text-slate-900 rounded-3xl p-5 sm:p-6 shadow-sm border-2 border-indigo-200/90 transition-all mb-6">
-      {/* Top Ribbon Header: Icon, Title, Details Badges, and Compact Dropdown */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4.5 border-b border-indigo-100/90">
+    <div className={cn(
+      "bg-gradient-to-r from-indigo-50/90 via-slate-50 to-white text-slate-900 rounded-3xl shadow-sm border-2 border-indigo-200/90 transition-all mb-6",
+      isExpanded ? "p-5 sm:p-6" : "px-5 py-3.5 sm:px-6 sm:py-4"
+    )}>
+      {/* Top Ribbon Header: Icon, Clickable Title to Collapse/Expand, Details, and Compact Dropdown */}
+      <div className={cn(
+        "flex flex-col lg:flex-row lg:items-center justify-between gap-4",
+        isExpanded && "pb-4.5 border-b border-indigo-100/90"
+      )}>
         <div className="flex items-start sm:items-center gap-3.5">
           {/* Header Icon container matching Monthly Collection Summary */}
-          <div className="w-10 h-10 bg-indigo-600 rounded-2xl flex items-center justify-center text-white shrink-0 shadow-xs">
+          <button
+            type="button"
+            onClick={handleToggleExpanded}
+            aria-expanded={isExpanded}
+            className="w-10 h-10 bg-indigo-600 rounded-2xl flex items-center justify-center text-white shrink-0 shadow-xs hover:scale-105 transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            title={isExpanded ? "Collapse Recovery Analytics" : "Expand Recovery Analytics"}
+          >
             <IndianRupee className="w-5 h-5" />
-          </div>
+          </button>
 
           <div>
-            {/* Ribbon Title matching Monthly Collection pattern */}
+            {/* Clickable Title matching Loan Overview collapsible heading */}
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="font-bold text-base sm:text-lg text-slate-900 flex items-center gap-2">
-                Principal vs. Interest Recovery Analytics
-              </h3>
+              <button
+                type="button"
+                onClick={handleToggleExpanded}
+                aria-expanded={isExpanded}
+                className="font-bold text-base sm:text-lg text-slate-900 hover:text-indigo-600 transition-colors flex items-center gap-1.5 text-left cursor-pointer group select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg"
+                title={isExpanded ? "Click to collapse" : "Click to expand"}
+              >
+                <span>Principal vs. Interest Recovery Analytics</span>
+                <ChevronDown className={cn(
+                  "w-4 h-4 text-indigo-500 group-hover:text-indigo-600 transition-transform duration-200 shrink-0",
+                  !isExpanded && "-rotate-90"
+                )} />
+              </button>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700 border border-indigo-200">
                 0.5% Monthly
               </span>
             </div>
 
-            {/* Loan Repayment Counts placed directly under the ribbon title label */}
-            <div className="flex items-center gap-1.5 flex-nowrap shrink-0 mt-1.5 text-[11px] sm:text-xs">
-              <span className="font-bold text-slate-700">{currentMonthShort} Loan Payments -</span>
-              <span className="flex items-center gap-1 font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 inline-block" />
-                Paid: {collectionCounts.loanPaidCount}
-              </span>
-              <span className="flex items-center gap-1 font-bold text-amber-800 bg-amber-100/80 border border-amber-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs">
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block" />
-                Due: {collectionCounts.loanDueCount}
-              </span>
-            </div>
+            {isExpanded && (
+              <>
+                {/* Loan Repayment Counts placed directly under the ribbon title label */}
+                <div className="flex items-center gap-1.5 flex-nowrap shrink-0 mt-1.5 text-[11px] sm:text-xs">
+                  <span className="font-bold text-slate-700">{currentMonthShort} Loan Payments -</span>
+                  <span className="flex items-center gap-1 font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 inline-block" />
+                    Paid: {collectionCounts.loanPaidCount}
+                  </span>
+                  <span className="flex items-center gap-1 font-bold text-amber-800 bg-amber-100/80 border border-amber-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block" />
+                    Due: {collectionCounts.loanDueCount}
+                  </span>
+                </div>
 
-            {/* Member Details: Member Name + L#, (LN-XXXXXX), and Sanctioned Date come below */}
-            <div className="flex items-center gap-2 sm:gap-3 flex-wrap text-[11px] sm:text-xs font-medium mt-1.5">
-              {/* Member Name + L# */}
-              <div className="flex items-center gap-1.5 shrink-0">
-                <span className="font-bold text-slate-800 text-xs sm:text-sm">
-                  {stats.memberName}
-                </span>
-                <span className="text-indigo-600 font-extrabold text-xs">
-                  L#{stats.loanSeqNum}
-                </span>
-                <span className="text-[11px] font-bold text-slate-400">
-                  (LN-{(stats.loan.id || '').slice(-6).toUpperCase()})
-                </span>
-              </div>
+                {/* Member Details: Member Name + L#, (LN-XXXXXX), and Sanctioned Date come below */}
+                <div className="flex items-center gap-2 sm:gap-3 flex-wrap text-[11px] sm:text-xs font-medium mt-1.5">
+                  {/* Member Name + L# */}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="font-bold text-slate-800 text-xs sm:text-sm">
+                      {stats.memberName}
+                    </span>
+                    <span className="text-indigo-600 font-extrabold text-xs">
+                      L#{stats.loanSeqNum}
+                    </span>
+                    <span className="text-[11px] font-bold text-slate-400">
+                      (LN-{(stats.loan.id || '').slice(-6).toUpperCase()})
+                    </span>
+                  </div>
 
-              <span className="text-slate-300 hidden sm:inline select-none">•</span>
+                  <span className="text-slate-300 hidden sm:inline select-none">•</span>
 
-              {/* Sanctioned Date */}
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200/90 shadow-2xs font-semibold text-[11px]">
-                <span className="text-sky-600 font-medium">Sanctioned Date:</span>
-                <span className="font-bold text-sky-900">{stats.sanctionedDateStr}</span>
-              </span>
-            </div>
+                  {/* Sanctioned Date */}
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200/90 shadow-2xs font-semibold text-[11px]">
+                    <span className="text-sky-600 font-medium">Sanctioned Date:</span>
+                    <span className="font-bold text-sky-900">{stats.sanctionedDateStr}</span>
+                  </span>
+                </div>
+              </>
+            )}
           </div>
         </div>
 
+        {!isExpanded && (
+          <p className="text-[11px] sm:text-xs text-slate-500 font-semibold tabular-nums lg:text-right">
+            {currentMonthShort}: Paid {collectionCounts.loanPaidCount} • Due {collectionCounts.loanDueCount} • {activeLoans.length} Active
+          </p>
+        )}
+
         {/* Loan Member Traverser (1/X) & Compact Dropdown */}
-        <div className="flex items-center gap-2 self-stretch lg:self-auto shrink-0 flex-wrap sm:flex-nowrap">
+        {isExpanded && (
+          <div className="flex items-center gap-2 self-stretch lg:self-auto shrink-0 flex-wrap sm:flex-nowrap">
           {/* Previous / Next buttons traversing across active loans */}
           <div className="flex items-center bg-white border-2 border-indigo-200/90 rounded-xl shadow-2xs overflow-hidden shrink-0 h-[38px]">
             <button
@@ -534,10 +584,13 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
             )}
           </div>
         </div>
+        )}
       </div>
 
-      {/* 4 Cards Ribbon matching Monthly Collection / Loan Repayment color and pattern */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5 mt-4 sm:mt-5">
+      {isExpanded && (
+        <>
+          {/* 4 Cards Ribbon matching Monthly Collection / Loan Repayment color and pattern */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5 mt-4 sm:mt-5">
         {/* Card 1: Principal (Purple) */}
         <div className="bg-gradient-to-br from-purple-50/90 via-purple-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-purple-200/90 hover:border-purple-400 hover:shadow-md hover:shadow-purple-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
           <div>
@@ -680,6 +733,8 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
           <span className="text-emerald-700 font-bold">100% (Cleared)</span>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };
