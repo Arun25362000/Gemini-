@@ -65,6 +65,8 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
   }, [searchQuery]);
   const [expandedYears, setExpandedYears] = useState<Record<number, boolean>>({});
   const [expandedMonths, setExpandedMonths] = useState<Record<string, boolean>>({});
+  const [selectedMonthKey, setSelectedMonthKey] = useState<string | null>(null);
+  const [mobileExpandedMonthKey, setMobileExpandedMonthKey] = useState<string | null>(null);
   const [sortConfig, setSortConfig] = useState<{
     field: 'date' | 'member' | 'amount' | 'totalPaid' | 'balance' | 'closedDate' | 'status';
     direction: 'asc' | 'desc';
@@ -467,6 +469,32 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
     return hierarchyData.reduce((sum, yg) => sum + yg.totalLoansCount, 0);
   }, [hierarchyData]);
 
+  const allMonthsFlat = useMemo(() => {
+    return hierarchyData.flatMap((yg) => yg.months);
+  }, [hierarchyData]);
+
+  const activeMonthGroup = useMemo(() => {
+    if (allMonthsFlat.length === 0) return null;
+    if (selectedMonthKey) {
+      const matched = allMonthsFlat.find((m) => m.monthKey === selectedMonthKey);
+      if (matched) return matched;
+    }
+    return allMonthsFlat[0];
+  }, [allMonthsFlat, selectedMonthKey]);
+
+  const hasInitMobileMonthRef = React.useRef(false);
+
+  React.useEffect(() => {
+    if (allMonthsFlat.length === 0) return;
+    if (!selectedMonthKey || !allMonthsFlat.some((m) => m.monthKey === selectedMonthKey)) {
+      setSelectedMonthKey(allMonthsFlat[0].monthKey);
+    }
+    if (!hasInitMobileMonthRef.current) {
+      hasInitMobileMonthRef.current = true;
+      setMobileExpandedMonthKey(allMonthsFlat[0].monthKey);
+    }
+  }, [allMonthsFlat, selectedMonthKey]);
+
   return (
     <div className={cn("space-y-6", isAndroid && "space-y-4")}>
       {/* Principal vs. Interest Breakdown Recharts Visualization */}
@@ -480,346 +508,503 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
         />
       </div>
 
-      {/* Year-wise and Month-wise Accordions */}
-      {hierarchyData.length > 0 ? (
-        <div className="space-y-6">
-          {hierarchyData.map((yearGroup) => {
-            const isYearExpanded = expandedYears[yearGroup.year] ?? true;
+      {/* Year-wise and Month-wise Vertical Directory + Fixed Details Box */}
+      {hierarchyData.length > 0 && activeMonthGroup ? (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700/80 shadow-xs w-full max-w-full overflow-hidden">
+          {/* Desktop: Left Vertical Bar (Year -> Month sub-labels) + Right Fixed Scrollable Details Box */}
+          <div className="hidden lg:grid lg:grid-cols-[225px_minmax(0,1fr)] xl:grid-cols-[245px_minmax(0,1fr)]">
+            <nav
+              aria-label="Loan Summary Months Directory"
+              className="border-r border-slate-200 dark:border-slate-700/80 bg-slate-50/60 dark:bg-slate-900/40 p-3 space-y-4 max-h-[75vh] overflow-y-auto"
+            >
+              <div className="px-2 pb-2 border-b border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Disbursement Log
+                </span>
+                <span className="text-[11px] font-mono tabular-nums text-slate-400 dark:text-slate-400">
+                  {totalAllLoans} loans
+                </span>
+              </div>
 
-            return (
-              <div key={yearGroup.year}>
-                {/* Year Header Accordion Trigger - Standalone Button */}
-                <button
-                  type="button"
-                  onClick={() => toggleYear(yearGroup.year)}
-                  className="flex items-center gap-2.5 px-3.5 py-1.5 bg-gradient-to-r from-indigo-50/80 via-slate-50 to-white hover:from-indigo-100 hover:to-indigo-50/50 border-2 border-indigo-200/90 rounded-xl transition-all cursor-pointer group text-left select-none shadow-2xs mb-3.5"
-                >
-                  <div className="w-6 h-6 rounded-lg bg-indigo-600 text-white flex items-center justify-center shadow-xs">
-                    <Calendar className="w-3.5 h-3.5" />
+              {hierarchyData.map((yearGroup) => {
+                const isYearExpanded = expandedYears[yearGroup.year] ?? true;
+
+                return (
+                  <div key={yearGroup.year} className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => toggleYear(yearGroup.year)}
+                      aria-expanded={isYearExpanded}
+                      className="w-full px-2 py-1.5 rounded-lg flex items-center justify-between gap-2 text-left hover:bg-slate-200/60 dark:hover:bg-slate-800/70 transition-colors cursor-pointer select-none"
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <Calendar className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                        <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 truncate">
+                          Year {yearGroup.year}
+                        </span>
+                      </span>
+                      <span className="flex items-center gap-1 shrink-0">
+                        <span className="text-[11px] font-mono tabular-nums text-slate-400 dark:text-slate-400">
+                          {yearGroup.totalLoansCount}
+                        </span>
+                        <ChevronDown
+                          className={cn(
+                            'w-3.5 h-3.5 text-slate-400 transition-transform duration-150',
+                            !isYearExpanded && '-rotate-90'
+                          )}
+                        />
+                      </span>
+                    </button>
+
+                    {isYearExpanded && (
+                      <div className="space-y-0.5 pl-1">
+                        {yearGroup.months.map((monthGroup) => {
+                          const isSelected = activeMonthGroup.monthKey === monthGroup.monthKey;
+                          return (
+                            <button
+                              key={monthGroup.monthKey}
+                              type="button"
+                              onClick={() => setSelectedMonthKey(monthGroup.monthKey)}
+                              aria-current={isSelected ? 'page' : undefined}
+                              className={cn(
+                                'w-full px-2.5 py-2 rounded-lg flex items-center gap-2.5 text-left transition-colors cursor-pointer group',
+                                isSelected
+                                  ? 'bg-indigo-600 text-white shadow-2xs'
+                                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                              )}
+                            >
+                              <HandCoins
+                                className={cn(
+                                  'w-3.5 h-3.5 shrink-0 transition-colors',
+                                  isSelected
+                                    ? 'text-white'
+                                    : 'text-slate-400 dark:text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200'
+                                )}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div
+                                  className={cn(
+                                    'text-xs font-semibold truncate',
+                                    isSelected
+                                      ? 'text-white'
+                                      : 'text-slate-900 dark:text-slate-100'
+                                  )}
+                                >
+                                  {MONTH_NAMES[monthGroup.month]}
+                                </div>
+                                <div
+                                  className={cn(
+                                    'text-[10.5px] truncate font-mono tabular-nums',
+                                    isSelected
+                                      ? 'text-indigo-100'
+                                      : 'text-slate-500 dark:text-slate-400'
+                                  )}
+                                >
+                                  {monthGroup.loans.length} {monthGroup.loans.length === 1 ? 'loan' : 'loans'} · ₹{monthGroup.totalDisbursed.toLocaleString('en-IN')}
+                                </div>
+                              </div>
+                              <ChevronRight
+                                className={cn(
+                                  'w-3.5 h-3.5 shrink-0 transition-opacity',
+                                  isSelected
+                                    ? 'text-white opacity-100'
+                                    : 'text-slate-400 opacity-0 group-hover:opacity-60'
+                                )}
+                              />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                  <h3 className="font-bold text-sm sm:text-base text-slate-900 group-hover:text-indigo-700 transition-colors">
-                    Year {yearGroup.year}
-                  </h3>
-                  <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-800 border border-indigo-300/80">
-                    {yearGroup.totalLoansCount} Loan{yearGroup.totalLoansCount !== 1 ? 's' : ''}
-                  </span>
-                  <span className="text-xs text-slate-500 font-medium">
-                    ({yearGroup.months.length} Active Month{yearGroup.months.length !== 1 ? 's' : ''})
-                  </span>
-                  <ChevronDown className={cn(
-                    "w-4 h-4 text-indigo-600 group-hover:text-indigo-700 transition-transform duration-200",
-                    !isYearExpanded && "-rotate-90"
-                  )} />
-                </button>
+                );
+              })}
+            </nav>
 
-                {/* Year Body: Month List */}
-                {isYearExpanded && (
-                  <div className="space-y-3 sm:space-y-4">
-                    {yearGroup.months.map((monthGroup) => {
-                      const isMonthExpanded = expandedMonths[monthGroup.monthKey] ?? true;
+            {/* Right Fixed Details Box */}
+            <section
+              aria-label={`${activeMonthGroup.monthName} Loan Details`}
+              className="min-w-0 flex flex-col"
+            >
+              <div className="px-4 sm:px-5 py-3 border-b border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-3 flex-wrap bg-slate-50/50 dark:bg-slate-900/40">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/80 dark:border-indigo-800 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0">
+                    <HandCoins className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight truncate">
+                      {activeMonthGroup.monthName}
+                    </h3>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                      {activeMonthGroup.loans.length} {activeMonthGroup.loans.length === 1 ? 'loan' : 'loans'} · Sanctioned &amp; recovery breakdown
+                    </p>
+                  </div>
+                </div>
 
-                      return (
-                        <div 
-                          key={monthGroup.monthKey}
-                          className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 hover:border-slate-300 shadow-sm hover:shadow-md transition-all duration-200 overflow-hidden"
-                        >
-                          {/* Month Header Accordion Trigger */}
-                          <button
-                            type="button"
-                            onClick={() => toggleMonth(monthGroup.monthKey)}
-                            className="w-full px-3.5 sm:px-5 py-2.5 sm:py-3 bg-slate-50/80 hover:bg-slate-100 flex items-center justify-between border-b border-slate-100 transition-all text-left select-none cursor-pointer group"
-                          >
-                            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-                              <div className="w-6.5 h-6.5 sm:w-7 sm:h-7 rounded-lg bg-violet-50 border border-violet-100 flex items-center justify-center text-violet-600 shrink-0">
-                                <HandCoins className="w-3.5 h-3.5" />
-                              </div>
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span className="font-bold text-xs sm:text-sm md:text-base text-slate-800 group-hover:text-violet-700 transition-colors truncate">
-                                  {monthGroup.monthName}
-                                </span>
-                                <span className="px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold bg-indigo-100/90 text-indigo-700 border border-indigo-200 shadow-xs shrink-0">
-                                  {monthGroup.loans.length} {monthGroup.loans.length === 1 ? 'loan' : 'loans'}
-                                </span>
-                              </div>
-                            </div>
+                <div className="text-xs sm:text-sm font-bold text-indigo-700 dark:text-indigo-300 font-mono tabular-nums whitespace-nowrap">
+                  Disbursed: ₹{activeMonthGroup.totalDisbursed.toLocaleString('en-IN')}
+                </div>
+              </div>
 
-                            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-                              <span className="text-xs sm:text-sm font-black text-violet-700 bg-violet-50 px-2 sm:px-2.5 py-1 rounded-xl border border-violet-100">
-                                ₹{monthGroup.totalDisbursed.toLocaleString('en-IN')}
-                              </span>
-                              <div className="w-6 h-6 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-400 group-hover:text-slate-600">
-                                <ChevronDown className={cn(
-                                  "w-3.5 h-3.5 transition-transform duration-200",
-                                  !isMonthExpanded && "-rotate-90"
-                                )} />
-                              </div>
-                            </div>
-                          </button>
-
-                          {/* Month Body: Table & Cards */}
-                          {isMonthExpanded && (
-                            <div className="p-0 sm:p-0">
-                              {/* Desktop Table View - lg:block to match Loan Repayment tab */}
-                              <div className="hidden lg:block overflow-x-auto w-full touch-pan-x overscroll-x-contain pb-2 scrollbar-thin">
-                                <table className="w-full min-w-[700px] text-left border-collapse whitespace-nowrap">
-                                  <thead>
-                                    <tr className="bg-slate-50/75 border-b border-slate-200/80 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                                      <th 
-                                        onClick={() => handleSort('date')}
-                                        className="px-2.5 py-2.5 w-10 text-center border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
-                                      >
-                                        <div className="flex items-center justify-center gap-1">
-                                          #
-                                          {sortConfig.field === 'date' ? (
-                                            sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
-                                          ) : (
-                                            <ArrowUpDown className="w-3 h-3 text-slate-300 group-hover:text-slate-400" />
-                                          )}
-                                        </div>
-                                      </th>
-                                      <th 
-                                        onClick={() => handleSort('member')}
-                                        className="px-2.5 sm:px-3 py-2.5 w-36 sm:w-44 max-w-[170px] border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
-                                      >
-                                        <div className="flex items-center gap-1.5">
-                                          Member
-                                          {sortConfig.field === 'member' ? (
-                                            sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
-                                          ) : (
-                                            <ArrowUpDown className="w-3 h-3 text-slate-300 group-hover:text-slate-400" />
-                                          )}
-                                        </div>
-                                      </th>
-                                      <th 
-                                        onClick={() => handleSort('amount')}
-                                        className="px-3 sm:px-3.5 py-2.5 w-28 sm:w-32 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
-                                      >
-                                        <div className="flex items-center gap-1.5">
-                                          Loan Amount
-                                          {sortConfig.field === 'amount' ? (
-                                            sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
-                                          ) : (
-                                            <ArrowUpDown className="w-3 h-3 text-slate-300 group-hover:text-slate-400" />
-                                          )}
-                                        </div>
-                                      </th>
-                                      <th 
-                                        onClick={() => handleSort('totalPaid')}
-                                        className="px-3 sm:px-3.5 py-2.5 w-36 sm:w-40 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
-                                      >
-                                        <div className="flex items-center gap-1.5">
-                                          Total Paid
-                                          {sortConfig.field === 'totalPaid' ? (
-                                            sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
-                                          ) : (
-                                            <ArrowUpDown className="w-3 h-3 text-slate-300 group-hover:text-slate-400" />
-                                          )}
-                                        </div>
-                                      </th>
-                                      <th 
-                                        onClick={() => handleSort('balance')}
-                                        className="px-2.5 sm:px-3 py-2.5 w-24 sm:w-28 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
-                                      >
-                                        <div className="flex items-center gap-1.5">
-                                          Loan Balance
-                                          {sortConfig.field === 'balance' ? (
-                                            sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
-                                          ) : (
-                                            <ArrowUpDown className="w-3 h-3 text-slate-300 group-hover:text-slate-400" />
-                                          )}
-                                        </div>
-                                      </th>
-                                      <th 
-                                        onClick={() => handleSort('closedDate')}
-                                        className="px-2 sm:px-2.5 py-2.5 w-24 sm:w-28 text-center border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
-                                      >
-                                        <div className="flex items-center justify-center gap-1.5">
-                                          Closed Date
-                                          {sortConfig.field === 'closedDate' ? (
-                                            sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
-                                          ) : (
-                                            <ArrowUpDown className="w-3 h-3 text-slate-300 group-hover:text-slate-400" />
-                                          )}
-                                        </div>
-                                      </th>
-                                      <th 
-                                        onClick={() => handleSort('status')}
-                                        className="px-2 sm:px-2.5 py-2.5 w-24 sm:w-26 text-center select-none"
-                                      >
-                                        <div className="flex items-center justify-center gap-1.5">
-                                          Status
-                                          {sortConfig.field === 'status' ? (
-                                            sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
-                                          ) : (
-                                            <ArrowUpDown className="w-3 h-3 text-slate-300 group-hover:text-slate-400" />
-                                          )}
-                                        </div>
-                                      </th>
-                                    </tr>
-                                  </thead>
-                                  <tbody className="divide-y divide-slate-100 text-xs font-semibold text-slate-700">
-                                    {getSortedMonthLoans(monthGroup.loans).map((item, lIdx) => {
-                                      const isPaid = item.status === 'paid';
-                                      const isSettled = isPaid || item.remainingPrincipal <= 0;
-                                      const isSelectedLoan = !isSettled && item.loan.id === selectedLoanId;
-
-                                      return (
-                                        <tr 
-                                          key={item.loan.id || lIdx} 
-                                          onClick={() => {
-                                            if (!isSettled) {
-                                              handleSelectLoanForChart(item.loan.id!);
-                                            }
-                                          }}
-                                          className={cn(
-                                            isSettled ? "hover:bg-slate-50/60" : "hover:bg-purple-50/40 cursor-pointer",
-                                            "transition-colors",
-                                            isSelectedLoan && "bg-purple-50/80 ring-1 ring-purple-300"
-                                          )}
-                                          title={isSettled ? "Loan is settled/closed" : "Click to view Principal vs. Interest Breakdown"}
-                                        >
-                                          <td className="px-2.5 py-2.5 w-10 text-center font-bold text-slate-400 border-r border-slate-200/60">
-                                            {lIdx + 1}
-                                          </td>
-                                          <td className="px-2.5 sm:px-3 py-2.5 w-36 sm:w-44 max-w-[170px] border-r border-slate-200/60">
-                                            <div className="flex items-center gap-2 min-w-0">
-                                              <div className={cn(
-                                                "w-6.5 h-6.5 rounded-full flex items-center justify-center font-bold text-[11px] shrink-0 border",
-                                                isSelectedLoan 
-                                                  ? "bg-purple-600 text-white border-purple-700 shadow-xs" 
-                                                  : "bg-indigo-50 border-indigo-100 text-indigo-600"
-                                              )}>
-                                                {item.memberName.charAt(0).toUpperCase()}
-                                              </div>
-                                              <div className="min-w-0 flex-1">
-                                                <p className="font-bold text-slate-900 truncate text-xs" title={item.memberName}>{item.memberName}</p>
-                                                <p className="text-[10px] text-slate-400 font-normal truncate" title={item.memberPhone || item.memberEmail}>{item.memberPhone || item.memberEmail}</p>
-                                              </div>
-                                            </div>
-                                          </td>
-                                          <td className="px-3 sm:px-3.5 py-2.5 w-28 sm:w-32 border-r border-slate-200/60">
-                                            <span className="text-xs sm:text-sm font-black text-slate-900">
-                                              ₹{item.amount.toLocaleString('en-IN')}
-                                            </span>
-                                          </td>
-                                          <td className="px-3 sm:px-3.5 py-2.5 w-36 sm:w-40 border-r border-slate-200/60">
-                                            <div className="flex flex-col">
-                                              <span className="text-xs sm:text-sm font-bold text-emerald-700">
-                                                ₹{(item.repaidPrincipal + item.repaidInterest).toLocaleString('en-IN')}
-                                              </span>
-                                              <span className="text-[10px] text-slate-400">
-                                                P: ₹{item.repaidPrincipal.toLocaleString('en-IN')} • I: ₹{item.repaidInterest.toLocaleString('en-IN')}
-                                              </span>
-                                            </div>
-                                          </td>
-                                          <td className="px-2.5 sm:px-3 py-2.5 w-24 sm:w-28 border-r border-slate-200/60">
-                                            <span className={cn(
-                                              "text-xs sm:text-sm font-bold",
-                                              item.remainingPrincipal > 0 ? "text-amber-700" : "text-slate-400"
-                                            )}>
-                                              ₹{item.remainingPrincipal.toLocaleString('en-IN')}
-                                            </span>
-                                          </td>
-                                          <td className="px-2 sm:px-2.5 py-2.5 w-24 sm:w-28 text-center border-r border-slate-200/60 text-slate-500 text-[11px]">
-                                            {item.closedDateStr ? (
-                                              <span>{item.closedDateStr}</span>
-                                            ) : (
-                                              <span className="text-slate-400 font-normal">-</span>
-                                            )}
-                                          </td>
-                                          <td className="px-2 sm:px-2.5 py-2.5 w-24 sm:w-26 text-center">
-                                            <span className={cn(
-                                              "inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase border",
-                                              isPaid 
-                                                ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600" 
-                                                : "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/80 dark:text-blue-200 dark:border-blue-600"
-                                            )}>
-                                              <span>{isPaid ? 'Settled' : 'Active'}</span>
-                                            </span>
-                                          </td>
-                                        </tr>
-                                      );
-                                    })}
-                                  </tbody>
-                                </table>
-                              </div>
-
-                              {/* Mobile Card View */}
-                              <div className="block lg:hidden divide-y divide-slate-100">
-                                {getSortedMonthLoans(monthGroup.loans).map((item, lIdx) => {
-                                  const isPaid = item.status === 'paid';
-                                  const isSettled = isPaid || item.remainingPrincipal <= 0;
-                                  const isSelectedLoan = !isSettled && item.loan.id === selectedLoanId;
-
-                                  return (
-                                    <div 
-                                      key={item.loan.id || lIdx}
-                                      onClick={() => {
-                                        if (!isSettled) {
-                                          handleSelectLoanForChart(item.loan.id!);
-                                        }
-                                      }}
-                                      className={cn(
-                                        "p-3.5 transition-colors cursor-pointer",
-                                        isSelectedLoan ? "bg-purple-50/80" : "hover:bg-slate-50/80",
-                                        isSettled && "opacity-90"
-                                      )}
-                                    >
-                                      <div className="flex items-center justify-between gap-2 mb-2">
-                                        <div className="flex items-center gap-2 min-w-0">
-                                          <div className={cn(
-                                            "w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs shrink-0 border",
-                                            isSelectedLoan 
-                                              ? "bg-purple-600 text-white border-purple-700 shadow-xs" 
-                                              : "bg-indigo-50 border-indigo-100 text-indigo-600"
-                                          )}>
-                                            {item.memberName.charAt(0).toUpperCase()}
-                                          </div>
-                                          <div className="min-w-0">
-                                            <p className="font-bold text-slate-900 text-xs truncate">{item.memberName}</p>
-                                            <p className="text-[10px] text-slate-400 truncate">{item.memberPhone || item.memberEmail}</p>
-                                          </div>
-                                        </div>
-                                        <span className={cn(
-                                          "inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase border shrink-0",
-                                          isPaid 
-                                            ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600" 
-                                            : "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/80 dark:text-blue-200 dark:border-blue-600"
-                                        )}>
-                                          <span>{isPaid ? 'Settled' : 'Active'}</span>
-                                        </span>
-                                      </div>
-
-                                      <div className="grid grid-cols-3 gap-2 bg-slate-50/60 p-2.5 rounded-xl border border-slate-100 text-[11px]">
-                                        <div>
-                                          <div className="text-[10px] text-slate-400 font-medium">Loan Amount</div>
-                                          <div className="font-bold text-slate-900">₹{item.amount.toLocaleString('en-IN')}</div>
-                                        </div>
-                                        <div>
-                                          <div className="text-[10px] text-slate-400 font-medium">Total Paid</div>
-                                          <div className="font-bold text-emerald-700">₹{(item.repaidPrincipal + item.repaidInterest).toLocaleString('en-IN')}</div>
-                                        </div>
-                                        <div>
-                                          <div className="text-[10px] text-slate-400 font-medium">Balance</div>
-                                          <div className={cn("font-bold", item.remainingPrincipal > 0 ? "text-amber-700" : "text-slate-400")}>
-                                            ₹{item.remainingPrincipal.toLocaleString('en-IN')}
-                                          </div>
-                                        </div>
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            </div>
+              <div className="overflow-x-auto overflow-y-auto max-h-[75vh] w-full touch-pan-x overscroll-x-contain">
+                <table className="w-full min-w-[700px] text-left border-collapse whitespace-nowrap">
+                  <thead className="sticky top-0 z-10 backdrop-blur-md bg-slate-50/95 dark:bg-slate-800/95 shadow-2xs">
+                    <tr className="border-b border-slate-200/80 dark:border-slate-700 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                      <th
+                        onClick={() => handleSort('date')}
+                        className="px-2.5 py-3 w-10 text-center border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
+                      >
+                        <div className="flex items-center justify-center gap-1">
+                          #
+                          {sortConfig.field === 'date' ? (
+                            sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
+                          ) : (
+                            <ArrowUpDown className="w-3 h-3 text-slate-300 group-hover:text-slate-400" />
                           )}
                         </div>
+                      </th>
+                      <th
+                        onClick={() => handleSort('member')}
+                        className="px-2.5 sm:px-3 py-3 w-36 sm:w-44 max-w-[170px] border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          Member
+                          {sortConfig.field === 'member' ? (
+                            sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
+                          ) : (
+                            <ArrowUpDown className="w-3 h-3 text-slate-300 group-hover:text-slate-400" />
+                          )}
+                        </div>
+                      </th>
+                      <th
+                        onClick={() => handleSort('amount')}
+                        className="px-3 sm:px-3.5 py-3 w-28 sm:w-32 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          Loan Amount
+                          {sortConfig.field === 'amount' ? (
+                            sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
+                          ) : (
+                            <ArrowUpDown className="w-3 h-3 text-slate-300 group-hover:text-slate-400" />
+                          )}
+                        </div>
+                      </th>
+                      <th
+                        onClick={() => handleSort('totalPaid')}
+                        className="px-3 sm:px-3.5 py-3 w-36 sm:w-40 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          Total Paid
+                          {sortConfig.field === 'totalPaid' ? (
+                            sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
+                          ) : (
+                            <ArrowUpDown className="w-3 h-3 text-slate-300 group-hover:text-slate-400" />
+                          )}
+                        </div>
+                      </th>
+                      <th
+                        onClick={() => handleSort('balance')}
+                        className="px-2.5 sm:px-3 py-3 w-24 sm:w-28 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          Loan Balance
+                          {sortConfig.field === 'balance' ? (
+                            sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
+                          ) : (
+                            <ArrowUpDown className="w-3 h-3 text-slate-300 group-hover:text-slate-400" />
+                          )}
+                        </div>
+                      </th>
+                      <th
+                        onClick={() => handleSort('status')}
+                        className="px-2 sm:px-2.5 py-3 w-24 sm:w-26 text-center border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
+                      >
+                        <div className="flex items-center justify-center gap-1.5">
+                          Status
+                          {sortConfig.field === 'status' ? (
+                            sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
+                          ) : (
+                            <ArrowUpDown className="w-3 h-3 text-slate-300 group-hover:text-slate-400" />
+                          )}
+                        </div>
+                      </th>
+                      <th
+                        onClick={() => handleSort('closedDate')}
+                        className="px-2 sm:px-2.5 py-3 w-24 sm:w-28 text-center cursor-pointer hover:bg-slate-100 transition-colors group select-none"
+                      >
+                        <div className="flex items-center justify-center gap-1.5">
+                          Closed Date
+                          {sortConfig.field === 'closedDate' ? (
+                            sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
+                          ) : (
+                            <ArrowUpDown className="w-3 h-3 text-slate-300 group-hover:text-slate-400" />
+                          )}
+                        </div>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    {getSortedMonthLoans(activeMonthGroup.loans).map((item, lIdx) => {
+                      const isPaid = item.status === 'paid';
+                      const isSettled = isPaid || item.remainingPrincipal <= 0;
+                      const isSelectedLoan = !isSettled && item.loan.id === selectedLoanId;
+
+                      return (
+                        <tr
+                          key={item.loan.id || lIdx}
+                          onClick={() => {
+                            if (!isSettled) {
+                              handleSelectLoanForChart(item.loan.id!);
+                            }
+                          }}
+                          className={cn(
+                            isSettled ? 'hover:bg-slate-50/60 dark:hover:bg-slate-800/40' : 'hover:bg-purple-50/40 dark:hover:bg-purple-950/20 cursor-pointer',
+                            'transition-colors',
+                            isSelectedLoan && 'bg-purple-50/80 dark:bg-purple-950/30 ring-1 ring-purple-300'
+                          )}
+                          title={isSettled ? 'Loan is settled/closed' : 'Click to view Principal vs. Interest Breakdown'}
+                        >
+                          <td className="px-2.5 py-3 w-10 text-center font-bold text-slate-400 border-r border-slate-200/60 tabular-nums">
+                            {lIdx + 1}
+                          </td>
+                          <td className="px-2.5 sm:px-3 py-3 w-36 sm:w-44 max-w-[170px] border-r border-slate-200/60">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <div className={cn(
+                                'w-6.5 h-6.5 rounded-full flex items-center justify-center font-bold text-[11px] shrink-0 border',
+                                isSelectedLoan
+                                  ? 'bg-purple-600 text-white border-purple-700 shadow-xs'
+                                  : 'bg-indigo-50 border-indigo-100 text-indigo-600'
+                              )}>
+                                {item.memberName.charAt(0).toUpperCase()}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="font-bold text-slate-900 dark:text-slate-100 truncate text-xs" title={item.memberName}>{item.memberName}</p>
+                                <p className="text-[10px] text-slate-400 font-normal truncate" title={item.memberPhone || item.memberEmail}>{item.memberPhone || item.memberEmail}</p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-3 sm:px-3.5 py-3 w-28 sm:w-32 border-r border-slate-200/60 tabular-nums">
+                            <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-100">
+                              ₹{item.amount.toLocaleString('en-IN')}
+                            </span>
+                          </td>
+                          <td className="px-3 sm:px-3.5 py-3 w-36 sm:w-40 border-r border-slate-200/60 tabular-nums">
+                            <div className="flex flex-col">
+                              <span className="text-xs sm:text-sm font-bold text-emerald-700 dark:text-emerald-400">
+                                ₹{(item.repaidPrincipal + item.repaidInterest).toLocaleString('en-IN')}
+                              </span>
+                              <span className="text-[10px] text-slate-400">
+                                P: ₹{item.repaidPrincipal.toLocaleString('en-IN')} · I: ₹{item.repaidInterest.toLocaleString('en-IN')}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-2.5 sm:px-3 py-3 w-24 sm:w-28 border-r border-slate-200/60 tabular-nums">
+                            <span className={cn(
+                              'text-xs sm:text-sm font-bold',
+                              item.remainingPrincipal > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-slate-400'
+                            )}>
+                              ₹{item.remainingPrincipal.toLocaleString('en-IN')}
+                            </span>
+                          </td>
+                          <td className="px-2 sm:px-2.5 py-3 w-24 sm:w-26 text-center border-r border-slate-200/60">
+                            <span className={cn(
+                              'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase border',
+                              isPaid
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600'
+                                : 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/80 dark:text-blue-200 dark:border-blue-600'
+                            )}>
+                              <span>{isPaid ? 'Settled' : 'Active'}</span>
+                            </span>
+                          </td>
+                          <td className="px-2 sm:px-2.5 py-3 w-24 sm:w-28 text-center text-slate-500 text-[11px] tabular-nums">
+                            {item.closedDateStr ? (
+                              <span>{item.closedDateStr}</span>
+                            ) : (
+                              <span className="text-slate-400 font-normal">-</span>
+                            )}
+                          </td>
+                        </tr>
                       );
                     })}
-                  </div>
-                )}
+                  </tbody>
+                </table>
               </div>
-            );
-          })}
+            </section>
+          </div>
+
+          {/* Mobile & Tablet: Compact Expandable Utility List Grouped by Year */}
+          <div className="block lg:hidden">
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-3 flex-wrap">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight">
+                  Loan Summary
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                  {totalAllLoans} loans · ₹{totalAllDisbursed.toLocaleString('en-IN')} disbursed
+                </p>
+              </div>
+            </div>
+
+            <div className="divide-y divide-slate-200 dark:divide-slate-700/80">
+              {hierarchyData.map((yearGroup) => {
+                const isYearExpanded = expandedYears[yearGroup.year] ?? true;
+
+                return (
+                  <div key={yearGroup.year}>
+                    <button
+                      type="button"
+                      onClick={() => toggleYear(yearGroup.year)}
+                      aria-expanded={isYearExpanded}
+                      className="w-full px-4 py-2.5 bg-slate-50/80 dark:bg-slate-800/50 flex items-center justify-between gap-2 text-left cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                        <Calendar className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                        <span>Year {yearGroup.year}</span>
+                      </span>
+                      <span className="flex items-center gap-2 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                        <span>{yearGroup.totalLoansCount} loans</span>
+                        <ChevronDown
+                          className={cn(
+                            'w-3.5 h-3.5 transition-transform duration-150',
+                            !isYearExpanded && '-rotate-90'
+                          )}
+                        />
+                      </span>
+                    </button>
+
+                    {isYearExpanded && (
+                      <div className="divide-y divide-slate-200/80 dark:divide-slate-700/60">
+                        {yearGroup.months.map((monthGroup) => {
+                          const isMonthOpen = mobileExpandedMonthKey === monthGroup.monthKey;
+
+                          return (
+                            <div key={monthGroup.monthKey}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (isMonthOpen) {
+                                    setMobileExpandedMonthKey(null);
+                                  } else {
+                                    setSelectedMonthKey(monthGroup.monthKey);
+                                    setMobileExpandedMonthKey(monthGroup.monthKey);
+                                  }
+                                }}
+                                aria-expanded={isMonthOpen}
+                                className={cn(
+                                  'w-full px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer',
+                                  isMonthOpen
+                                    ? 'bg-slate-50/80 dark:bg-slate-800/60'
+                                    : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                                )}
+                              >
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <div
+                                    className={cn(
+                                      'w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border',
+                                      isMonthOpen
+                                        ? 'bg-indigo-600 text-white border-indigo-600'
+                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                    )}
+                                  >
+                                    <HandCoins className="w-4 h-4" />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                                      {monthGroup.monthName}
+                                    </div>
+                                    <div className="text-xs text-slate-500 dark:text-slate-400 truncate font-mono tabular-nums">
+                                      {monthGroup.loans.length} {monthGroup.loans.length === 1 ? 'loan' : 'loans'} · ₹{monthGroup.totalDisbursed.toLocaleString('en-IN')}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <span className="text-slate-400 dark:text-slate-400 shrink-0">
+                                  <ChevronDown
+                                    className={cn(
+                                      'w-4 h-4 transition-transform duration-150',
+                                      isMonthOpen && 'rotate-180'
+                                    )}
+                                  />
+                                </span>
+                              </button>
+
+                              {isMonthOpen && (
+                                <div className="px-3.5 pb-4 pt-2 border-t border-slate-100 dark:border-slate-700/60 bg-slate-50/40 dark:bg-slate-900/40 divide-y divide-slate-200/70 dark:divide-slate-700/60 max-h-[65vh] overflow-y-auto">
+                                  {getSortedMonthLoans(monthGroup.loans).map((item, lIdx) => {
+                                    const isPaid = item.status === 'paid';
+                                    const isSettled = isPaid || item.remainingPrincipal <= 0;
+                                    const isSelectedLoan = !isSettled && item.loan.id === selectedLoanId;
+
+                                    return (
+                                      <div
+                                        key={item.loan.id || lIdx}
+                                        onClick={() => {
+                                          if (!isSettled) {
+                                            handleSelectLoanForChart(item.loan.id!);
+                                          }
+                                        }}
+                                        className={cn(
+                                          'py-3 px-2 rounded-lg transition-colors cursor-pointer',
+                                          isSelectedLoan ? 'bg-purple-50/80 dark:bg-purple-950/30' : 'hover:bg-white/80 dark:hover:bg-slate-800/40',
+                                          isSettled && 'opacity-90'
+                                        )}
+                                      >
+                                        <div className="flex items-center justify-between gap-2 mb-2">
+                                          <div className="flex items-center gap-2 min-w-0">
+                                            <div className={cn(
+                                              'w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs shrink-0 border',
+                                              isSelectedLoan
+                                                ? 'bg-purple-600 text-white border-purple-700 shadow-xs'
+                                                : 'bg-indigo-50 border-indigo-100 text-indigo-600'
+                                            )}>
+                                              {item.memberName.charAt(0).toUpperCase()}
+                                            </div>
+                                            <div className="min-w-0">
+                                              <p className="font-bold text-slate-900 dark:text-slate-100 text-xs truncate">{item.memberName}</p>
+                                              <p className="text-[10px] text-slate-400 truncate">{item.memberPhone || item.memberEmail}</p>
+                                            </div>
+                                          </div>
+                                          <span className={cn(
+                                            'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase border shrink-0',
+                                            isPaid
+                                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600'
+                                              : 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/80 dark:text-blue-200 dark:border-blue-600'
+                                          )}>
+                                            <span>{isPaid ? 'Settled' : 'Active'}</span>
+                                          </span>
+                                        </div>
+
+                                        <div className="grid grid-cols-3 gap-2 bg-white dark:bg-slate-900 p-2.5 rounded-lg border border-slate-200/70 dark:border-slate-700/70 text-[11px] tabular-nums">
+                                          <div>
+                                            <div className="text-[10px] text-slate-400 font-medium">Loan Amount</div>
+                                            <div className="font-bold text-slate-900 dark:text-slate-100">₹{item.amount.toLocaleString('en-IN')}</div>
+                                          </div>
+                                          <div>
+                                            <div className="text-[10px] text-slate-400 font-medium">Total Paid</div>
+                                            <div className="font-bold text-emerald-700 dark:text-emerald-400">₹{(item.repaidPrincipal + item.repaidInterest).toLocaleString('en-IN')}</div>
+                                          </div>
+                                          <div>
+                                            <div className="text-[10px] text-slate-400 font-medium">Balance</div>
+                                            <div className={cn('font-bold', item.remainingPrincipal > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-slate-400')}>
+                                              ₹{item.remainingPrincipal.toLocaleString('en-IN')}
+                                            </div>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
       ) : (
         <div className="p-8 text-center text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
