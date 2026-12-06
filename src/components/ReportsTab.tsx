@@ -1,33 +1,27 @@
-import React, { useState, useMemo } from 'react';
-import { 
-  FileSpreadsheet, 
-  Scale, 
-  Calendar, 
-  FileDown, 
-  Mail, 
+import React, { useState, useMemo, useEffect } from 'react';
+import {
+  FileSpreadsheet,
+  Scale,
+  Calendar,
+  FileDown,
+  Mail,
   ArrowRight,
   ChevronDown,
   ChevronUp,
+  ChevronRight,
   Archive,
   Printer,
   FileText,
-  TrendingUp,
-  Search,
-  CheckCircle2,
-  Users,
-  Percent,
-  X,
   Coins,
-  ShieldCheck
+  AlertCircle,
 } from 'lucide-react';
 import { getAppAvailableYears, cn } from '../lib/utils';
-import { motion } from 'motion/react';
 import { UserProfile, Contribution, Loan, LoanPayment } from '../types';
-import { 
-  calculateDividendPayout, 
-  exportDividendPayExcel, 
-  generateDividendPayPdfDoc, 
-  quickPrintDividendPdf 
+import {
+  calculateDividendPayout,
+  exportDividendPayExcel,
+  generateDividendPayPdfDoc,
+  quickPrintDividendPdf,
 } from '../lib/dividendPayExport';
 
 interface ReportsTabProps {
@@ -56,6 +50,30 @@ interface ReportsTabProps {
   notify?: (type: 'success' | 'error' | 'info', message: string) => void;
   downloadFileMobile?: (fileName: string, base64Data: string) => Promise<{ success: boolean; uri?: string; error?: string }>;
   isMobileApp?: boolean;
+  embeddedInMainSidebar?: boolean;
+  selectedReportIdExternal?: ReportId;
+  onSelectReportIdExternal?: (id: ReportId) => void;
+}
+
+export type ReportId =
+  | 'dividend-pay'
+  | 'master'
+  | 'balance-sheet'
+  | 'monthly'
+  | 'member-statements'
+  | 'loan-list'
+  | 'backup';
+
+type ReportGroup = 'Financial Statements' | 'Member & Loan Exports' | 'System';
+
+interface ReportMeta {
+  id: ReportId;
+  group: ReportGroup;
+  title: string;
+  sidebarMeta: string;
+  formatLabel: string;
+  description: string;
+  icon: React.ComponentType<{ className?: string }>;
 }
 
 const MONTHS = [
@@ -72,6 +90,32 @@ const MONTHS = [
   { value: 11, label: 'Nov' },
   { value: 12, label: 'Dec' },
 ];
+
+const REPORT_GROUPS: ReportGroup[] = [
+  'Financial Statements',
+  'Member & Loan Exports',
+  'System',
+];
+
+function useIsDesktop(): boolean {
+  const [isDesktop, setIsDesktop] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return true;
+    }
+    return window.matchMedia('(min-width: 1024px)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mql = window.matchMedia('(min-width: 1024px)');
+    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    setIsDesktop(mql.matches);
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, []);
+
+  return isDesktop;
+}
 
 export const ReportsTab: React.FC<ReportsTabProps> = ({
   exportAllDataToExcel,
@@ -98,25 +142,31 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
   notify,
   downloadFileMobile,
   isMobileApp = false,
+  embeddedInMainSidebar = false,
+  selectedReportIdExternal,
+  onSelectReportIdExternal,
 }) => {
+  const isDesktop = useIsDesktop();
   const availableYears = getAppAvailableYears ? getAppAvailableYears() : [2024, 2025, 2026, 2027, 2028];
   const currentSystemYear = new Date().getFullYear();
 
-  const [collapsedReports, setCollapsedReports] = React.useState<Record<string, boolean>>({
-    'dividend-pay': false,
-    'master': false,
-    'balance-sheet': false,
-    'monthly': false,
-    'member-statements': false,
-    'loan-list': false,
-    'backup': false,
-  });
+  const [internalSelectedReportId, setInternalSelectedReportId] = useState<ReportId>('dividend-pay');
+  const selectedReportId = selectedReportIdExternal ?? internalSelectedReportId;
+  const setSelectedReportId = (id: ReportId) => {
+    setInternalSelectedReportId(id);
+    onSelectReportIdExternal?.(id);
+  };
+  const [mobileExpandedId, setMobileExpandedId] = useState<ReportId | null>('dividend-pay');
 
   const [dividendYear, setDividendYear] = useState<number | 'all'>(collectionYear || currentSystemYear);
   const [bankInterestInput, setBankInterestInput] = useState<string>('');
   const [expensesInput, setExpensesInput] = useState<string>('');
   const [isExportingDividendExcel, setIsExportingDividendExcel] = useState(false);
   const [isPrintingDividend, setIsPrintingDividend] = useState(false);
+
+  const [loanReportFilter, setLoanReportFilter] = useState<'active' | 'all' | 'settled'>('active');
+  const [isPrinting, setIsPrinting] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
 
   const parsedBankInterest = useMemo(() => {
     const val = parseFloat(bankInterestInput);
@@ -136,16 +186,100 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
       loanPayments,
       targetYear: dividendYear,
       bankInterest: parsedBankInterest,
-      expenses: parsedExpenses
+      expenses: parsedExpenses,
     });
   }, [allUsers, contributions, loans, loanPayments, dividendYear, parsedBankInterest, parsedExpenses]);
+
+  const selectedMonthLabel = useMemo(() => {
+    return MONTHS.find((m) => m.value === collectionMonth)?.label || `M${collectionMonth}`;
+  }, [collectionMonth]);
+
+  const reportDirectory: ReportMeta[] = useMemo(
+    () => [
+      {
+        id: 'dividend-pay',
+        group: 'Financial Statements',
+        title: 'Dividend Pay',
+        sidebarMeta: `.xlsx · Print PDF`,
+        formatLabel: 'Spreadsheet (.xlsx) & Quick Print',
+        description: 'Annual member dividend payout rounded off to lower ₹10.',
+        icon: Coins,
+      },
+      {
+        id: 'master',
+        group: 'Financial Statements',
+        title: 'Master Report',
+        sidebarMeta: '.xlsx · All Years',
+        formatLabel: 'Spreadsheet (.xlsx)',
+        description:
+          'Consolidated member summary report covering all member subscriptions, personal balances, loan commitments, and complete trust financial records across all recorded years.',
+        icon: FileSpreadsheet,
+      },
+      {
+        id: 'balance-sheet',
+        group: 'Financial Statements',
+        title: 'Balance Sheet',
+        sidebarMeta: '.xlsx · Audit Statement',
+        formatLabel: 'Audit Statement (.xlsx)',
+        description:
+          'Comprehensive audited trust balance sheet workbook featuring trust summary, member inflows, liquid cash vs bank reconciliation, and asset & liability ledger.',
+        icon: Scale,
+      },
+      {
+        id: 'monthly',
+        group: 'Financial Statements',
+        title: 'Monthly Report',
+        sidebarMeta: `.xlsx · ${selectedMonthLabel} ${collectionYear}`,
+        formatLabel: 'Cycle Statement (.xlsx)',
+        description:
+          'Monthly collections statement detailing member subscriptions, loan repayment installments, interest split, cash vs online modes, and verified transaction receipts.',
+        icon: Calendar,
+      },
+      {
+        id: 'member-statements',
+        group: 'Member & Loan Exports',
+        title: 'All Member Statements',
+        sidebarMeta: `.zip · ${totalMembersCount} members`,
+        formatLabel: 'Archive (.zip)',
+        description:
+          'Generates and packages individual PDF financial statements (savings, loan portfolio, and repayment records) for all group members into a single compressed ZIP archive.',
+        icon: Archive,
+      },
+      {
+        id: 'loan-list',
+        group: 'Member & Loan Exports',
+        title: 'Loan Portfolio & Balances',
+        sidebarMeta: 'PDF · Quick Print',
+        formatLabel: 'PDF & Quick Print',
+        description:
+          'Generates an A4 landscape print-ready PDF audit statement of all member loans, showing sanctioned amounts, installments paid, pending principal, interest received from members, monthly dues, and real-time statuses.',
+        icon: FileText,
+      },
+      {
+        id: 'backup',
+        group: 'System',
+        title: 'Send Backup',
+        sidebarMeta: 'Email Dispatch · SMTP',
+        formatLabel: 'Email Dispatch',
+        description:
+          'Instantly compiles the full financial ledger, member database, active loan portfolios, and collection logs, securely dispatching an offsite backup package.',
+        icon: Mail,
+      },
+    ],
+    [selectedMonthLabel, collectionYear, totalMembersCount]
+  );
+
+  const activeReport = useMemo(
+    () => reportDirectory.find((r) => r.id === selectedReportId) || reportDirectory[0],
+    [reportDirectory, selectedReportId]
+  );
 
   const handleExportDividendExcel = async () => {
     try {
       setIsExportingDividendExcel(true);
       const res = await exportDividendPayExcel(dividendCalculation, {
         isMobileApp,
-        downloadFileMobile
+        downloadFileMobile,
       });
       if (res.success) {
         notify?.('success', `Dividend pay report exported successfully: ${res.fileName}`);
@@ -171,180 +305,177 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
     }
   };
 
-  const [loanReportFilter, setLoanReportFilter] = React.useState<'active' | 'all' | 'settled'>('active');
-  const [isPrinting, setIsPrinting] = React.useState(false);
-  const [isDownloading, setIsDownloading] = React.useState(false);
+  const renderReportDetail = (report: ReportMeta, compact: boolean) => {
+    switch (report.id) {
+      case 'dividend-pay':
+        return (
+          <div className="space-y-5" id={`report-card-${report.id}`}>
+            {!compact && (
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                {report.description}
+              </p>
+            )}
 
-  const toggleReport = (id: string) => {
-    setCollapsedReports(prev => ({
-      ...prev,
-      [id]: !prev[id]
-    }));
-  };
-
-  return (
-    <div className="space-y-6" id="reports-tab-container">
-      {/* Grid of Report Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
-        {/* Card: Dividend pay */}
-        <motion.div 
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2 }}
-          className="bg-white rounded-3xl p-6 sm:p-7 border-2 border-amber-200/80 shadow-sm hover:shadow-md hover:border-amber-300 transition-all flex flex-col justify-between"
-          id="report-card-dividend-pay"
-        >
-          <div>
-            <div className="flex items-start justify-between gap-4 mb-4">
-              <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-700 border border-amber-200/70 flex items-center justify-center font-bold shadow-xs shrink-0">
-                <Coins className="w-6 h-6" />
+            {/* Parameter Inputs */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <div>
+                <label
+                  htmlFor="dividend-year-select"
+                  className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5"
+                >
+                  Target Year
+                </label>
+                <select
+                  id="dividend-year-select"
+                  value={dividendYear}
+                  onChange={(e) =>
+                    setDividendYear(e.target.value === 'all' ? 'all' : Number(e.target.value))
+                  }
+                  className="w-full h-10 px-3 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-600 font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 cursor-pointer"
+                >
+                  {availableYears.map((y) => (
+                    <option key={`dividend-year-${y}`} value={y}>
+                      Year {y} {y === currentSystemYear ? '(Current)' : ''}
+                    </option>
+                  ))}
+                  <option value="all">All Years (Lifetime)</option>
+                </select>
               </div>
-              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200/80">
-                Spreadsheet (.xlsx)
-              </span>
+
+              <div>
+                <label
+                  htmlFor="dividend-bank-interest-input"
+                  className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5"
+                >
+                  Bank Interest (₹)
+                </label>
+                <div className="relative flex items-center">
+                  <span className="absolute left-3 text-sm font-semibold text-slate-500 pointer-events-none">
+                    ₹
+                  </span>
+                  <input
+                    id="dividend-bank-interest-input"
+                    type="text"
+                    inputMode="decimal"
+                    value={bankInterestInput}
+                    onChange={(e) => {
+                      const raw = e.target.value.replace(/[^0-9.]/g, '');
+                      const parts = raw.split('.');
+                      const sanitized =
+                        parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : raw;
+                      setBankInterestInput(sanitized);
+                    }}
+                    placeholder="0"
+                    className="w-full h-10 pl-7 pr-3 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-600 font-semibold text-right font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
+                    aria-label="Bank Interest"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="dividend-expenses-input"
+                  className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5"
+                >
+                  Expenses (₹)
+                </label>
+                <div className="relative flex items-center">
+                  <span className="absolute left-3 text-sm font-semibold text-slate-500 pointer-events-none">
+                    ₹
+                  </span>
+                  <input
+                    id="dividend-expenses-input"
+                    type="text"
+                    inputMode="decimal"
+                    value={expensesInput}
+                    onChange={(e) => {
+                      const raw = e.target.value.replace(/[^0-9.]/g, '');
+                      const parts = raw.split('.');
+                      const sanitized =
+                        parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : raw;
+                      setExpensesInput(sanitized);
+                    }}
+                    placeholder="0"
+                    className="w-full h-10 pl-7 pr-3 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-600 font-semibold text-right font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
+                    aria-label="Expenses"
+                  />
+                </div>
+              </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => toggleReport('dividend-pay')}
-              className="w-full flex items-center justify-between gap-2 cursor-pointer select-none group text-left mb-2 focus:outline-none"
-              aria-expanded={!collapsedReports['dividend-pay']}
-              title={collapsedReports['dividend-pay'] ? "Click to expand Dividend pay report" : "Click to collapse Dividend pay report"}
-            >
-              <h3 className="text-lg sm:text-xl font-bold text-slate-900 group-hover:text-amber-600 transition-colors flex items-center gap-2">
-                <span>Dividend pay</span>
-                <span className="text-slate-400 group-hover:text-amber-600 transition-colors">
-                  {collapsedReports['dividend-pay'] ? (
-                    <ChevronDown className="w-5 h-5" />
-                  ) : (
-                    <ChevronUp className="w-5 h-5" />
-                  )}
+            {/* Live Calculation Readout (Single-Elevation Divider Ledger) */}
+            <div className="border-t border-b border-slate-200 dark:border-slate-700/80 divide-y divide-slate-200/80 dark:divide-slate-700/80 text-sm">
+              <div className="py-2.5 flex items-baseline justify-between gap-4 flex-wrap">
+                <span className="text-slate-600 dark:text-slate-300 font-medium">
+                  Total Interest Earned
                 </span>
-              </h3>
-              <span className="text-[11px] font-semibold text-slate-400 group-hover:text-amber-600 transition-colors">
-                {collapsedReports['dividend-pay'] ? 'Click to expand' : 'Click to collapse'}
-              </span>
-            </button>
+                <div className="text-right">
+                  <span className="font-mono tabular-nums font-bold text-slate-900 dark:text-white">
+                    ₹{dividendCalculation.totalInterestEarned.toLocaleString('en-IN')}
+                  </span>
+                  {parsedBankInterest > 0 && (
+                    <span className="block text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                      Loan ₹{dividendCalculation.loanInterestEarned.toLocaleString('en-IN')} + Bank ₹
+                      {parsedBankInterest.toLocaleString('en-IN')}
+                    </span>
+                  )}
+                </div>
+              </div>
 
-            {!collapsedReports['dividend-pay'] && (
-              <>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed mb-5">
-                  Annual member dividend payout rounded off to lower ₹10.
-                </p>
-
-                <div className="space-y-2 mb-6 bg-amber-50/40 p-3.5 rounded-2xl border border-amber-100 text-xs text-slate-700">
-                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-amber-200/50">
-                    <span className="font-semibold text-slate-600">Target Year:</span>
-                    <select
-                      id="dividend-year-select"
-                      value={dividendYear}
-                      onChange={(e) => setDividendYear(e.target.value === 'all' ? 'all' : Number(e.target.value))}
-                      className="px-2 py-0.5 bg-white text-slate-900 rounded-lg border border-amber-200 text-xs font-bold focus:outline-none cursor-pointer"
-                    >
-                      {availableYears.map((y) => (
-                        <option key={`dividend-year-${y}`} value={y}>
-                          Year {y} {y === currentSystemYear ? '(Current)' : ''}
-                        </option>
-                      ))}
-                      <option value="all">All Years (Lifetime)</option>
-                    </select>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-amber-200/50">
-                    <label htmlFor="dividend-bank-interest-input" className="font-semibold text-slate-600">
-                      Bank Interest:
-                    </label>
-                    <div className="relative flex items-center">
-                      <span className="absolute left-2 text-xs font-bold text-slate-500 pointer-events-none">₹</span>
-                      <input
-                        id="dividend-bank-interest-input"
-                        type="text"
-                        inputMode="decimal"
-                        value={bankInterestInput}
-                        onChange={(e) => {
-                          const raw = e.target.value.replace(/[^0-9.]/g, '');
-                          const parts = raw.split('.');
-                          const sanitized = parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : raw;
-                          setBankInterestInput(sanitized);
-                        }}
-                        placeholder="0"
-                        className="w-32 pl-5 pr-2 py-0.5 bg-white text-slate-900 rounded-lg border border-amber-200 text-xs font-bold text-right font-mono focus:outline-none focus:ring-2 focus:ring-amber-400/60 focus:border-amber-400"
-                        aria-label="Bank Interest"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-amber-200/50">
-                    <label htmlFor="dividend-expenses-input" className="font-semibold text-slate-600">
-                      Expenses:
-                    </label>
-                    <div className="relative flex items-center">
-                      <span className="absolute left-2 text-xs font-bold text-slate-500 pointer-events-none">₹</span>
-                      <input
-                        id="dividend-expenses-input"
-                        type="text"
-                        inputMode="decimal"
-                        value={expensesInput}
-                        onChange={(e) => {
-                          const raw = e.target.value.replace(/[^0-9.]/g, '');
-                          const parts = raw.split('.');
-                          const sanitized = parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : raw;
-                          setExpensesInput(sanitized);
-                        }}
-                        placeholder="0"
-                        className="w-32 pl-5 pr-2 py-0.5 bg-white text-slate-900 rounded-lg border border-amber-200 text-xs font-bold text-right font-mono focus:outline-none focus:ring-2 focus:ring-amber-400/60 focus:border-amber-400"
-                        aria-label="Expenses"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 font-medium flex-wrap">
-                    <div className="w-1.5 h-1.5 rounded-full bg-amber-600 shrink-0" />
-                    <span>
-                      Total Interest Earned = <strong className="text-amber-900 font-mono">₹{dividendCalculation.totalInterestEarned.toLocaleString('en-IN')}</strong>
-                      {parsedBankInterest > 0 && (
-                        <span className="text-[11px] text-amber-700/90 ml-1.5">
-                          (Loan: ₹{dividendCalculation.loanInterestEarned.toLocaleString('en-IN')} + Bank: ₹{parsedBankInterest.toLocaleString('en-IN')})
-                        </span>
-                      )}
+              {parsedExpenses > 0 && (
+                <div className="py-2.5 flex items-baseline justify-between gap-4 flex-wrap">
+                  <span className="text-slate-600 dark:text-slate-300 font-medium">
+                    Net Dividend Pool
+                  </span>
+                  <div className="text-right">
+                    <span className="font-mono tabular-nums font-bold text-slate-900 dark:text-white">
+                      ₹{dividendCalculation.netDividendPool.toLocaleString('en-IN')}
+                    </span>
+                    <span className="block text-xs text-rose-600 dark:text-rose-400 font-mono tabular-nums">
+                      − ₹{parsedExpenses.toLocaleString('en-IN')} expenses
                     </span>
                   </div>
-                  {parsedExpenses > 0 && (
-                    <div className="flex items-center gap-2 font-medium flex-wrap">
-                      <div className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
-                      <span>
-                        Net Dividend Pool = <strong className="text-slate-900 font-mono">₹{dividendCalculation.netDividendPool.toLocaleString('en-IN')}</strong>
-                        <span className="text-[11px] text-rose-700 ml-1.5">
-                          (− ₹{parsedExpenses.toLocaleString('en-IN')} Expenses)
-                        </span>
-                      </span>
-                    </div>
-                  )}
-                  <div className="flex items-center gap-2 font-medium">
-                    <div className="w-1.5 h-1.5 rounded-full bg-amber-600 shrink-0" />
-                    <span>Total members = <strong className="text-slate-900">{dividendCalculation.totalRegisteredMembers}</strong></span>
-                  </div>
-                  <div className="flex items-center gap-2 font-medium">
-                    <div className="w-1.5 h-1.5 rounded-full bg-amber-600 shrink-0" />
-                    <span>Dividend % = <strong className="text-indigo-700 font-mono">{Number(dividendCalculation.dividendPercentage.toFixed(2))}%</strong></span>
-                  </div>
-                  <div className="flex items-center gap-2 font-medium">
-                    <div className="w-1.5 h-1.5 rounded-full bg-amber-600 shrink-0" />
-                    <span>Current Payout: <strong className="text-emerald-700 font-mono">₹{dividendCalculation.dividendPerMember.toLocaleString('en-IN')}</strong> / member</span>
-                  </div>
                 </div>
-              </>
-            )}
-          </div>
+              )}
 
-          {!collapsedReports['dividend-pay'] && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
+              <div className="py-2.5 flex items-center justify-between gap-4">
+                <span className="text-slate-600 dark:text-slate-300 font-medium">
+                  Registered Members
+                </span>
+                <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white">
+                  {dividendCalculation.totalRegisteredMembers}
+                </span>
+              </div>
+
+              <div className="py-2.5 flex items-center justify-between gap-4">
+                <span className="text-slate-600 dark:text-slate-300 font-medium">
+                  Dividend Rate
+                </span>
+                <span className="font-mono tabular-nums font-bold text-indigo-700 dark:text-indigo-300">
+                  {Number(dividendCalculation.dividendPercentage.toFixed(2))}%
+                </span>
+              </div>
+
+              <div className="py-3 flex items-center justify-between gap-4">
+                <span className="text-slate-800 dark:text-slate-100 font-semibold">
+                  Current Payout / Member
+                </span>
+                <span className="font-mono tabular-nums text-base font-bold text-emerald-700 dark:text-emerald-400">
+                  ₹{dividendCalculation.dividendPerMember.toLocaleString('en-IN')}
+                </span>
+              </div>
+            </div>
+
+            {/* Action Footer */}
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <button
                 type="button"
                 id="btn-export-dividend-excel"
                 onClick={handleExportDividendExcel}
-                disabled={isExportingDividendExcel || dividendCalculation.totalRegisteredMembers === 0}
-                className="w-full py-3 px-3 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50 text-white rounded-xl font-bold text-xs sm:text-sm transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+                disabled={
+                  isExportingDividendExcel || dividendCalculation.totalRegisteredMembers === 0
+                }
+                className="flex-1 sm:flex-initial min-w-[170px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg font-semibold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
                 title="Download Dividend Payout Excel report with cash denominations"
               >
                 <FileSpreadsheet className="w-4 h-4 shrink-0" />
@@ -355,8 +486,10 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                 type="button"
                 id="btn-print-dividend-pdf"
                 onClick={handlePrintDividendPdf}
-                disabled={isPrintingDividend || dividendCalculation.totalRegisteredMembers === 0}
-                className="w-full py-3 px-3 bg-slate-800 hover:bg-slate-900 active:scale-[0.98] disabled:opacity-50 text-white rounded-xl font-bold text-xs sm:text-sm transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+                disabled={
+                  isPrintingDividend || dividendCalculation.totalRegisteredMembers === 0
+                }
+                className="py-2.5 px-4 bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 dark:hover:bg-slate-600 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg font-semibold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
                 title="Quick Print Dividend Report"
               >
                 {isPrintingDividend ? (
@@ -364,478 +497,331 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                 ) : (
                   <Printer className="w-4 h-4 shrink-0" />
                 )}
+                <span>Quick Print</span>
               </button>
             </div>
-          )}
-        </motion.div>
+          </div>
+        );
 
-        {/* Card 1: Master Report */}
-        <motion.div 
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2 }}
-          className="bg-white rounded-3xl p-6 sm:p-7 border-2 border-teal-200/80 shadow-sm hover:shadow-md hover:border-teal-300 transition-all flex flex-col justify-between"
-          id="report-card-master"
-        >
-          <div>
-            <div className="flex items-start justify-between gap-4 mb-4">
-              <div className="w-12 h-12 rounded-2xl bg-teal-50 text-teal-700 border border-teal-200/70 flex items-center justify-center font-bold shadow-xs shrink-0">
-                <FileSpreadsheet className="w-6 h-6" />
+      case 'master':
+        return (
+          <div className="space-y-5" id={`report-card-${report.id}`}>
+            {!compact && (
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                {report.description}
+              </p>
+            )}
+
+            <div className="border-t border-b border-slate-200 dark:border-slate-700/80 divide-y divide-slate-200/80 dark:divide-slate-700/80 text-sm">
+              <div className="py-2.5 flex items-center justify-between gap-4">
+                <span className="text-slate-500 dark:text-slate-400">Workbook Structure</span>
+                <span className="font-medium text-slate-900 dark:text-white text-right">
+                  Multi-sheet consolidated workbook
+                </span>
               </div>
-              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-teal-50 text-teal-700 border border-teal-200/80">
-                Spreadsheet (.xlsx)
-              </span>
+              <div className="py-2.5 flex items-center justify-between gap-4">
+                <span className="text-slate-500 dark:text-slate-400">Member Coverage</span>
+                <span className="font-medium text-slate-900 dark:text-white text-right">
+                  Payment status, subscriptions &amp; loan totals
+                </span>
+              </div>
+              <div className="py-2.5 flex items-center justify-between gap-4">
+                <span className="text-slate-500 dark:text-slate-400">Formatting</span>
+                <span className="font-medium text-slate-900 dark:text-white text-right">
+                  Automatic column styling &amp; official trust header
+                </span>
+              </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => toggleReport('master')}
-              className="w-full flex items-center justify-between gap-2 cursor-pointer select-none group text-left mb-2 focus:outline-none"
-              aria-expanded={!collapsedReports['master']}
-              title={collapsedReports['master'] ? "Click to expand Master Report" : "Click to collapse Master Report"}
-            >
-              <h3 className="text-lg sm:text-xl font-bold text-slate-900 group-hover:text-teal-600 transition-colors flex items-center gap-2">
-                <span>Master Report</span>
-                <span className="text-slate-400 group-hover:text-teal-600 transition-colors">
-                  {collapsedReports['master'] ? (
-                    <ChevronDown className="w-5 h-5" />
-                  ) : (
-                    <ChevronUp className="w-5 h-5" />
-                  )}
-                </span>
-              </h3>
-              <span className="text-[11px] font-semibold text-slate-400 group-hover:text-teal-600 transition-colors">
-                {collapsedReports['master'] ? 'Click to expand' : 'Click to collapse'}
-              </span>
-            </button>
-
-            {!collapsedReports['master'] && (
-              <>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed mb-5">
-                  Consolidated member summary report covering all member subscriptions, personal balances, loan commitments, and complete trust financial records across all recorded years.
-                </p>
-
-                <div className="space-y-2 mb-6 bg-teal-50/40 p-3.5 rounded-2xl border border-teal-100 text-xs text-slate-700">
-                  <div className="flex items-center gap-2 font-medium">
-                    <div className="w-1.5 h-1.5 rounded-full bg-teal-600" />
-                    <span>Multi-sheet consolidated workbook</span>
-                  </div>
-                  <div className="flex items-center gap-2 font-medium">
-                    <div className="w-1.5 h-1.5 rounded-full bg-teal-600" />
-                    <span>Member-by-member payment status &amp; totals</span>
-                  </div>
-                  <div className="flex items-center gap-2 font-medium">
-                    <div className="w-1.5 h-1.5 rounded-full bg-teal-600" />
-                    <span>Automatic column styling &amp; official trust header</span>
-                  </div>
-                </div>
-              </>
-            )}
+            <div className="pt-1">
+              <button
+                type="button"
+                id="btn-export-master-report"
+                onClick={exportAllDataToExcel}
+                className="w-full sm:w-auto py-2.5 px-5 bg-teal-600 hover:bg-teal-700 active:scale-[0.99] text-white rounded-lg font-semibold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                title="Export all member contributions and financial data to Excel"
+              >
+                <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                <span>Download Master Report</span>
+                <ArrowRight className="w-4 h-4 opacity-80" />
+              </button>
+            </div>
           </div>
+        );
 
-          {!collapsedReports['master'] && (
-            <button
-              type="button"
-              id="btn-export-master-report"
-              onClick={exportAllDataToExcel}
-              className="w-full py-3 px-4 bg-teal-600 hover:bg-teal-700 active:scale-[0.98] text-white rounded-xl font-bold text-sm transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer mt-2"
-              title="Export all member contributions and financial data to Excel"
-            >
-              <FileSpreadsheet className="w-4 h-4 shrink-0" />
-              <span>Master Report</span>
-              <ArrowRight className="w-4 h-4 ml-1 opacity-70" />
-            </button>
-          )}
-        </motion.div>
+      case 'balance-sheet':
+        return (
+          <div className="space-y-5" id={`report-card-${report.id}`}>
+            {!compact && (
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                {report.description}
+              </p>
+            )}
 
-
-
-        {/* Card 2: Balance Sheet */}
-        <motion.div 
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2, delay: 0.05 }}
-          className="bg-white rounded-3xl p-6 sm:p-7 border-2 border-indigo-200/80 shadow-sm hover:shadow-md hover:border-indigo-300 transition-all flex flex-col justify-between"
-          id="report-card-balance-sheet"
-        >
-          <div>
-            <div className="flex items-start justify-between gap-4 mb-4">
-              <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-700 border border-indigo-200/70 flex items-center justify-center font-bold shadow-xs shrink-0">
-                <Scale className="w-6 h-6" />
+            <div className="border-t border-b border-slate-200 dark:border-slate-700/80 divide-y divide-slate-200/80 dark:divide-slate-700/80 text-sm">
+              <div className="py-2.5 flex items-center justify-between gap-4">
+                <span className="text-slate-500 dark:text-slate-400">Treasury Verification</span>
+                <span className="font-medium text-slate-900 dark:text-white text-right">
+                  Real-time liquid cash vs bank reconciliation
+                </span>
               </div>
-              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-200/80">
-                Audit Statement (.xlsx)
-              </span>
+              <div className="py-2.5 flex items-center justify-between gap-4">
+                <span className="text-slate-500 dark:text-slate-400">Loan Pool Ledger</span>
+                <span className="font-medium text-slate-900 dark:text-white text-right">
+                  Cumulative interest earnings &amp; principal pool
+                </span>
+              </div>
+              <div className="py-2.5 flex items-center justify-between gap-4">
+                <span className="text-slate-500 dark:text-slate-400">Statement Grade</span>
+                <span className="font-medium text-slate-900 dark:text-white text-right">
+                  Auditor-ready trust net worth reconciliation
+                </span>
+              </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => toggleReport('balance-sheet')}
-              className="w-full flex items-center justify-between gap-2 cursor-pointer select-none group text-left mb-2 focus:outline-none"
-              aria-expanded={!collapsedReports['balance-sheet']}
-              title={collapsedReports['balance-sheet'] ? "Click to expand Balance Sheet" : "Click to collapse Balance Sheet"}
-            >
-              <h3 className="text-lg sm:text-xl font-bold text-slate-900 group-hover:text-indigo-600 transition-colors flex items-center gap-2">
-                <span>Balance Sheet</span>
-                <span className="text-slate-400 group-hover:text-indigo-600 transition-colors">
-                  {collapsedReports['balance-sheet'] ? (
-                    <ChevronDown className="w-5 h-5" />
-                  ) : (
-                    <ChevronUp className="w-5 h-5" />
-                  )}
-                </span>
-              </h3>
-              <span className="text-[11px] font-semibold text-slate-400 group-hover:text-indigo-600 transition-colors">
-                {collapsedReports['balance-sheet'] ? 'Click to expand' : 'Click to collapse'}
-              </span>
-            </button>
-
-            {!collapsedReports['balance-sheet'] && (
-              <>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed mb-5">
-                  Comprehensive audited trust balance sheet workbook featuring trust summary, member inflows, liquid cash vs bank reconciliation, and asset &amp; liability ledger.
-                </p>
-
-                <div className="space-y-2 mb-6 bg-indigo-50/40 p-3.5 rounded-2xl border border-indigo-100 text-xs text-slate-700">
-                  <div className="flex items-center gap-2 font-medium">
-                    <div className="w-1.5 h-1.5 rounded-full bg-indigo-600" />
-                    <span>Real-time liquid cash vs bank reconciliation</span>
-                  </div>
-                  <div className="flex items-center gap-2 font-medium">
-                    <div className="w-1.5 h-1.5 rounded-full bg-indigo-600" />
-                    <span>Cumulative loan interest earnings &amp; principal pool</span>
-                  </div>
-                  <div className="flex items-center gap-2 font-medium">
-                    <div className="w-1.5 h-1.5 rounded-full bg-indigo-600" />
-                    <span>Auditor-ready trust net worth reconciliation</span>
-                  </div>
-                </div>
-              </>
-            )}
+            <div className="pt-1">
+              <button
+                type="button"
+                id="btn-export-balance-sheet"
+                onClick={exportBalanceSheetExcel}
+                className="w-full sm:w-auto py-2.5 px-5 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white rounded-lg font-semibold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                title="Download comprehensive trust Balance Sheet Excel report"
+              >
+                <Scale className="w-4 h-4 shrink-0" />
+                <span>Download Balance Sheet</span>
+                <ArrowRight className="w-4 h-4 opacity-80" />
+              </button>
+            </div>
           </div>
+        );
 
-          {!collapsedReports['balance-sheet'] && (
-            <button
-              type="button"
-              id="btn-export-balance-sheet"
-              onClick={exportBalanceSheetExcel}
-              className="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white rounded-xl font-bold text-sm transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer mt-2"
-              title="Download comprehensive trust Balance Sheet Excel report"
-            >
-              <Scale className="w-4 h-4 shrink-0" />
-              <span>Balance Sheet</span>
-              <ArrowRight className="w-4 h-4 ml-1 opacity-70" />
-            </button>
-          )}
-        </motion.div>
+      case 'monthly':
+        return (
+          <div className="space-y-5" id={`report-card-${report.id}`}>
+            {!compact && (
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                {report.description}
+              </p>
+            )}
 
-        {/* Card 3: Monthly Report */}
-        <motion.div 
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2, delay: 0.1 }}
-          className="bg-white rounded-3xl p-6 sm:p-7 border-2 border-emerald-200/80 shadow-sm hover:shadow-md hover:border-emerald-300 transition-all flex flex-col justify-between"
-          id="report-card-monthly"
-        >
-          <div>
-            <div className="flex items-start justify-between gap-4 mb-4">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-200/70 flex items-center justify-center font-bold shadow-xs shrink-0">
-                <Calendar className="w-6 h-6" />
+            <div className="grid grid-cols-2 gap-3.5 max-w-md">
+              <div>
+                <label
+                  htmlFor="reports-collection-month-select"
+                  className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5"
+                >
+                  Collection Month
+                </label>
+                <select
+                  id="reports-collection-month-select"
+                  value={collectionMonth}
+                  onChange={(e) => setCollectionMonth(Number(e.target.value))}
+                  className="w-full h-10 px-3 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-600 font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 cursor-pointer"
+                >
+                  {MONTHS.map((m) => (
+                    <option key={`report-month-${m.value}`} value={m.value}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
               </div>
-              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200/80">
-                Cycle Statement (.xlsx)
-              </span>
+
+              <div>
+                <label
+                  htmlFor="reports-collection-year-select"
+                  className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5"
+                >
+                  Collection Year
+                </label>
+                <select
+                  id="reports-collection-year-select"
+                  value={collectionYear}
+                  onChange={(e) => setCollectionYear(Number(e.target.value))}
+                  className="w-full h-10 px-3 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg border border-slate-300 dark:border-slate-600 font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 cursor-pointer"
+                >
+                  {availableYears.map((y) => (
+                    <option key={`report-year-${y}`} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => toggleReport('monthly')}
-              className="w-full flex items-center justify-between gap-2 cursor-pointer select-none group text-left mb-2 focus:outline-none"
-              aria-expanded={!collapsedReports['monthly']}
-              title={collapsedReports['monthly'] ? "Click to expand Monthly Report" : "Click to collapse Monthly Report"}
-            >
-              <h3 className="text-lg sm:text-xl font-bold text-slate-900 group-hover:text-emerald-600 transition-colors flex items-center gap-2">
-                <span>Monthly Report</span>
-                <span className="text-slate-400 group-hover:text-emerald-600 transition-colors">
-                  {collapsedReports['monthly'] ? (
-                    <ChevronDown className="w-5 h-5" />
-                  ) : (
-                    <ChevronUp className="w-5 h-5" />
-                  )}
+            <div className="border-t border-b border-slate-200 dark:border-slate-700/80 divide-y divide-slate-200/80 dark:divide-slate-700/80 text-sm">
+              <div className="py-2.5 flex items-center justify-between gap-4">
+                <span className="text-slate-500 dark:text-slate-400">Selected Cycle</span>
+                <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white">
+                  {selectedMonthLabel} {collectionYear}
                 </span>
-              </h3>
-              <span className="text-[11px] font-semibold text-slate-400 group-hover:text-emerald-600 transition-colors">
-                {collapsedReports['monthly'] ? 'Click to expand' : 'Click to collapse'}
-              </span>
-            </button>
-
-            {!collapsedReports['monthly'] && (
-              <>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed mb-4">
-                  Monthly collections statement detailing member subscriptions, loan repayment installments, interest split, cash vs online modes, and verified transaction receipts.
-                </p>
-
-                {/* Target Cycle Selector */}
-                <div className="bg-emerald-50/50 p-4 rounded-2xl border border-emerald-100 mb-6">
-                  <span className="text-[10.5px] font-bold text-emerald-900 uppercase tracking-wider block mb-2">
-                    Target Collection Period
-                  </span>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="text-[10px] font-semibold text-slate-500 block mb-1">Month</label>
-                      <select
-                        id="reports-collection-month-select"
-                        value={collectionMonth}
-                        onChange={(e) => setCollectionMonth(Number(e.target.value))}
-                        className="w-full px-3 py-2 bg-white text-slate-900 rounded-xl border border-emerald-200 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
-                      >
-                        {MONTHS.map((m) => (
-                          <option key={`report-month-${m.value}`} value={m.value}>
-                            {m.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-semibold text-slate-500 block mb-1">Year</label>
-                      <select
-                        id="reports-collection-year-select"
-                        value={collectionYear}
-                        onChange={(e) => setCollectionYear(Number(e.target.value))}
-                        className="w-full px-3 py-2 bg-white text-slate-900 rounded-xl border border-emerald-200 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
-                      >
-                        {availableYears.map((y) => (
-                          <option key={`report-year-${y}`} value={y}>
-                            {y}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
-
-          {!collapsedReports['monthly'] && (
-            <button
-              type="button"
-              id="btn-export-monthly-report"
-              onClick={exportMonthlyCollectionsExcel}
-              className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white rounded-xl font-bold text-sm transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer mt-2"
-              title="Export Monthly Collections Spreadsheet"
-            >
-              <FileSpreadsheet className="w-4 h-4 shrink-0" />
-              <span>Monthly Report</span>
-              <ArrowRight className="w-4 h-4 ml-1 opacity-70" />
-            </button>
-          )}
-        </motion.div>
-
-        {/* Card 4: All Member Statements */}
-        <motion.div 
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2, delay: 0.15 }}
-          className="bg-white rounded-3xl p-6 sm:p-7 border-2 border-purple-200/80 shadow-sm hover:shadow-md hover:border-purple-300 transition-all flex flex-col justify-between"
-          id="report-card-member-statements"
-        >
-          <div>
-            <div className="flex items-start justify-between gap-4 mb-4">
-              <div className="w-12 h-12 rounded-2xl bg-purple-50 text-purple-700 border border-purple-200/70 flex items-center justify-center font-bold shadow-xs shrink-0">
-                <Archive className="w-6 h-6" />
               </div>
-              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-purple-50 text-purple-700 border border-purple-200/80">
-                Archive (.zip)
-              </span>
+              <div className="py-2.5 flex items-center justify-between gap-4">
+                <span className="text-slate-500 dark:text-slate-400">Included Breakdown</span>
+                <span className="font-medium text-slate-900 dark:text-white text-right">
+                  Subscriptions, principal &amp; interest split, cash vs online
+                </span>
+              </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => toggleReport('member-statements')}
-              className="w-full flex items-center justify-between gap-2 cursor-pointer select-none group text-left mb-2 focus:outline-none"
-              aria-expanded={!collapsedReports['member-statements']}
-              title={collapsedReports['member-statements'] ? "Click to expand Member Statements" : "Click to collapse Member Statements"}
-            >
-              <h3 className="text-lg sm:text-xl font-bold text-slate-900 group-hover:text-purple-600 transition-colors flex items-center gap-2">
-                <span>All Member Statements</span>
-                <span className="text-slate-400 group-hover:text-purple-600 transition-colors">
-                  {collapsedReports['member-statements'] ? (
-                    <ChevronDown className="w-5 h-5" />
-                  ) : (
-                    <ChevronUp className="w-5 h-5" />
-                  )}
-                </span>
-              </h3>
-              <span className="text-[11px] font-semibold text-slate-400 group-hover:text-purple-600 transition-colors">
-                {collapsedReports['member-statements'] ? 'Click to expand' : 'Click to collapse'}
-              </span>
-            </button>
-
-            {!collapsedReports['member-statements'] && (
-              <>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed mb-5">
-                  Generates and packages individual PDF financial statements (savings, loan portfolio, and repayment records) for all group members into a single compressed ZIP archive.
-                </p>
-
-                <div className="space-y-2 mb-6 bg-purple-50/40 p-3.5 rounded-2xl border border-purple-100 text-xs text-slate-700">
-                  <div className="flex items-center gap-2 font-medium">
-                    <div className="w-1.5 h-1.5 rounded-full bg-purple-600" />
-                    <span>Individual PDF statement per group member</span>
-                  </div>
-                  <div className="flex items-center gap-2 font-medium">
-                    <div className="w-1.5 h-1.5 rounded-full bg-purple-600" />
-                    <span>Detailed savings contributions &amp; loan repayment logs</span>
-                  </div>
-                  <div className="flex items-center gap-2 font-medium">
-                    <div className="w-1.5 h-1.5 rounded-full bg-purple-600" />
-                    <span>Single compressed ZIP download with safe filenames</span>
-                  </div>
-                </div>
-              </>
-            )}
+            <div className="pt-1">
+              <button
+                type="button"
+                id="btn-export-monthly-report"
+                onClick={exportMonthlyCollectionsExcel}
+                className="w-full sm:w-auto py-2.5 px-5 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white rounded-lg font-semibold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                title="Export Monthly Collections Spreadsheet"
+              >
+                <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                <span>Export {selectedMonthLabel} {collectionYear} Report</span>
+                <ArrowRight className="w-4 h-4 opacity-80" />
+              </button>
+            </div>
           </div>
+        );
 
-          {!collapsedReports['member-statements'] && (
-            <button
-              type="button"
-              id="btn-export-all-member-statements-zip"
-              onClick={exportAllMemberStatementsZip}
-              disabled={isExportingAllStatements || totalMembersCount === 0}
-              className="w-full py-3 px-4 bg-purple-600 hover:bg-purple-700 active:scale-[0.98] text-white rounded-xl font-bold text-sm transition-all shadow-xs flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer mt-2"
-              title="Download all group member statements as a ZIP archive"
-            >
-              {isExportingAllStatements ? (
-                <>
-                  <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+      case 'member-statements':
+        return (
+          <div className="space-y-5" id={`report-card-${report.id}`}>
+            {!compact && (
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                {report.description}
+              </p>
+            )}
+
+            <div className="border-t border-b border-slate-200 dark:border-slate-700/80 divide-y divide-slate-200/80 dark:divide-slate-700/80 text-sm">
+              <div className="py-2.5 flex items-center justify-between gap-4">
+                <span className="text-slate-500 dark:text-slate-400">Eligible Members</span>
+                <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white">
+                  {totalMembersCount}
+                </span>
+              </div>
+              <div className="py-2.5 flex items-center justify-between gap-4">
+                <span className="text-slate-500 dark:text-slate-400">Statement Scope</span>
+                <span className="font-medium text-slate-900 dark:text-white text-right">
+                  Savings contributions, loans &amp; repayment logs
+                </span>
+              </div>
+              <div className="py-2.5 flex items-center justify-between gap-4">
+                <span className="text-slate-500 dark:text-slate-400">Output Packaging</span>
+                <span className="font-medium text-slate-900 dark:text-white text-right">
+                  Compressed ZIP archive with named PDFs
+                </span>
+              </div>
+            </div>
+
+            {isExportingAllStatements && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-300 font-mono tabular-nums">
+                  <span>Generating member PDFs...</span>
                   <span>
-                    Exporting ({exportProgress?.current || 0}/{exportProgress?.total || 0})...
+                    {exportProgress?.current || 0} / {exportProgress?.total || totalMembersCount}
                   </span>
-                </>
-              ) : (
-                <>
-                  <Archive className="w-4 h-4 shrink-0" />
-                  <span>Export Statements (ZIP)</span>
-                  <ArrowRight className="w-4 h-4 ml-1 opacity-70" />
-                </>
-              )}
-            </button>
-          )}
-        </motion.div>
-
-        {/* Card 5: Loan Portfolio & Balances Report (PDF) */}
-        <motion.div 
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2, delay: 0.15 }}
-          className="bg-white rounded-3xl p-6 sm:p-7 border-2 border-blue-200/80 shadow-sm hover:shadow-md hover:border-blue-300 transition-all flex flex-col justify-between"
-          id="report-card-loan-list"
-        >
-          <div>
-            <div className="flex items-start justify-between gap-4 mb-4">
-              <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-700 border border-blue-200/70 flex items-center justify-center font-bold shadow-xs shrink-0">
-                <Printer className="w-6 h-6" />
+                </div>
+                <div className="h-1.5 w-full bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-indigo-600 transition-all duration-200"
+                    style={{
+                      width: `${
+                        (exportProgress?.total || 0) > 0
+                          ? Math.min(
+                              100,
+                              Math.round(
+                                ((exportProgress?.current || 0) / (exportProgress?.total || 1)) * 100
+                              )
+                            )
+                          : 0
+                      }%`,
+                    }}
+                  />
+                </div>
               </div>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-blue-100 text-blue-800 border border-blue-200">
-                <FileText className="w-3.5 h-3.5" />
-                PDF &amp; Quick Print
+            )}
+
+            <div className="pt-1">
+              <button
+                type="button"
+                id="btn-export-all-member-statements-zip"
+                onClick={exportAllMemberStatementsZip}
+                disabled={isExportingAllStatements || totalMembersCount === 0}
+                className="w-full sm:w-auto py-2.5 px-5 bg-purple-600 hover:bg-purple-700 active:scale-[0.99] text-white rounded-lg font-semibold text-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                title="Download all group member statements as a ZIP archive"
+              >
+                {isExportingAllStatements ? (
+                  <>
+                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    <span>
+                      Exporting ({exportProgress?.current || 0}/{exportProgress?.total || 0})...
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Archive className="w-4 h-4 shrink-0" />
+                    <span>Export Statements (ZIP)</span>
+                    <ArrowRight className="w-4 h-4 opacity-80" />
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        );
+
+      case 'loan-list':
+        return (
+          <div className="space-y-5" id={`report-card-${report.id}`}>
+            {!compact && (
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                {report.description}
+              </p>
+            )}
+
+            <div>
+              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2">
+                Portfolio Scope
               </span>
+              <div className="inline-grid grid-cols-3 w-full sm:w-auto gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
+                {(
+                  [
+                    { key: 'active', label: 'Active Loans' },
+                    { key: 'all', label: 'All Loans' },
+                    { key: 'settled', label: 'Closed / Settled' },
+                  ] as const
+                ).map((opt) => {
+                  const selected = loanReportFilter === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setLoanReportFilter(opt.key)}
+                      className={cn(
+                        'py-1.5 px-3 text-xs font-semibold rounded-md transition-colors text-center cursor-pointer whitespace-nowrap',
+                        selected
+                          ? 'bg-indigo-600 text-white shadow-2xs'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => toggleReport('loan-list')}
-              className="w-full flex items-center justify-between gap-2 cursor-pointer select-none group text-left mb-2 focus:outline-none"
-              aria-expanded={!collapsedReports['loan-list']}
-              title={collapsedReports['loan-list'] ? "Click to expand Loan List Report" : "Click to collapse Loan List Report"}
-            >
-              <h3 className="text-lg sm:text-xl font-bold text-slate-900 group-hover:text-blue-600 transition-colors flex items-center gap-2">
-                <span>Loan Portfolio &amp; Balances Report</span>
-                <span className="text-slate-400 group-hover:text-blue-600 transition-colors">
-                  {collapsedReports['loan-list'] ? (
-                    <ChevronDown className="w-5 h-5" />
-                  ) : (
-                    <ChevronUp className="w-5 h-5" />
-                  )}
+            <div className="border-t border-b border-slate-200 dark:border-slate-700/80 divide-y divide-slate-200/80 dark:divide-slate-700/80 text-sm">
+              <div className="py-2.5 flex items-center justify-between gap-4">
+                <span className="text-slate-500 dark:text-slate-400">Page Layout</span>
+                <span className="font-medium text-slate-900 dark:text-white text-right">
+                  A4 Landscape print-ready PDF
                 </span>
-              </h3>
-              <span className="text-[11px] font-semibold text-slate-400 group-hover:text-blue-600 transition-colors">
-                {collapsedReports['loan-list'] ? 'Click to expand' : 'Click to collapse'}
-              </span>
-            </button>
+              </div>
+              <div className="py-2.5 flex items-center justify-between gap-4">
+                <span className="text-slate-500 dark:text-slate-400">Ledger Columns</span>
+                <span className="font-medium text-slate-900 dark:text-white text-right">
+                  Member, sanction date, tenure, pending principal &amp; interest
+                </span>
+              </div>
+            </div>
 
-            {!collapsedReports['loan-list'] && (
-              <>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed mb-4">
-                  Generates an A4 landscape print-ready PDF audit statement of all member loans, showing sanctioned amounts, installments paid, pending principal, interest received from members, monthly dues, and real-time statuses.
-                </p>
-
-                {/* Filter Selector Pills */}
-                <div className="mb-4">
-                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">
-                    Portfolio View Filter:
-                  </label>
-                  <div className="grid grid-cols-3 gap-2 bg-slate-100/90 p-1 rounded-xl border border-slate-200/80">
-                    <button
-                      type="button"
-                      onClick={() => setLoanReportFilter('active')}
-                      className={cn(
-                        "py-1.5 px-2 text-xs font-bold rounded-lg transition-all text-center cursor-pointer",
-                        loanReportFilter === 'active' 
-                          ? "bg-white text-blue-700 shadow-2xs border border-blue-200/60" 
-                          : "text-slate-600 hover:text-slate-900"
-                      )}
-                    >
-                      Active Loans
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setLoanReportFilter('all')}
-                      className={cn(
-                        "py-1.5 px-2 text-xs font-bold rounded-lg transition-all text-center cursor-pointer",
-                        loanReportFilter === 'all' 
-                          ? "bg-white text-blue-700 shadow-2xs border border-blue-200/60" 
-                          : "text-slate-600 hover:text-slate-900"
-                      )}
-                    >
-                      All Loans
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setLoanReportFilter('settled')}
-                      className={cn(
-                        "py-1.5 px-2 text-xs font-bold rounded-lg transition-all text-center cursor-pointer",
-                        loanReportFilter === 'settled' 
-                          ? "bg-white text-blue-700 shadow-2xs border border-blue-200/60" 
-                          : "text-slate-600 hover:text-slate-900"
-                      )}
-                    >
-                      Closed / Settled
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-2 mb-6 bg-blue-50/50 p-3.5 rounded-2xl border border-blue-100 text-xs text-slate-700">
-                  <div className="flex items-center gap-2 font-medium">
-                    <div className="w-1.5 h-1.5 rounded-full bg-blue-600" />
-                    <span>Member name, phone, sanction date, and tenure progress</span>
-                  </div>
-                  <div className="flex items-center gap-2 font-medium">
-                    <div className="w-1.5 h-1.5 rounded-full bg-blue-600" />
-                    <span>Accurate pending principal &amp; interest received from members</span>
-                  </div>
-                  <div className="flex items-center gap-2 font-medium">
-                    <div className="w-1.5 h-1.5 rounded-full bg-blue-600" />
-                    <span>1-click quick print dialog with summary KPI metrics</span>
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
-
-          {!collapsedReports['loan-list'] && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <button
                 type="button"
                 id="btn-quick-print-loan-list"
@@ -850,7 +836,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                   }
                 }}
                 disabled={isPrinting || isDownloading || isExportingLoanPdf}
-                className="py-3 px-3 bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white rounded-xl font-bold text-xs sm:text-sm transition-all shadow-xs flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                className="flex-1 sm:flex-initial min-w-[150px] py-2.5 px-4 bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white rounded-lg font-semibold text-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 title="Open print preview for 1-click quick printing"
               >
                 {isPrinting ? (
@@ -858,6 +844,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                 ) : (
                   <Printer className="w-4 h-4 shrink-0" />
                 )}
+                <span>Quick Print</span>
               </button>
 
               <button
@@ -874,111 +861,359 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                   }
                 }}
                 disabled={isPrinting || isDownloading || isExportingLoanPdf}
-                className="py-3 px-3 bg-blue-50 hover:bg-blue-100 text-blue-700 active:scale-[0.98] border border-blue-200/90 rounded-xl font-bold text-xs sm:text-sm transition-all shadow-2xs flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                className="flex-1 sm:flex-initial min-w-[150px] py-2.5 px-4 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded-lg font-semibold text-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 title="Download Loan List as PDF"
               >
                 {isDownloading ? (
-                  <div className="w-4 h-4 border-2 border-blue-400 border-t-blue-700 rounded-full animate-spin" />
+                  <div className="w-4 h-4 border-2 border-slate-400 border-t-slate-700 rounded-full animate-spin" />
                 ) : (
-                  <FileDown className="w-4 h-4 shrink-0 stroke-[2.2] text-blue-600" />
+                  <FileDown className="w-4 h-4 shrink-0" />
+                )}
+                <span>Download PDF</span>
+              </button>
+            </div>
+          </div>
+        );
+
+      case 'backup':
+        return (
+          <div className="space-y-5" id={`report-card-${report.id}`}>
+            {!compact && (
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                {report.description}
+              </p>
+            )}
+
+            <div className="border-t border-b border-slate-200 dark:border-slate-700/80 divide-y divide-slate-200/80 dark:divide-slate-700/80 text-sm">
+              <div className="py-2.5 flex items-center justify-between gap-4 flex-wrap">
+                <span className="text-slate-500 dark:text-slate-400">Recipient</span>
+                <span className="font-mono text-xs sm:text-sm font-semibold text-slate-900 dark:text-white">
+                  jpvenu2000@gmail.com
+                </span>
+              </div>
+              <div className="py-2.5 flex items-center justify-between gap-4">
+                <span className="text-slate-500 dark:text-slate-400">Transport</span>
+                <span className="font-medium text-slate-900 dark:text-white text-right">
+                  Encrypted SMTP Transport
+                </span>
+              </div>
+              <div className="py-2.5 flex items-center justify-between gap-4">
+                <span className="text-slate-500 dark:text-slate-400">Package Contents</span>
+                <span className="font-medium text-slate-900 dark:text-white text-right">
+                  Financial ledger, members, loans &amp; collection logs
+                </span>
+              </div>
+            </div>
+
+            {!isSmtpConfigured && (
+              <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300 text-xs font-medium">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>SMTP configuration required in environment before dispatch.</span>
+              </div>
+            )}
+
+            <div className="pt-1">
+              <button
+                type="button"
+                id="btn-trigger-backup-now"
+                onClick={triggerFullBackupReport}
+                disabled={isSendingReport || isTriggeringReminders}
+                className="w-full sm:w-auto py-2.5 px-5 bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 dark:hover:bg-slate-600 active:scale-[0.99] text-white rounded-lg font-semibold text-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                title="Send full financial backup report to jpvenu2000@gmail.com"
+              >
+                {isSendingReport ? (
+                  <>
+                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    <span>Generating Backup...</span>
+                  </>
+                ) : (
+                  <>
+                    <FileDown className="w-4 h-4 shrink-0" />
+                    <span>Send Backup</span>
+                    <ArrowRight className="w-4 h-4 opacity-80" />
+                  </>
                 )}
               </button>
             </div>
-          )}
-        </motion.div>
+          </div>
+        );
+    }
+  };
 
-        {/* Card 6: Send Backup */}
-        <motion.div 
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2, delay: 0.2 }}
-          className="bg-white rounded-3xl p-6 sm:p-7 border-2 border-slate-300 shadow-sm hover:shadow-md hover:border-slate-400 transition-all flex flex-col justify-between"
-          id="report-card-backup"
-        >
-          <div>
-            <div className="flex items-start justify-between gap-4 mb-4">
-              <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-800 border border-slate-200/80 flex items-center justify-center font-bold shadow-xs shrink-0">
-                <FileDown className="w-6 h-6" />
+  if (embeddedInMainSidebar) {
+    return (
+      <div id="reports-tab-container">
+        {isDesktop ? (
+          <section
+            aria-label={activeReport.title}
+            className="flex flex-col justify-start"
+          >
+            <div className="pb-4 mb-5 border-b border-slate-200 dark:border-slate-700/80 flex items-start justify-between gap-4">
+              <div className="flex items-start gap-3.5">
+                <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0">
+                  <activeReport.icon className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    {activeReport.group} · {activeReport.formatLabel}
+                  </div>
+                  <h3 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight mt-0.5">
+                    {activeReport.title}
+                  </h3>
+                </div>
               </div>
-              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-slate-100 text-slate-800 border border-slate-200">
-                Email Dispatch
-              </span>
             </div>
 
-            <button
-              type="button"
-              onClick={() => toggleReport('backup')}
-              className="w-full flex items-center justify-between gap-2 cursor-pointer select-none group text-left mb-2 focus:outline-none"
-              aria-expanded={!collapsedReports['backup']}
-              title={collapsedReports['backup'] ? "Click to expand Send Backup" : "Click to collapse Send Backup"}
-            >
-              <h3 className="text-lg sm:text-xl font-bold text-slate-900 group-hover:text-slate-700 transition-colors flex items-center gap-2">
-                <span>Send Backup</span>
-                <span className="text-slate-400 group-hover:text-slate-700 transition-colors">
-                  {collapsedReports['backup'] ? (
-                    <ChevronDown className="w-5 h-5" />
-                  ) : (
-                    <ChevronUp className="w-5 h-5" />
-                  )}
-                </span>
-              </h3>
-              <span className="text-[11px] font-semibold text-slate-400 group-hover:text-slate-700 transition-colors">
-                {collapsedReports['backup'] ? 'Click to expand' : 'Click to collapse'}
-              </span>
-            </button>
+            {renderReportDetail(activeReport, false)}
+          </section>
+        ) : (
+          <div className="border border-slate-200 dark:border-slate-700/80 rounded-xl bg-white dark:bg-slate-900 overflow-hidden divide-y divide-slate-200 dark:divide-slate-700/80">
+            {reportDirectory.map((item) => {
+              const Icon = item.icon;
+              const isExpanded = mobileExpandedId === item.id;
+              return (
+                <div key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMobileExpandedId((prev) => (prev === item.id ? null : item.id))
+                    }
+                    aria-expanded={isExpanded}
+                    className={cn(
+                      'w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer',
+                      isExpanded
+                        ? 'bg-slate-50/80 dark:bg-slate-800/60'
+                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                    )}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={cn(
+                          'w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border',
+                          isExpanded
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        )}
+                      >
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                          {item.title}
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                          {item.formatLabel}
+                        </div>
+                      </div>
+                    </div>
 
-            {!collapsedReports['backup'] && (
-              <>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed mb-5">
-                  Instantly compiles the full financial ledger, member database, active loan portfolios, and collection logs, securely dispatching an offsite backup package.
-                </p>
-
-                <div className="space-y-3 mb-6 bg-slate-50 p-4 rounded-2xl border border-slate-200 text-xs text-slate-700">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider">Recipient:</span>
-                    <span className="font-mono text-xs font-bold text-slate-900 bg-white px-2.5 py-0.5 rounded-md border border-slate-200">
-                      jpvenu2000@gmail.com
+                    <span className="text-slate-400 dark:text-slate-400 shrink-0">
+                      {isExpanded ? (
+                        <ChevronUp className="w-4 h-4" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4" />
+                      )}
                     </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider">Protocol:</span>
-                    <span className="font-semibold text-slate-700">Encrypted SMTP Transport</span>
-                  </div>
-                  {!isSmtpConfigured && (
-                    <div className="mt-1 flex items-center gap-1.5 text-amber-700 bg-amber-50 px-2 py-1 rounded-md border border-amber-200 text-[11px] font-medium">
-                      <Mail className="w-3.5 h-3.5 shrink-0" />
-                      <span>SMTP configuration required in environment</span>
+                  </button>
+
+                  {isExpanded && (
+                    <div className="px-3.5 pb-4 pt-3 border-t border-slate-100 dark:border-slate-700/60 space-y-4">
+                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {item.description}
+                      </p>
+                      {renderReportDetail(item, true)}
                     </div>
                   )}
                 </div>
-              </>
-            )}
+              );
+            })}
           </div>
+        )}
+      </div>
+    );
+  }
 
-          {!collapsedReports['backup'] && (
-            <button
-              type="button"
-              id="btn-trigger-backup-now"
-              onClick={triggerFullBackupReport}
-              disabled={isSendingReport || isTriggeringReminders}
-              className="w-full py-3 px-4 bg-slate-900 hover:bg-slate-800 active:scale-[0.98] text-white rounded-xl font-bold text-sm transition-all shadow-xs flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer mt-2"
-              title="Send full financial backup report to jpvenu2000@gmail.com"
+  return (
+    <div id="reports-tab-container">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-xs overflow-hidden">
+        {/* Top Utility Strip */}
+        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-4 flex-wrap">
+          <div>
+            <h2 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
+              Reports &amp; Exports
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              7 utilities · Excel statements, PDF archives &amp; offsite backup
+            </p>
+          </div>
+        </div>
+
+        {isDesktop ? (
+          /* Desktop: Clean Sidebar Directory + Detail Workspace */
+          <div className="grid grid-cols-[290px_1fr] xl:grid-cols-[310px_1fr] min-h-[480px]">
+            <nav
+              aria-label="Reports Directory"
+              className="border-r border-slate-200 dark:border-slate-700/80 p-3 space-y-4 bg-slate-50/60 dark:bg-slate-900/40"
             >
-              {isSendingReport ? (
-                <>
-                  <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  <span>Generating Backup...</span>
-                </>
-              ) : (
-                <>
-                  <FileDown className="w-4 h-4 shrink-0" />
-                  <span>Send Backup</span>
-                  <ArrowRight className="w-4 h-4 ml-1 opacity-70" />
-                </>
-              )}
-            </button>
-          )}
-        </motion.div>
+              {REPORT_GROUPS.map((group) => {
+                const items = reportDirectory.filter((r) => r.group === group);
+                return (
+                  <div key={group}>
+                    <div className="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-400">
+                      {group}
+                    </div>
+                    <div className="space-y-0.5">
+                      {items.map((item) => {
+                        const Icon = item.icon;
+                        const isActive = selectedReportId === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => setSelectedReportId(item.id)}
+                            aria-current={isActive ? 'page' : undefined}
+                            className={cn(
+                              'w-full px-2.5 py-2.5 rounded-lg flex items-center gap-3 text-left transition-colors cursor-pointer group',
+                              isActive
+                                ? 'bg-indigo-600 text-white shadow-2xs'
+                                : 'text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                            )}
+                          >
+                            <Icon
+                              className={cn(
+                                'w-4 h-4 shrink-0 transition-colors',
+                                isActive
+                                  ? 'text-white'
+                                  : 'text-slate-400 dark:text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200'
+                              )}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div
+                                className={cn(
+                                  'text-sm font-semibold truncate',
+                                  isActive
+                                    ? 'text-white'
+                                    : 'text-slate-900 dark:text-slate-100'
+                                )}
+                              >
+                                {item.title}
+                              </div>
+                              <div
+                                className={cn(
+                                  'text-[11px] truncate font-mono tabular-nums',
+                                  isActive
+                                    ? 'text-indigo-100'
+                                    : 'text-slate-500 dark:text-slate-400'
+                                )}
+                              >
+                                {item.sidebarMeta}
+                              </div>
+                            </div>
+                            <ChevronRight
+                              className={cn(
+                                'w-4 h-4 shrink-0 transition-opacity',
+                                isActive
+                                  ? 'text-white opacity-100'
+                                  : 'text-slate-400 opacity-0 group-hover:opacity-60'
+                              )}
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </nav>
+
+            {/* Right Detail Workspace */}
+            <section
+              aria-label={activeReport.title}
+              className="p-6 xl:p-8 flex flex-col justify-start"
+            >
+              <div className="pb-4 mb-5 border-b border-slate-200 dark:border-slate-700/80 flex items-start justify-between gap-4">
+                <div className="flex items-start gap-3.5">
+                  <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0">
+                    <activeReport.icon className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                      {activeReport.group} · {activeReport.formatLabel}
+                    </div>
+                    <h3 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight mt-0.5">
+                      {activeReport.title}
+                    </h3>
+                  </div>
+                </div>
+              </div>
+
+              {renderReportDetail(activeReport, false)}
+            </section>
+          </div>
+        ) : (
+          /* Mobile & Tablet: Clean Utility List (Unified Expandable Rows) */
+          <div className="divide-y divide-slate-200 dark:divide-slate-700/80">
+            {reportDirectory.map((item) => {
+              const Icon = item.icon;
+              const isExpanded = mobileExpandedId === item.id;
+              return (
+                <div key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMobileExpandedId((prev) => (prev === item.id ? null : item.id))
+                    }
+                    aria-expanded={isExpanded}
+                    className={cn(
+                      'w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer',
+                      isExpanded
+                        ? 'bg-slate-50/80 dark:bg-slate-800/60'
+                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                    )}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={cn(
+                          'w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border',
+                          isExpanded
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        )}
+                      >
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                          {item.title}
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                          {item.formatLabel}
+                        </div>
+                      </div>
+                    </div>
+
+                    <span className="text-slate-400 dark:text-slate-400 shrink-0">
+                      {isExpanded ? (
+                        <ChevronUp className="w-4 h-4" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4" />
+                      )}
+                    </span>
+                  </button>
+
+                  {isExpanded && (
+                    <div className="px-4 pb-5 pt-3 border-t border-slate-100 dark:border-slate-700/60 space-y-4">
+                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {item.description}
+                      </p>
+                      {renderReportDetail(item, true)}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

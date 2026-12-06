@@ -465,7 +465,7 @@ export function generateCumulativeLoanReceiptPdfDoc(options: CumulativeLoanRecei
         { content: 'Installments Paid:', styles: { fontStyle: 'bold' } },
         { content: `${paidInstallmentsCount} of ${totalTenure} Paid` },
         { content: 'Outstanding Principal:', styles: { fontStyle: 'bold' } },
-        { content: `Rs. ${outstandingPrincipal.toLocaleString('en-IN')}`, styles: { fontStyle: 'bold', textColor: outstandingPrincipal === 0 ? emeraldColor as any : [220, 38, 38] as any } }
+        { content: `Rs. ${outstandingPrincipal.toLocaleString('en-IN')}${(l.status === 'paid' || outstandingPrincipal === 0) ? ' (Closed)' : ''}`, styles: { fontStyle: 'bold', textColor: (l.status === 'paid' || outstandingPrincipal === 0) ? emeraldColor as any : [220, 38, 38] as any } }
       ]
     ]
   });
