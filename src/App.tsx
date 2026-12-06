@@ -718,7 +718,7 @@ export default function App() {
   const [editingUser, setEditingUser] = useState<UserProfile | null>(null);
   const [originalEditingEmail, setOriginalEditingEmail] = useState<string | null>(null);
   const [editingContribution, setEditingContribution] = useState<Contribution | null>(null);
-  const [activeTab, setActiveTab] = useState<'contributions' | 'members' | 'loans' | 'notices' | 'graphs' | 'monthlyCollection' | 'reports'>('contributions');
+  const [activeTab, setActiveTab] = useState<'financialInsights' | 'contributions' | 'members' | 'loans' | 'notices' | 'graphs' | 'monthlyCollection' | 'reports'>('contributions');
   const [loanSubTab, setLoanSubTab] = useState<'applications' | 'repayments' | 'breakdown' | 'projection'>('applications');
   const [projectionSelectedUserId, setProjectionSelectedUserId] = useState<string>('');
   const [adminProjectionScheduleExpanded, setAdminProjectionScheduleExpanded] = useState<boolean>(true);
@@ -1008,7 +1008,7 @@ export default function App() {
     setMobileLoanRepayExpandedId(loanRepaymentStatusTab);
   }, [loanRepaymentStatusTab]);
   const [selectedReportId, setSelectedReportId] = useState<ReportId>('dividend-pay');
-  const [mobileMainExpandedId, setMobileMainExpandedId] = useState<'contributions' | 'members' | 'loans' | 'notices' | 'graphs' | 'monthlyCollection' | 'reports' | null>('contributions');
+  const [mobileMainExpandedId, setMobileMainExpandedId] = useState<'financialInsights' | 'contributions' | 'members' | 'loans' | 'notices' | 'graphs' | 'monthlyCollection' | 'reports' | null>('contributions');
   useEffect(() => {
     setMobileMainExpandedId(activeTab);
   }, [activeTab]);
@@ -9851,81 +9851,12 @@ ${scheduleHighlights}
           <p className={cn("text-slate-500 font-medium mt-1", isMobileVisual && "text-sm")}>Here's what's happening with your Unnati savings.</p>
         </div>
 
-        {isAdmin && (
-          <div className={cn("mb-5", isMobileVisual && "mb-4")}>
-            <button
-              onClick={() => setIsFinancialInsightsExpanded(prev => !prev)}
-              className="w-full flex items-center justify-between p-3.5 sm:p-4 bg-gradient-to-r from-indigo-50/70 via-slate-50 to-white hover:from-indigo-50/90 hover:to-slate-50 border-2 border-indigo-200/90 rounded-2xl shadow-xs transition-all group select-none text-left"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center group-hover:scale-105 transition-transform shadow-xs">
-                  <Zap className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-base font-black text-slate-900 tracking-tight">Financial Insights</h2>
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700 border border-indigo-200">
-                      5 Cards
-                    </span>
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                      As on {format(new Date(), 'MMM yyyy')}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 sm:gap-3 flex-wrap text-[11px] sm:text-xs font-medium mt-1">
-                    {/* Contributions counts */}
-                    <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-                      <span className="font-bold text-slate-700 text-[11px] sm:text-xs">Contributions -</span>
-                      <span className="flex items-center gap-1 font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs whitespace-nowrap">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 inline-block" />
-                        Paid: {currentMonthCollectionCounts.contribPaidCount}
-                      </span>
-                      <span className="flex items-center gap-1 font-bold text-amber-800 bg-amber-100/80 border border-amber-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs whitespace-nowrap">
-                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block" />
-                        Due: {currentMonthCollectionCounts.contribDueCount}
-                      </span>
-                    </div>
-
-                    <span className="text-slate-300 hidden sm:inline select-none">•</span>
-
-                    {/* Loan counts */}
-                    <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-                      <span className="font-bold text-slate-700 text-[11px] sm:text-xs">Loan -</span>
-                      <span className="flex items-center gap-1 font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs whitespace-nowrap">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 inline-block" />
-                        Paid: {currentMonthCollectionCounts.loanPaidCount}
-                      </span>
-                      <span className="flex items-center gap-1 font-bold text-amber-800 bg-amber-100/80 border border-amber-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs whitespace-nowrap">
-                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block" />
-                        Due: {currentMonthCollectionCounts.loanDueCount}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="text-xs font-bold text-indigo-600 hidden sm:inline">
-                  {isFinancialInsightsExpanded ? 'Collapse' : 'Expand'}
-                </span>
-                <div className="w-7 h-7 rounded-lg bg-indigo-100 flex items-center justify-center text-indigo-600 group-hover:bg-indigo-200 transition-colors">
-                  {isFinancialInsightsExpanded ? (
-                    <ChevronUp className="w-4 h-4" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4" />
-                  )}
-                </div>
-              </div>
-            </button>
-          </div>
-        )}
-
-        {(!isAdmin || isFinancialInsightsExpanded) && (
+        {!isAdmin && (
         <div className={cn(
-          "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-5 gap-2.5 sm:gap-3.5 mb-6",
-          !isAdmin && (
-            loans.some(l => l.status === 'approved' && ((user?.uid && l.userId === user.uid) || (user?.email && l.userEmail?.toLowerCase() === user.email?.toLowerCase())))
-              ? (myAdvanceSummary.count > 0 ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 max-w-5xl" : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 max-w-4xl")
-              : (myAdvanceSummary.count > 0 ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 max-w-4xl" : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 max-w-2xl")
-          ),
+          "grid gap-2.5 sm:gap-3.5 mb-6",
+          loans.some(l => l.status === 'approved' && ((user?.uid && l.userId === user.uid) || (user?.email && l.userEmail?.toLowerCase() === user.email?.toLowerCase())))
+            ? (myAdvanceSummary.count > 0 ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 max-w-5xl" : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 max-w-4xl")
+            : (myAdvanceSummary.count > 0 ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 max-w-4xl" : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 max-w-2xl"),
           isMobileVisual && "gap-2 sm:gap-2.5 mb-5"
         )}>
           {/* Card 1: Current Month / Status */}
@@ -9946,313 +9877,150 @@ ${scheduleHighlights}
                   {format(new Date(), 'MMM yyyy')}
                 </span>
               </div>
-              {isAdmin ? (
-                <div>
-                  <h3 className="text-indigo-950 text-[10.5px] font-bold uppercase tracking-wider">Monthly Received</h3>
-                  <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-indigo-950 tracking-tight whitespace-nowrap">
-                    ₹{adminCurrentMonthTotalReceived.toLocaleString('en-IN')}
-                  </div>
-                </div>
-              ) : (
-                <div>
-                  <h3 className="text-indigo-950 text-[10.5px] font-bold uppercase tracking-wider">Status ({format(new Date(), 'MMM')})</h3>
-                  <div className="mt-1 flex items-center gap-1.5 flex-wrap">
-                    {hasPaidCurrent ? (
-                      <div className="flex items-center gap-1.5 text-emerald-600 font-bold text-sm sm:text-base">
-                        <CheckCircle2 className="w-4 h-4" /> Paid
-                      </div>
-                    ) : hasPendingCurrent ? (
-                      <div className="flex items-center gap-1.5 text-amber-600 font-bold text-sm sm:text-base">
-                        <Clock className="w-4 h-4" /> Verification
-                      </div>
-                    ) : isLate ? (
-                      <div className="flex items-center gap-1.5 text-red-600 font-bold text-sm sm:text-base">
-                        <AlertCircle className="w-4 h-4" /> Overdue
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-1.5 text-amber-600 font-bold text-sm sm:text-base">
-                        <Clock className="w-4 h-4" /> Pending
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-            {isAdmin && (
-              <div className="mt-2.5 pt-2 border-t border-indigo-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
-                <span className="font-semibold text-slate-500 shrink-0">Status:</span>
-                <div>
+              <div>
+                <h3 className="text-indigo-950 text-[10.5px] font-bold uppercase tracking-wider">Status ({format(new Date(), 'MMM')})</h3>
+                <div className="mt-1 flex items-center gap-1.5 flex-wrap">
                   {hasPaidCurrent ? (
-                    <span className="inline-flex items-center gap-1 font-bold text-emerald-600 whitespace-nowrap">
-                      <CheckCircle2 className="w-3 h-3" /> Paid
-                    </span>
+                    <div className="flex items-center gap-1.5 text-emerald-600 font-bold text-sm sm:text-base">
+                      <CheckCircle2 className="w-4 h-4" /> Paid
+                    </div>
                   ) : hasPendingCurrent ? (
-                    <span className="inline-flex items-center gap-1 font-bold text-amber-600 whitespace-nowrap">
-                      <Clock className="w-3 h-3" /> Pending
-                    </span>
+                    <div className="flex items-center gap-1.5 text-amber-600 font-bold text-sm sm:text-base">
+                      <Clock className="w-4 h-4" /> Verification
+                    </div>
                   ) : isLate ? (
-                    <span className="inline-flex items-center gap-1 font-bold text-red-600 whitespace-nowrap">
-                      <AlertCircle className="w-3 h-3" /> Overdue
-                    </span>
+                    <div className="flex items-center gap-1.5 text-red-600 font-bold text-sm sm:text-base">
+                      <AlertCircle className="w-4 h-4" /> Overdue
+                    </div>
                   ) : (
-                    <span className="inline-flex items-center gap-1 font-bold text-amber-600 whitespace-nowrap">
-                      <Clock className="w-3 h-3" /> Pending
-                    </span>
+                    <div className="flex items-center gap-1.5 text-amber-600 font-bold text-sm sm:text-base">
+                      <Clock className="w-4 h-4" /> Pending
+                    </div>
                   )}
                 </div>
               </div>
-            )}
+            </div>
           </motion.div>
 
-          {!isAdmin ? (
-            <>
-              <motion.div 
-                key="dashboard-card-your-savings"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.05 }}
-                className={cn(
-                  "bg-gradient-to-br from-emerald-50/90 via-emerald-50/40 to-white p-3 sm:p-4 rounded-2xl shadow-xs border-2 border-emerald-200/90 hover:border-emerald-400 hover:shadow-md hover:shadow-emerald-100/50 transition-all flex flex-col justify-between group min-w-0"
-                )}
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-1.5 mb-2">
-                    <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-emerald-600 text-white shadow-xs flex items-center justify-center shrink-0">
-                      <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                    </div>
-                    <span className="text-[9.5px] sm:text-[10px] font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">Your Savings</span>
-                  </div>
-                  <h3 className="text-emerald-950 text-[10.5px] font-bold uppercase tracking-wider">Your Contributions</h3>
-                  <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-emerald-950 tracking-tight whitespace-nowrap">
-                    ₹{myContributions.reduce((acc, c) => acc + c.amount, 0).toLocaleString('en-IN')}
-                  </div>
+          <motion.div 
+            key="dashboard-card-your-savings"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.05 }}
+            className={cn(
+              "bg-gradient-to-br from-emerald-50/90 via-emerald-50/40 to-white p-3 sm:p-4 rounded-2xl shadow-xs border-2 border-emerald-200/90 hover:border-emerald-400 hover:shadow-md hover:shadow-emerald-100/50 transition-all flex flex-col justify-between group min-w-0"
+            )}
+          >
+            <div>
+              <div className="flex items-center justify-between gap-1.5 mb-2">
+                <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-emerald-600 text-white shadow-xs flex items-center justify-center shrink-0">
+                  <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
-              </motion.div>
+                <span className="text-[9.5px] sm:text-[10px] font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">Your Savings</span>
+              </div>
+              <h3 className="text-emerald-950 text-[10.5px] font-bold uppercase tracking-wider">Your Contributions</h3>
+              <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-emerald-950 tracking-tight whitespace-nowrap">
+                ₹{myContributions.reduce((acc, c) => acc + c.amount, 0).toLocaleString('en-IN')}
+              </div>
+            </div>
+          </motion.div>
 
-              {myAdvanceSummary.count > 0 && (
-                <motion.div 
-                  key="dashboard-card-your-advance"
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.06 }}
-                  onClick={() => setShowMyAdvanceModal(true)}
-                  className={cn(
-                    "bg-gradient-to-br from-purple-50/90 via-purple-50/40 to-white p-3 sm:p-4 rounded-2xl shadow-xs border-2 border-purple-200/90 hover:border-purple-400 hover:shadow-md hover:shadow-purple-100/50 transition-all flex flex-col justify-between group cursor-pointer relative overflow-hidden min-w-0"
-                  )}
-                  title="Click to view advance payment details"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-1.5 mb-2">
-                      <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-gradient-to-tr from-purple-600 to-indigo-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                        <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                      </div>
-                      <span className="text-[9.5px] sm:text-[10px] font-bold text-purple-700 bg-purple-100/90 border border-purple-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
-                        {myAdvanceSummary.count} {myAdvanceSummary.count === 1 ? 'Month' : 'Months'} Pre-Paid
-                      </span>
-                    </div>
-                    <h3 className="text-purple-950 text-[10.5px] font-bold uppercase tracking-wider">Advance Paid</h3>
-                    <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-purple-950 tracking-tight whitespace-nowrap">
-                      ₹{myAdvanceSummary.totalAmount.toLocaleString('en-IN')}
-                    </div>
-                  </div>
-                  <div className="mt-2.5 pt-2 border-t border-purple-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
-                    <span className="font-semibold text-slate-500 whitespace-nowrap" title={myAdvanceSummary.spanText}>
-                      {myAdvanceSummary.spanText}
-                    </span>
-                    <span className="inline-flex items-center gap-1 font-bold text-purple-700 group-hover:text-purple-900 transition-colors whitespace-nowrap">
-                      Breakdown <ChevronRight className="w-3 h-3" />
-                    </span>
-                  </div>
-                </motion.div>
-              )}
-
-              {(() => {
-                const myActiveLoans = loans.filter(l => 
-                  l.status === 'approved' && isLoanMatchUser(l, user)
-                );
-                if (myActiveLoans.length === 0) return null;
-
-                const totalActiveLoanAmount = myActiveLoans.reduce((sum, l) => sum + (l.approvedAmount || l.amount || 0), 0);
-                const totalActiveLoanPaid = myActiveLoans.reduce((sum, l) => {
-                  const paid = loanPayments.filter(p => p.loanId === l.id && p.status === 'paid').reduce((acc, p) => acc + (p.amount || 0), 0);
-                  return sum + paid;
-                }, 0);
-                const totalActiveInterestPaid = myActiveLoans.reduce((sum, l) => {
-                  const intPaid = loanPayments.filter(p => p.loanId === l.id && p.status === 'paid').reduce((acc, p) => acc + (p.interest || 0), 0);
-                  return sum + intPaid;
-                }, 0);
-
-                return (
-                  <motion.div 
-                    key="dashboard-card-active-loans-summary"
-                    initial={{ opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.08 }}
-                    className={cn(
-                      "bg-gradient-to-br from-purple-50/90 via-purple-50/40 to-white p-3 sm:p-4 rounded-2xl shadow-xs border-2 border-purple-200/90 hover:border-purple-400 hover:shadow-md hover:shadow-purple-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0"
-                    )}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-1.5 mb-2">
-                        <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-purple-600 text-white shadow-xs flex items-center justify-center shrink-0">
-                          <CreditCard className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                        </div>
-                        <span className="text-[9.5px] sm:text-[10px] font-bold text-purple-700 bg-purple-100/90 border border-purple-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
-                          {myActiveLoans.length > 1 ? `${myActiveLoans.length} Active Loans` : 'Active Loan'}
-                        </span>
-                      </div>
-                      <h3 className="text-purple-950 text-[10.5px] font-bold uppercase tracking-wider">Total Loan Amount</h3>
-                      <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-purple-950 tracking-tight whitespace-nowrap">
-                        ₹{totalActiveLoanAmount.toLocaleString('en-IN')}
-                      </div>
-                    </div>
-                    <div className="mt-2.5 pt-2 border-t border-purple-100/90 grid grid-cols-2 gap-2 text-[10px] sm:text-[10.5px]">
-                      <div className="flex flex-col">
-                        <span className="font-semibold text-slate-500">Total Loan Paid</span>
-                        <span className="font-bold text-emerald-700 whitespace-nowrap">₹{totalActiveLoanPaid.toLocaleString('en-IN')}</span>
-                      </div>
-                      <div className="flex flex-col text-right">
-                        <span className="font-semibold text-slate-500">Total Interest Paid</span>
-                        <span className="font-bold text-indigo-700 whitespace-nowrap">₹{totalActiveInterestPaid.toLocaleString('en-IN')}</span>
-                      </div>
-                    </div>
-                  </motion.div>
-                );
-              })()}
-            </>
-          ) : (
-            /* Card 2: Active Members */
+          {myAdvanceSummary.count > 0 && (
             <motion.div 
-              key="dashboard-card-active-members"
+              key="dashboard-card-your-advance"
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.04 }}
+              transition={{ delay: 0.06 }}
+              onClick={() => setShowMyAdvanceModal(true)}
               className={cn(
-                "bg-gradient-to-br from-purple-50/90 via-purple-50/40 to-white p-3 sm:p-4 rounded-2xl shadow-xs border-2 border-purple-200/90 hover:border-purple-400 hover:shadow-md hover:shadow-purple-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0"
+                "bg-gradient-to-br from-purple-50/90 via-purple-50/40 to-white p-3 sm:p-4 rounded-2xl shadow-xs border-2 border-purple-200/90 hover:border-purple-400 hover:shadow-md hover:shadow-purple-100/50 transition-all flex flex-col justify-between group cursor-pointer relative overflow-hidden min-w-0"
               )}
+              title="Click to view advance payment details"
             >
               <div>
                 <div className="flex items-center justify-between gap-1.5 mb-2">
-                  <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-purple-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                    <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-gradient-to-tr from-purple-600 to-indigo-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                    <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   </div>
                   <span className="text-[9.5px] sm:text-[10px] font-bold text-purple-700 bg-purple-100/90 border border-purple-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
-                    Group Size
+                    {myAdvanceSummary.count} {myAdvanceSummary.count === 1 ? 'Month' : 'Months'} Pre-Paid
                   </span>
                 </div>
-                <h3 className="text-purple-950 text-[10.5px] font-bold uppercase tracking-wider">Active Members</h3>
+                <h3 className="text-purple-950 text-[10.5px] font-bold uppercase tracking-wider">Advance Paid</h3>
                 <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-purple-950 tracking-tight whitespace-nowrap">
-                  {allUsers.filter(u => u.email !== SYSTEM_ADMIN_EMAIL).length}
+                  ₹{myAdvanceSummary.totalAmount.toLocaleString('en-IN')}
                 </div>
               </div>
               <div className="mt-2.5 pt-2 border-t border-purple-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
-                <span className="font-semibold text-slate-500 shrink-0">Total Sub:</span>
-                <span className="font-bold text-purple-700 whitespace-nowrap">₹{financials.totalCollected.toLocaleString('en-IN')}</span>
+                <span className="font-semibold text-slate-500 whitespace-nowrap" title={myAdvanceSummary.spanText}>
+                  {myAdvanceSummary.spanText}
+                </span>
+                <span className="inline-flex items-center gap-1 font-bold text-purple-700 group-hover:text-purple-900 transition-colors whitespace-nowrap">
+                  Breakdown <ChevronRight className="w-3 h-3" />
+                </span>
               </div>
             </motion.div>
           )}
 
-          {isAdmin && (
-            <>
-              {/* Card 3: Group Funds */}
+          {(() => {
+            const myActiveLoans = loans.filter(l => 
+              l.status === 'approved' && isLoanMatchUser(l, user)
+            );
+            if (myActiveLoans.length === 0) return null;
+
+            const totalActiveLoanAmount = myActiveLoans.reduce((sum, l) => sum + (l.approvedAmount || l.amount || 0), 0);
+            const totalActiveLoanPaid = myActiveLoans.reduce((sum, l) => {
+              const paid = loanPayments.filter(p => p.loanId === l.id && p.status === 'paid').reduce((acc, p) => acc + (p.amount || 0), 0);
+              return sum + paid;
+            }, 0);
+            const totalActiveInterestPaid = myActiveLoans.reduce((sum, l) => {
+              const intPaid = loanPayments.filter(p => p.loanId === l.id && p.status === 'paid').reduce((acc, p) => acc + (p.interest || 0), 0);
+              return sum + intPaid;
+            }, 0);
+
+            return (
               <motion.div 
-                key="dashboard-card-group-funds"
+                key="dashboard-card-active-loans-summary"
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.08 }}
                 className={cn(
-                  "bg-gradient-to-br from-emerald-50/90 via-emerald-50/40 to-white p-3 sm:p-4 rounded-2xl shadow-xs border-2 border-emerald-200/90 hover:border-emerald-400 hover:shadow-md hover:shadow-emerald-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0"
+                  "bg-gradient-to-br from-purple-50/90 via-purple-50/40 to-white p-3 sm:p-4 rounded-2xl shadow-xs border-2 border-purple-200/90 hover:border-purple-400 hover:shadow-md hover:shadow-purple-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0"
                 )}
               >
                 <div>
                   <div className="flex items-center justify-between gap-1.5 mb-2">
-                    <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-emerald-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                      <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                    </div>
-                    <span className="text-[9.5px] sm:text-[10px] font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
-                      Savings
-                    </span>
-                  </div>
-                  <h3 className="text-emerald-950 text-[10.5px] font-bold uppercase tracking-wider">Group Funds</h3>
-                  <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-emerald-950 tracking-tight whitespace-nowrap">
-                    ₹{financials.totalSavings.toLocaleString('en-IN')}
-                  </div>
-                </div>
-                <div className="mt-2.5 pt-2 border-t border-emerald-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
-                  <span className="font-semibold text-slate-500 shrink-0">Interest:</span>
-                  <span className="font-bold text-emerald-700 whitespace-nowrap">₹{financials.totalInterest.toLocaleString('en-IN')}</span>
-                </div>
-              </motion.div>
-
-              {/* Card 4: Outstanding Principal */}
-              <motion.div 
-                key="dashboard-card-outstanding-principal"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.12 }}
-                className={cn(
-                  "bg-gradient-to-br from-amber-50/90 via-amber-50/40 to-white p-3 sm:p-4 rounded-2xl shadow-xs border-2 border-amber-200/90 hover:border-amber-400 hover:shadow-md hover:shadow-amber-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0"
-                )}
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-1.5 mb-2">
-                    <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-amber-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                    <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-purple-600 text-white shadow-xs flex items-center justify-center shrink-0">
                       <CreditCard className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
-                    <span className="text-[9.5px] sm:text-[10px] font-bold text-amber-800 bg-amber-100/90 border border-amber-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
-                      Loans
+                    <span className="text-[9.5px] sm:text-[10px] font-bold text-purple-700 bg-purple-100/90 border border-purple-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
+                      {myActiveLoans.length > 1 ? `${myActiveLoans.length} Active Loans` : 'Active Loan'}
                     </span>
                   </div>
-                  <h3 className="text-amber-950 text-[10.5px] font-bold uppercase tracking-wider">Outstanding Loan</h3>
-                  <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-amber-700 tracking-tight whitespace-nowrap">
-                    ₹{financials.outstandingPrincipal.toLocaleString('en-IN')}
+                  <h3 className="text-purple-950 text-[10.5px] font-bold uppercase tracking-wider">Total Loan Amount</h3>
+                  <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-purple-950 tracking-tight whitespace-nowrap">
+                    ₹{totalActiveLoanAmount.toLocaleString('en-IN')}
                   </div>
                 </div>
-                <div className="mt-2.5 pt-2 border-t border-amber-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
-                  <span className="font-semibold text-slate-500 shrink-0">Active:</span>
-                  <span className="font-bold text-amber-800 whitespace-nowrap">{loans.filter(l => l.status === 'approved').length} loans</span>
+                <div className="mt-2.5 pt-2 border-t border-purple-100/90 grid grid-cols-2 gap-2 text-[10px] sm:text-[10.5px]">
+                  <div className="flex flex-col">
+                    <span className="font-semibold text-slate-500">Total Loan Paid</span>
+                    <span className="font-bold text-emerald-700 whitespace-nowrap">₹{totalActiveLoanPaid.toLocaleString('en-IN')}</span>
+                  </div>
+                  <div className="flex flex-col text-right">
+                    <span className="font-semibold text-slate-500">Total Interest Paid</span>
+                    <span className="font-bold text-indigo-700 whitespace-nowrap">₹{totalActiveInterestPaid.toLocaleString('en-IN')}</span>
+                  </div>
                 </div>
               </motion.div>
-
-              {/* Card 5: Available Balance */}
-              <motion.div 
-                key="dashboard-card-available-balance"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.16 }}
-                className={cn(
-                  "bg-gradient-to-br from-cyan-50/90 via-sky-50/40 to-white p-3 sm:p-4 rounded-2xl shadow-xs border-2 border-cyan-200/90 hover:border-cyan-400 hover:shadow-md hover:shadow-cyan-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0 col-span-2 sm:col-span-1 md:col-span-1"
-                )}
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-1.5 mb-2">
-                    <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-cyan-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                      <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                    </div>
-                    <span className="text-[9.5px] sm:text-[10px] font-bold text-cyan-700 bg-cyan-100/90 border border-cyan-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
-                      Liquid
-                    </span>
-                  </div>
-                  <h3 className="text-cyan-950 text-[10.5px] font-bold uppercase tracking-wider">Available Balance</h3>
-                  <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-cyan-950 tracking-tight whitespace-nowrap">
-                    ₹{financials.availableBalance.toLocaleString('en-IN')}
-                  </div>
-                </div>
-                <div className="mt-2.5 pt-2 border-t border-cyan-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
-                  <span className="font-semibold text-slate-500 shrink-0">Liquid Funds</span>
-                  <span className="inline-flex items-center gap-1 font-bold text-emerald-600 whitespace-nowrap">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" /> Ready
-                  </span>
-                </div>
-              </motion.div>
-            </>
-          )}
+            );
+          })()}
         </div>
         )}
 
         {(() => {
-          type MainTabId = 'contributions' | 'members' | 'loans' | 'notices' | 'monthlyCollection' | 'graphs' | 'reports';
-          type MainTabGroup = 'Core Operations' | 'Finance & Reporting' | 'Workspace';
+          type MainTabId = 'financialInsights' | 'contributions' | 'members' | 'loans' | 'notices' | 'monthlyCollection' | 'graphs' | 'reports';
+          type MainTabGroup = 'Overview' | 'Core Operations' | 'Finance & Reporting' | 'Workspace';
 
           const pendingContribCount = contributions.filter(c => c.status === 'pending').length;
           const activeMembersCount = allUsers.filter(u => u.email !== SYSTEM_ADMIN_EMAIL).length;
@@ -10269,6 +10037,14 @@ ${scheduleHighlights}
             icon: React.ComponentType<{ className?: string }>;
           }> = isAdmin
             ? [
+                {
+                  id: 'financialInsights',
+                  group: 'Overview',
+                  label: 'Financial Insights',
+                  workspaceTitle: 'Financial Insights',
+                  sidebarMeta: `5 cards · ${format(new Date(), 'MMM yyyy')}`,
+                  icon: Zap,
+                },
                 {
                   id: 'contributions',
                   group: 'Core Operations',
@@ -10365,7 +10141,7 @@ ${scheduleHighlights}
               ];
 
           const mainGroups: MainTabGroup[] = isAdmin
-            ? ['Core Operations', 'Finance & Reporting']
+            ? ['Overview', 'Core Operations', 'Finance & Reporting']
             : ['Workspace'];
 
           const loansLevel2Items: Array<{
@@ -10415,7 +10191,7 @@ ${scheduleHighlights}
                   </select>
                 </div>
               )}
-              {isAdmin && tabId !== 'graphs' && tabId !== 'reports' && (
+              {isAdmin && tabId !== 'graphs' && tabId !== 'reports' && tabId !== 'financialInsights' && (
                 <form
                   onSubmit={(e) => e.preventDefault()}
                   className="relative w-full sm:w-64 lg:w-72 group"
@@ -10709,7 +10485,223 @@ ${scheduleHighlights}
               )}
 
               <div>
-        {activeTab === 'members' ? (
+        {activeTab === 'financialInsights' && isAdmin ? (
+          <div className="space-y-5">
+            <div className="p-3.5 sm:p-4 bg-gradient-to-r from-indigo-50/70 via-slate-50 to-white border-2 border-indigo-200/90 rounded-2xl shadow-xs">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
+                  <Zap className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-base font-black text-slate-900 tracking-tight">Financial Insights</h2>
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700 border border-indigo-200">
+                      5 Cards
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                      As on {format(new Date(), 'MMM yyyy')}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 sm:gap-3 flex-wrap text-[11px] sm:text-xs font-medium mt-1">
+                    {/* Contributions counts */}
+                    <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                      <span className="font-bold text-slate-700 text-[11px] sm:text-xs">Contributions -</span>
+                      <span className="flex items-center gap-1 font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs whitespace-nowrap">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 inline-block" />
+                        Paid: {currentMonthCollectionCounts.contribPaidCount}
+                      </span>
+                      <span className="flex items-center gap-1 font-bold text-amber-800 bg-amber-100/80 border border-amber-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs whitespace-nowrap">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block" />
+                        Due: {currentMonthCollectionCounts.contribDueCount}
+                      </span>
+                    </div>
+
+                    <span className="text-slate-300 hidden sm:inline select-none">•</span>
+
+                    {/* Loan counts */}
+                    <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                      <span className="font-bold text-slate-700 text-[11px] sm:text-xs">Loan -</span>
+                      <span className="flex items-center gap-1 font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs whitespace-nowrap">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 inline-block" />
+                        Paid: {currentMonthCollectionCounts.loanPaidCount}
+                      </span>
+                      <span className="flex items-center gap-1 font-bold text-amber-800 bg-amber-100/80 border border-amber-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs whitespace-nowrap">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block" />
+                        Due: {currentMonthCollectionCounts.loanDueCount}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className={cn(
+              "grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2.5 sm:gap-3.5",
+              isMobileVisual && "gap-2 sm:gap-2.5"
+            )}>
+              {/* Card 1: Monthly Received */}
+              <motion.div
+                key="dashboard-card-status"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="bg-gradient-to-br from-indigo-50/90 via-indigo-50/40 to-white p-3 sm:p-4 rounded-2xl shadow-xs border-2 border-indigo-200/90 hover:border-indigo-400 hover:shadow-md hover:shadow-indigo-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-1.5 mb-2">
+                    <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-indigo-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                      <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    </div>
+                    <span className="text-[9.5px] sm:text-[10px] font-bold text-indigo-700 bg-indigo-100/90 border border-indigo-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
+                      {format(new Date(), 'MMM yyyy')}
+                    </span>
+                  </div>
+                  <div>
+                    <h3 className="text-indigo-950 text-[10.5px] font-bold uppercase tracking-wider">Monthly Received</h3>
+                    <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-indigo-950 tracking-tight whitespace-nowrap">
+                      ₹{adminCurrentMonthTotalReceived.toLocaleString('en-IN')}
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-2.5 pt-2 border-t border-indigo-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
+                  <span className="font-semibold text-slate-500 shrink-0">Status:</span>
+                  <div>
+                    {hasPaidCurrent ? (
+                      <span className="inline-flex items-center gap-1 font-bold text-emerald-600 whitespace-nowrap">
+                        <CheckCircle2 className="w-3 h-3" /> Paid
+                      </span>
+                    ) : hasPendingCurrent ? (
+                      <span className="inline-flex items-center gap-1 font-bold text-amber-600 whitespace-nowrap">
+                        <Clock className="w-3 h-3" /> Pending
+                      </span>
+                    ) : isLate ? (
+                      <span className="inline-flex items-center gap-1 font-bold text-red-600 whitespace-nowrap">
+                        <AlertCircle className="w-3 h-3" /> Overdue
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 font-bold text-amber-600 whitespace-nowrap">
+                        <Clock className="w-3 h-3" /> Pending
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </motion.div>
+
+              {/* Card 2: Active Members */}
+              <motion.div
+                key="dashboard-card-active-members"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.04 }}
+                className="bg-gradient-to-br from-purple-50/90 via-purple-50/40 to-white p-3 sm:p-4 rounded-2xl shadow-xs border-2 border-purple-200/90 hover:border-purple-400 hover:shadow-md hover:shadow-purple-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-1.5 mb-2">
+                    <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-purple-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                      <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    </div>
+                    <span className="text-[9.5px] sm:text-[10px] font-bold text-purple-700 bg-purple-100/90 border border-purple-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
+                      Group Size
+                    </span>
+                  </div>
+                  <h3 className="text-purple-950 text-[10.5px] font-bold uppercase tracking-wider">Active Members</h3>
+                  <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-purple-950 tracking-tight whitespace-nowrap">
+                    {allUsers.filter(u => u.email !== SYSTEM_ADMIN_EMAIL).length}
+                  </div>
+                </div>
+                <div className="mt-2.5 pt-2 border-t border-purple-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
+                  <span className="font-semibold text-slate-500 shrink-0">Total Sub:</span>
+                  <span className="font-bold text-purple-700 whitespace-nowrap">₹{financials.totalCollected.toLocaleString('en-IN')}</span>
+                </div>
+              </motion.div>
+
+              {/* Card 3: Group Funds */}
+              <motion.div
+                key="dashboard-card-group-funds"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.08 }}
+                className="bg-gradient-to-br from-emerald-50/90 via-emerald-50/40 to-white p-3 sm:p-4 rounded-2xl shadow-xs border-2 border-emerald-200/90 hover:border-emerald-400 hover:shadow-md hover:shadow-emerald-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-1.5 mb-2">
+                    <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-emerald-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                      <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    </div>
+                    <span className="text-[9.5px] sm:text-[10px] font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
+                      Savings
+                    </span>
+                  </div>
+                  <h3 className="text-emerald-950 text-[10.5px] font-bold uppercase tracking-wider">Group Funds</h3>
+                  <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-emerald-950 tracking-tight whitespace-nowrap">
+                    ₹{financials.totalSavings.toLocaleString('en-IN')}
+                  </div>
+                </div>
+                <div className="mt-2.5 pt-2 border-t border-emerald-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
+                  <span className="font-semibold text-slate-500 shrink-0">Interest:</span>
+                  <span className="font-bold text-emerald-700 whitespace-nowrap">₹{financials.totalInterest.toLocaleString('en-IN')}</span>
+                </div>
+              </motion.div>
+
+              {/* Card 4: Outstanding Principal */}
+              <motion.div
+                key="dashboard-card-outstanding-principal"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.12 }}
+                className="bg-gradient-to-br from-amber-50/90 via-amber-50/40 to-white p-3 sm:p-4 rounded-2xl shadow-xs border-2 border-amber-200/90 hover:border-amber-400 hover:shadow-md hover:shadow-amber-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-1.5 mb-2">
+                    <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-amber-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                      <CreditCard className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    </div>
+                    <span className="text-[9.5px] sm:text-[10px] font-bold text-amber-800 bg-amber-100/90 border border-amber-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
+                      Loans
+                    </span>
+                  </div>
+                  <h3 className="text-amber-950 text-[10.5px] font-bold uppercase tracking-wider">Outstanding Loan</h3>
+                  <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-amber-700 tracking-tight whitespace-nowrap">
+                    ₹{financials.outstandingPrincipal.toLocaleString('en-IN')}
+                  </div>
+                </div>
+                <div className="mt-2.5 pt-2 border-t border-amber-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
+                  <span className="font-semibold text-slate-500 shrink-0">Active:</span>
+                  <span className="font-bold text-amber-800 whitespace-nowrap">{loans.filter(l => l.status === 'approved').length} loans</span>
+                </div>
+              </motion.div>
+
+              {/* Card 5: Available Balance */}
+              <motion.div
+                key="dashboard-card-available-balance"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.16 }}
+                className="bg-gradient-to-br from-cyan-50/90 via-sky-50/40 to-white p-3 sm:p-4 rounded-2xl shadow-xs border-2 border-cyan-200/90 hover:border-cyan-400 hover:shadow-md hover:shadow-cyan-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0 col-span-2 sm:col-span-1"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-1.5 mb-2">
+                    <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-cyan-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                      <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    </div>
+                    <span className="text-[9.5px] sm:text-[10px] font-bold text-cyan-700 bg-cyan-100/90 border border-cyan-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
+                      Liquid
+                    </span>
+                  </div>
+                  <h3 className="text-cyan-950 text-[10.5px] font-bold uppercase tracking-wider">Available Balance</h3>
+                  <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-cyan-950 tracking-tight whitespace-nowrap">
+                    ₹{financials.availableBalance.toLocaleString('en-IN')}
+                  </div>
+                </div>
+                <div className="mt-2.5 pt-2 border-t border-cyan-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
+                  <span className="font-semibold text-slate-500 shrink-0">Liquid Funds</span>
+                  <span className="inline-flex items-center gap-1 font-bold text-emerald-600 whitespace-nowrap">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" /> Ready
+                  </span>
+                </div>
+              </motion.div>
+            </div>
+          </div>
+        ) : activeTab === 'members' ? (
           <div className="space-y-6">
             {/* Section 1: Member Management Actions (Admin only) */}
             {isAdmin && (
@@ -16478,10 +16470,12 @@ ${scheduleHighlights}
                       if (groupTabs.length === 0) return null;
                       return (
                         <div key={group}>
-                          <div className="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-400">
-                            {group}
-                          </div>
-                          <div className="space-y-0.5">
+                          {group !== 'Overview' && (
+                            <div className="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-400">
+                              {group}
+                            </div>
+                          )}
+                          <div className={cn("space-y-0.5", group === 'Overview' && "pb-3 border-b border-slate-200/80 dark:border-slate-700/80")}>
                             {groupTabs.map((tab) => {
                               const Icon = tab.icon;
                               const isSelected = activeTab === tab.id;
