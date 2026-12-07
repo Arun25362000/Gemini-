@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { UserProfile, Contribution, Loan, LoanPayment } from '../types';
 import { cn } from '../lib/utils';
+import { useAppPreferences } from '../lib/i18n';
 
 interface MemberContributionChartProps {
   selectedMember: UserProfile | null;
@@ -50,6 +51,7 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
   currentMonth,
   currentYear
 }) => {
+  const { knText, knName } = useAppPreferences();
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [searchFilter, setSearchFilter] = useState('');
@@ -223,8 +225,8 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
     return (
       <div className="p-6 bg-slate-50 border border-slate-200 rounded-3xl text-center">
         <Users className="w-8 h-8 text-slate-400 mx-auto mb-2" />
-        <p className="text-sm font-semibold text-slate-600">No member selected</p>
-        <p className="text-xs text-slate-400 mt-1">Select a member to view their monthly contribution history.</p>
+        <p className="text-sm font-semibold text-slate-600">{knText('No member selected')}</p>
+        <p className="text-xs text-slate-400 mt-1">{knText('Select a member to view their monthly contribution history.')}</p>
       </div>
     );
   }
@@ -272,7 +274,7 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
               </div>
               <div className="min-w-0 max-w-[150px] sm:max-w-[220px]">
                 <p className="truncate font-bold text-slate-900 leading-tight">
-                  {activeMember.displayName || 'Unnamed'}
+                  {activeMember.displayName ? knName(activeMember.displayName) : knText('Unnamed')}
                 </p>
                 <p className="truncate text-[10px] text-slate-400 font-medium">
                   {activeMember.email}
@@ -294,7 +296,7 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
                       <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
-                        placeholder="Search member..."
+                        placeholder={knText("Search member...")}
                         value={searchFilter}
                         onChange={(e) => setSearchFilter(e.target.value)}
                         className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:border-indigo-500"
@@ -304,7 +306,7 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
                   </div>
                   <div className="max-h-60 overflow-y-auto divide-y divide-slate-50 py-1">
                     {filteredMembers.length === 0 ? (
-                      <p className="text-center py-4 text-xs text-slate-400">No member matches search</p>
+                      <p className="text-center py-4 text-xs text-slate-400">{knText('No member matches search')}</p>
                     ) : (
                       filteredMembers.map((m) => {
                         const isSelected = 
@@ -332,7 +334,7 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
                               {m.displayName ? m.displayName[0].toUpperCase() : '?'}
                             </div>
                             <div className="min-w-0 flex-1">
-                              <p className="truncate text-xs leading-tight">{m.displayName || 'Unnamed'}</p>
+                              <p className="truncate text-xs leading-tight">{m.displayName ? knName(m.displayName) : knText('Unnamed')}</p>
                               <p className="truncate text-[10px] text-slate-400 font-normal">{m.email}</p>
                             </div>
                             {isSelected && (
@@ -355,11 +357,11 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
               disabled={isExporting !== null}
               onClick={() => setShowExportMenu(!showExportMenu)}
               className="flex items-center gap-1.5 px-3 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer select-none disabled:opacity-60"
-              title={`Export contribution and loan history for ${activeMember.displayName || activeMember.email}`}
+              title={`${knText('Export contribution and loan history for')} ${activeMember.displayName ? knName(activeMember.displayName) : activeMember.email}`}
             >
               {isExporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileDown className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">{isExporting ? 'Exporting...' : 'Export History'}</span>
-              <span className="sm:hidden">{isExporting ? 'Exporting...' : 'Export'}</span>
+              <span className="hidden sm:inline">{isExporting ? knText('Exporting...') : knText('Export History')}</span>
+              <span className="sm:hidden">{isExporting ? knText('Exporting...') : knText('Export')}</span>
               <ChevronDown className={cn("w-3.5 h-3.5 transition-transform duration-200", showExportMenu && "rotate-180")} />
             </button>
             {showExportMenu && (
@@ -370,8 +372,8 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
                 />
                 <div className="absolute right-0 top-full mt-2 w-64 sm:w-72 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 p-1.5 overflow-hidden divide-y divide-slate-100 animate-in fade-in zoom-in-95 duration-150">
                   <div className="px-3 py-2 bg-slate-50/70 rounded-xl mb-1">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Export Statement For</p>
-                    <p className="text-xs font-bold text-slate-800 truncate">{activeMember.displayName || activeMember.email}</p>
+                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">{knText('Export Statement For')}</p>
+                    <p className="text-xs font-bold text-slate-800 truncate">{activeMember.displayName ? knName(activeMember.displayName) : activeMember.email}</p>
                   </div>
                   <div className="py-1 space-y-1">
                     <button
@@ -394,8 +396,8 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
                         {isExporting === 'pdf' ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
                       </div>
                       <div className="flex flex-col min-w-0">
-                        <span className="font-bold text-slate-900 group-hover:text-indigo-600 transition-colors">Export as PDF</span>
-                        <span className="text-[10px] text-slate-400 font-normal">Contributions, loans & repayments</span>
+                        <span className="font-bold text-slate-900 group-hover:text-indigo-600 transition-colors">{knText('Export as PDF')}</span>
+                        <span className="text-[10px] text-slate-400 font-normal">{knText('Contributions, loans & repayments')}</span>
                       </div>
                     </button>
                     <button
@@ -418,8 +420,8 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
                         {isExporting === 'excel' ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileSpreadsheet className="w-4 h-4" />}
                       </div>
                       <div className="flex flex-col min-w-0">
-                        <span className="font-bold text-slate-900 group-hover:text-emerald-600 transition-colors">Export as Excel (.xlsx)</span>
-                        <span className="text-[10px] text-slate-400 font-normal">Multi-sheet ledger with all history</span>
+                        <span className="font-bold text-slate-900 group-hover:text-emerald-600 transition-colors">{knText('Export as Excel (.xlsx)')}</span>
+                        <span className="text-[10px] text-slate-400 font-normal">{knText('Multi-sheet ledger with all history')}</span>
                       </div>
                     </button>
                   </div>
@@ -433,7 +435,7 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
             type="button"
             onClick={() => setIsCollapsed(!isCollapsed)}
             className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
-            title={isCollapsed ? "Expand History" : "Collapse History"}
+            title={isCollapsed ? knText("Expand History") : knText("Collapse History")}
           >
             <ChevronDown className={cn("w-4 h-4 transition-transform duration-200", isCollapsed && "-rotate-90")} />
           </button>
@@ -452,10 +454,10 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
                     <CreditCard className="w-4 h-4" />
                   </div>
                   <span className="text-[10px] font-bold text-indigo-700 bg-indigo-100/90 border border-indigo-200 px-2 py-0.5 rounded-md uppercase tracking-wider">
-                    Rolling 12M
+                    {knText('Rolling 12M')}
                   </span>
                 </div>
-                <h4 className="text-indigo-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Total Contributed</h4>
+                <h4 className="text-indigo-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">{knText('Total Contributed')}</h4>
                 <div className="mt-0.5 text-xl sm:text-2xl font-black text-indigo-950 tracking-tight truncate">
                   ₹{stats.totalPaid.toLocaleString('en-IN')}
                 </div>
@@ -467,8 +469,8 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
                 </div>
               </div>
               <div className="mt-2.5 pt-2 border-t border-indigo-100/90 flex items-center justify-between text-[10.5px]">
-                <span className="font-semibold text-slate-500">Period:</span>
-                <span className="font-bold text-indigo-700">12 Rolling Months</span>
+                <span className="font-semibold text-slate-500">{knText('Period')}:</span>
+                <span className="font-bold text-indigo-700">{knText('12 Rolling Months')}</span>
               </div>
             </div>
 
@@ -480,13 +482,13 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
                     <CheckCircle2 className="w-4 h-4" />
                   </div>
                   <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-200 px-2 py-0.5 rounded-md uppercase tracking-wider">
-                    {stats.paidCount} / {stats.totalMonths} Paid
+                    {stats.paidCount} / {stats.totalMonths} {knText('Paid')}
                   </span>
                 </div>
-                <h4 className="text-emerald-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Paid Months</h4>
+                <h4 className="text-emerald-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">{knText('Paid Months')}</h4>
                 <div className="mt-0.5 text-xl sm:text-2xl font-black text-emerald-700 tracking-tight truncate flex items-baseline gap-1">
                   <span>{stats.paidCount}</span>
-                  <span className="text-xs text-slate-400 font-bold">/ {stats.totalMonths} Mo</span>
+                  <span className="text-xs text-slate-400 font-bold">/ {stats.totalMonths} {knText('Mo')}</span>
                 </div>
                 <div className="w-full bg-emerald-200/60 h-1.5 rounded-full mt-2 overflow-hidden">
                   <div 
@@ -496,9 +498,9 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
                 </div>
               </div>
               <div className="mt-2.5 pt-2 border-t border-emerald-100/90 flex items-center justify-between text-[10.5px]">
-                <span className="font-semibold text-slate-500">Status:</span>
+                <span className="font-semibold text-slate-500">{knText('Status')}:</span>
                 <span className="font-bold text-emerald-700 truncate max-w-[130px]">
-                  {stats.pendingCount > 0 ? `${stats.pendingCount} Pending` : 'All Cleared'}
+                  {stats.pendingCount > 0 ? `${stats.pendingCount} ${knText('Pending')}` : knText('All Cleared')}
                 </span>
               </div>
             </div>
@@ -511,10 +513,10 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
                     <TrendingUp className="w-4 h-4" />
                   </div>
                   <span className="text-[10px] font-bold text-purple-700 bg-purple-100/90 border border-purple-200 px-2 py-0.5 rounded-md uppercase tracking-wider">
-                    {stats.complianceRate >= 100 ? 'Perfect' : stats.complianceRate >= 75 ? 'Good' : 'Attention'}
+                    {stats.complianceRate >= 100 ? knText('Perfect') : stats.complianceRate >= 75 ? knText('Good') : knText('Attention')}
                   </span>
                 </div>
-                <h4 className="text-purple-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Consistency Rate</h4>
+                <h4 className="text-purple-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">{knText('Consistency Rate')}</h4>
                 <div className="mt-0.5 text-xl sm:text-2xl font-black text-purple-950 tracking-tight truncate">
                   {stats.complianceRate}%
                 </div>
@@ -526,8 +528,8 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
                 </div>
               </div>
               <div className="mt-2.5 pt-2 border-t border-purple-100/90 flex items-center justify-between text-[10.5px]">
-                <span className="font-semibold text-slate-500">Compliance:</span>
-                <span className="font-bold text-purple-700">On-time Deposits</span>
+                <span className="font-semibold text-slate-500">{knText('Compliance')}:</span>
+                <span className="font-bold text-purple-700">{knText('On-time Deposits')}</span>
               </div>
             </div>
 
@@ -539,10 +541,10 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
                     <Calendar className="w-4 h-4" />
                   </div>
                   <span className="text-[10px] font-bold text-amber-800 bg-amber-100/90 border border-amber-200 px-2 py-0.5 rounded-md uppercase tracking-wider">
-                    Per Deposit
+                    {knText('Per Deposit')}
                   </span>
                 </div>
-                <h4 className="text-amber-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Avg. Monthly</h4>
+                <h4 className="text-amber-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">{knText('Avg. Monthly')}</h4>
                 <div className="mt-0.5 text-xl sm:text-2xl font-black text-amber-700 tracking-tight truncate">
                   ₹{stats.avgMonthly.toLocaleString('en-IN')}
                 </div>
@@ -554,8 +556,8 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
                 </div>
               </div>
               <div className="mt-2.5 pt-2 border-t border-amber-100/90 flex items-center justify-between text-[10.5px]">
-                <span className="font-semibold text-slate-500">Recorded:</span>
-                <span className="font-bold text-amber-700">Mean Contribution</span>
+                <span className="font-semibold text-slate-500">{knText('Recorded')}:</span>
+                <span className="font-bold text-amber-700">{knText('Mean Contribution')}</span>
               </div>
             </div>
 
@@ -581,15 +583,15 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
                       : "text-cyan-700 bg-cyan-100/90 border-cyan-200"
                   )}>
                     {hasActiveBorrowings 
-                      ? `${loanStats.activeLoanCount} Active` 
-                      : loanStats.hasLoans ? 'Settled' : 'No Loans'}
+                      ? `${loanStats.activeLoanCount} ${knText('Active')}` 
+                      : loanStats.hasLoans ? knText('Settled') : knText('No Loans')}
                   </span>
                 </div>
                 <h4 className={cn(
                   "text-[10.5px] font-bold uppercase tracking-wider line-clamp-1",
                   hasActiveBorrowings ? "text-rose-950" : "text-cyan-950"
                 )}>
-                  Loan Portfolio
+                  {knText('Loan Portfolio')}
                 </h4>
                 <div className={cn(
                   "mt-0.5 text-xl sm:text-2xl font-black tracking-tight truncate",
@@ -597,7 +599,7 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
                 )}>
                   {hasActiveBorrowings
                     ? `₹${loanStats.outstandingPrincipal.toLocaleString('en-IN')}`
-                    : loanStats.hasLoans ? 'Settled' : '₹0'}
+                    : loanStats.hasLoans ? knText('Settled') : '₹0'}
                 </div>
                 <div className="w-full bg-slate-200/60 h-1.5 rounded-full mt-2 overflow-hidden">
                   <div 
@@ -607,9 +609,9 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
                 </div>
               </div>
               <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[10.5px]">
-                <span className="font-semibold text-slate-500">Repayment:</span>
+                <span className="font-semibold text-slate-500">{knText('Repayment')}:</span>
                 <span className={cn("font-bold", hasActiveBorrowings ? "text-rose-700" : "text-cyan-700")}>
-                  {hasActiveBorrowings ? `₹${(loanStats.totalPrincipalRepaid + loanStats.totalInterestPaid).toLocaleString('en-IN')} Paid` : 'No Dues'}
+                  {hasActiveBorrowings ? `₹${(loanStats.totalPrincipalRepaid + loanStats.totalInterestPaid).toLocaleString('en-IN')} ${knText('Paid')}` : knText('No Dues')}
                 </span>
               </div>
             </div>

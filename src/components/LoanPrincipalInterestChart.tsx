@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { Loan, LoanPayment, UserProfile } from '../types';
 import { cn, getSafeMemberDisplayName } from '../lib/utils';
+import { useAppPreferences } from '../lib/i18n';
 
 export interface LoanPrincipalInterestChartProps {
   loans: Loan[];
@@ -22,6 +23,7 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
   selectedLoanId,
   onSelectLoan
 }) => {
+  const { knText, knName } = useAppPreferences();
   const [isExpanded, setIsExpanded] = useState(true);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [searchFilter, setSearchFilter] = useState('');
@@ -338,20 +340,20 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
     if (statusInfo.code === 'paid') {
       return (
         <span className="shrink-0 px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wide bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-2xs">
-          Paid
+          {knText('Paid')}
         </span>
       );
     }
     if (statusInfo.code === 'due') {
       return (
         <span className="shrink-0 px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wide bg-amber-100 text-amber-900 border border-amber-300 shadow-2xs">
-          Due
+          {knText('Due')}
         </span>
       );
     }
     return (
       <span className="shrink-0 px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wide bg-sky-100 text-sky-800 border border-sky-300 shadow-2xs">
-        {statusInfo.label}
+        {knText(statusInfo.label)}
       </span>
     );
   };
@@ -373,7 +375,7 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
             onClick={handleToggleExpanded}
             aria-expanded={isExpanded}
             className="w-10 h-10 bg-indigo-600 rounded-2xl flex items-center justify-center text-white shrink-0 shadow-xs hover:scale-105 transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-            title={isExpanded ? "Collapse Recovery Analytics" : "Expand Recovery Analytics"}
+            title={isExpanded ? knText("Collapse Recovery Analytics") : knText("Expand Recovery Analytics")}
           >
             <IndianRupee className="w-5 h-5" />
           </button>
@@ -386,16 +388,16 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
                 onClick={handleToggleExpanded}
                 aria-expanded={isExpanded}
                 className="font-bold text-base sm:text-lg text-slate-900 hover:text-indigo-600 transition-colors flex items-center gap-1.5 text-left cursor-pointer group select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg"
-                title={isExpanded ? "Click to collapse" : "Click to expand"}
+                title={isExpanded ? knText("Click to collapse") : knText("Click to expand")}
               >
-                <span>Principal vs. Interest Recovery Analytics</span>
+                <span>{knText('Principal vs. Interest Recovery Analytics')}</span>
                 <ChevronDown className={cn(
                   "w-4 h-4 text-indigo-500 group-hover:text-indigo-600 transition-transform duration-200 shrink-0",
                   !isExpanded && "-rotate-90"
                 )} />
               </button>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700 border border-indigo-200">
-                0.5% Monthly
+                0.5% {knText('Monthly')}
               </span>
             </div>
 
@@ -403,14 +405,14 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
               <>
                 {/* Loan Repayment Counts placed directly under the ribbon title label */}
                 <div className="flex items-center gap-1.5 flex-nowrap shrink-0 mt-1.5 text-[11px] sm:text-xs">
-                  <span className="font-bold text-slate-700">{currentMonthShort} Loan Payments -</span>
+                  <span className="font-bold text-slate-700">{knText(currentMonthShort)} {knText('Loan Payments')} -</span>
                   <span className="flex items-center gap-1 font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 inline-block" />
-                    Paid: {collectionCounts.loanPaidCount}
+                    {knText('Paid')}: {collectionCounts.loanPaidCount}
                   </span>
                   <span className="flex items-center gap-1 font-bold text-amber-800 bg-amber-100/80 border border-amber-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs">
                     <span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block" />
-                    Due: {collectionCounts.loanDueCount}
+                    {knText('Due')}: {collectionCounts.loanDueCount}
                   </span>
                 </div>
 
@@ -419,7 +421,7 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
                   {/* Member Name + L# */}
                   <div className="flex items-center gap-1.5 shrink-0">
                     <span className="font-bold text-slate-800 text-xs sm:text-sm">
-                      {stats.memberName}
+                      {knName(stats.memberName)}
                     </span>
                     <span className="text-indigo-600 font-extrabold text-xs">
                       L#{stats.loanSeqNum}
@@ -433,8 +435,8 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
 
                   {/* Sanctioned Date */}
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200/90 shadow-2xs font-semibold text-[11px]">
-                    <span className="text-sky-600 font-medium">Sanctioned Date:</span>
-                    <span className="font-bold text-sky-900">{stats.sanctionedDateStr}</span>
+                    <span className="text-sky-600 font-medium">{knText('Sanctioned Date:')}</span>
+                    <span className="font-bold text-sky-900">{knText(stats.sanctionedDateStr)}</span>
                   </span>
                 </div>
               </>
@@ -444,7 +446,7 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
 
         {!isExpanded && (
           <p className="text-[11px] sm:text-xs text-slate-500 font-semibold tabular-nums lg:text-right">
-            {currentMonthShort}: Paid {collectionCounts.loanPaidCount} • Due {collectionCounts.loanDueCount} • {activeLoans.length} Active
+            {knText(currentMonthShort)}: {knText('Paid')} {collectionCounts.loanPaidCount} • {knText('Due')} {collectionCounts.loanDueCount} • {activeLoans.length} {knText('Active')}
           </p>
         )}
 
@@ -457,7 +459,7 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
               type="button"
               onClick={handlePrevLoan}
               className="px-2 h-full hover:bg-indigo-50 text-slate-500 hover:text-indigo-600 transition-colors border-r border-indigo-200/90 disabled:opacity-40 cursor-pointer flex items-center justify-center"
-              title="Previous Active Loan Member"
+              title={knText("Previous Active Loan Member")}
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -468,7 +470,7 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
               type="button"
               onClick={handleNextLoan}
               className="px-2 h-full hover:bg-indigo-50 text-slate-500 hover:text-indigo-600 transition-colors disabled:opacity-40 cursor-pointer flex items-center justify-center"
-              title="Next Active Loan Member"
+              title={knText("Next Active Loan Member")}
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -481,11 +483,11 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
               type="button"
               onClick={() => setIsDropdownOpen(!isDropdownOpen)}
               className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2 bg-white hover:bg-slate-50 border-2 border-indigo-200/90 hover:border-indigo-300 rounded-xl shadow-2xs transition-all text-left text-xs font-bold text-slate-800 cursor-pointer"
-              title="Select Active Loan Member"
+              title={knText("Select Active Loan Member")}
             >
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 <span className="truncate text-slate-900 font-bold">
-                  {stats.memberName}
+                  {knName(stats.memberName)}
                 </span>
                 <span className="text-indigo-600 font-extrabold shrink-0 text-[11px]">
                   L#{stats.loanSeqNum}
@@ -516,7 +518,7 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
                         <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                         <input
                           type="text"
-                          placeholder="Search member..."
+                          placeholder={knText("Search member...")}
                           value={searchFilter}
                           onChange={(e) => setSearchFilter(e.target.value)}
                           className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:border-indigo-400"
@@ -529,7 +531,7 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
                   {/* List of Active Loan Members */}
                   <div className="max-h-64 overflow-y-auto divide-y divide-slate-50 py-1">
                     {filteredActiveLoans.length === 0 ? (
-                      <p className="text-center py-3 text-xs text-slate-400 font-medium">No matching active loans</p>
+                      <p className="text-center py-3 text-xs text-slate-400 font-medium">{knText('No matching active loans')}</p>
                     ) : (
                       filteredActiveLoans.map((l) => {
                         const borrower = allUsers.find(u => 
@@ -563,7 +565,7 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
                                 <Check className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                               )}
                               <span className={cn("text-xs truncate", isSelected ? "font-black text-indigo-950" : "font-semibold text-slate-800")}>
-                                {name}
+                                {knName(name)}
                               </span>
                               <span className="text-indigo-600 font-extrabold text-[11px] shrink-0">
                                 L#{seq}
@@ -599,17 +601,17 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
                 <CreditCard className="w-4 h-4" />
               </div>
               <span className="text-[10px] font-bold text-purple-700 bg-purple-100/90 border border-purple-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
-                Sanctioned
+                {knText('Sanctioned')}
               </span>
             </div>
-            <h4 className="text-purple-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Principal</h4>
+            <h4 className="text-purple-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">{knText('Principal')}</h4>
             <div className="mt-0.5 text-xl sm:text-2xl font-black text-purple-950 tracking-tight truncate">
               ₹{stats.sanctionedAmount.toLocaleString('en-IN')}
             </div>
           </div>
           <div className="mt-2.5 pt-2 border-t border-purple-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
-            <span className="font-semibold text-slate-500 whitespace-nowrap">Tenure:</span>
-            <span className="font-bold text-purple-700 whitespace-nowrap">{stats.totalTenure} Mo • 0.5%</span>
+            <span className="font-semibold text-slate-500 whitespace-nowrap">{knText('Tenure')}:</span>
+            <span className="font-bold text-purple-700 whitespace-nowrap">{stats.totalTenure} {knText('Mo')} • 0.5%</span>
           </div>
         </div>
 
@@ -624,14 +626,14 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
                 {stats.totalMonthsPaid}/{stats.totalTenure}
               </span>
             </div>
-            <h4 className="text-emerald-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Total Paid</h4>
+            <h4 className="text-emerald-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">{knText('Total Paid')}</h4>
             <div className="mt-0.5 text-xl sm:text-2xl font-black text-emerald-700 tracking-tight truncate">
               ₹{stats.totalPaid.toLocaleString('en-IN')}
             </div>
           </div>
           <div className="mt-2.5 pt-2 border-t border-emerald-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
-            <span className="font-semibold text-slate-500 whitespace-nowrap">Prin: ₹{stats.repaidPrincipal.toLocaleString('en-IN')}</span>
-            <span className="font-bold text-emerald-700 whitespace-nowrap">Int: ₹{stats.repaidInterest.toLocaleString('en-IN')}</span>
+            <span className="font-semibold text-slate-500 whitespace-nowrap">{knText('Prin')}: ₹{stats.repaidPrincipal.toLocaleString('en-IN')}</span>
+            <span className="font-bold text-emerald-700 whitespace-nowrap">{knText('Int')}: ₹{stats.repaidInterest.toLocaleString('en-IN')}</span>
           </div>
         </div>
 
@@ -646,7 +648,7 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
                 {stats.nextInstallmentNumber}/{stats.totalTenure}
               </span>
             </div>
-            <h4 className="text-indigo-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Next Installment</h4>
+            <h4 className="text-indigo-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">{knText('Next Installment')}</h4>
             <div className="mt-0.5 text-xl sm:text-2xl font-black text-indigo-700 tracking-tight truncate">
               ₹{stats.nextTotalAmount.toLocaleString('en-IN')}
             </div>
@@ -654,12 +656,12 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
           <div className="mt-2.5 pt-2 border-t border-indigo-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
             <span
               className="font-semibold text-slate-500 whitespace-nowrap truncate"
-              title={stats.isStartsNextMonth ? 'Starts Next Month' : `Due: ${stats.nextPaymentDateStr}`}
+              title={stats.isStartsNextMonth ? knText('Starts Next Month') : `${knText('Due')}: ${knText(stats.nextPaymentDateStr)}`}
             >
-              {stats.isStartsNextMonth ? 'Next Mo' : stats.nextPaymentDateStr}
+              {stats.isStartsNextMonth ? knText('Next Mo') : knText(stats.nextPaymentDateStr)}
             </span>
             <span className="font-bold text-indigo-700 whitespace-nowrap shrink-0">
-              P:₹{stats.nextPrincipal.toLocaleString('en-IN')} + I:₹{stats.nextInterest.toLocaleString('en-IN')}
+              {knText('P')}:₹{stats.nextPrincipal.toLocaleString('en-IN')} + {knText('I')}:₹{stats.nextInterest.toLocaleString('en-IN')}
             </span>
           </div>
         </div>
@@ -672,17 +674,17 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
                 <AlertCircle className="w-4 h-4" />
               </div>
               <span className="text-[10px] font-bold text-rose-700 bg-rose-100/90 border border-rose-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
-                Pending
+                {knText('Pending')}
               </span>
             </div>
-            <h4 className="text-rose-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Outstanding Balance</h4>
+            <h4 className="text-rose-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">{knText('Outstanding Balance')}</h4>
             <div className="mt-0.5 text-xl sm:text-2xl font-black text-rose-700 tracking-tight truncate">
               ₹{stats.remainingPrincipal.toLocaleString('en-IN')}
             </div>
           </div>
           <div className="mt-2.5 pt-2 border-t border-rose-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
-            <span className="font-semibold text-slate-500 whitespace-nowrap">Balance:</span>
-            <span className="font-bold text-rose-700 whitespace-nowrap">{stats.remainingInstallmentsCount} EMIs Left</span>
+            <span className="font-semibold text-slate-500 whitespace-nowrap">{knText('Balance')}:</span>
+            <span className="font-bold text-rose-700 whitespace-nowrap">{stats.remainingInstallmentsCount} {knText('EMIs Left')}</span>
           </div>
         </div>
       </div>
@@ -693,7 +695,7 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
               <TrendingUp className="w-3.5 h-3.5 text-indigo-600" />
-              Principal Recovery Progress
+              {knText('Principal Recovery Progress')}
             </span>
             <span className={cn(
               "text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border shadow-2xs",
@@ -703,12 +705,12 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
                   ? "bg-amber-50 text-amber-900 border-amber-300"
                   : "bg-orange-50 text-orange-900 border-orange-300"
             )}>
-              {stats.percentRepaid >= 100 ? "Fully Repaid (100%)" : `${stats.percentRepaid.toFixed(1)}% Repaid`}
+              {stats.percentRepaid >= 100 ? `${knText('Fully Repaid')} (100%)` : `${stats.percentRepaid.toFixed(1)}% ${knText('Repaid')}`}
             </span>
           </div>
           <div className="text-[11px] sm:text-xs text-slate-600 font-medium flex items-center gap-2">
             <span>
-              Repaid: <strong className="text-emerald-700 font-bold">₹{stats.repaidPrincipalAllTime.toLocaleString('en-IN')}</strong>
+              {knText('Repaid')}: <strong className="text-emerald-700 font-bold">₹{stats.repaidPrincipalAllTime.toLocaleString('en-IN')}</strong>
             </span>
           </div>
         </div>
@@ -726,11 +728,11 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
 
         {/* Milestone Percentage Indicators */}
         <div className="flex justify-between items-center text-[10px] text-slate-400 font-semibold mt-1.5 px-0.5 select-none">
-          <span className="text-orange-600 font-bold">0% (Sanctioned)</span>
+          <span className="text-orange-600 font-bold">0% ({knText('Sanctioned')})</span>
           <span className="hidden sm:inline">25%</span>
           <span>50%</span>
           <span className="hidden sm:inline">75%</span>
-          <span className="text-emerald-700 font-bold">100% (Cleared)</span>
+          <span className="text-emerald-700 font-bold">100% ({knText('Cleared')})</span>
         </div>
       </div>
         </>

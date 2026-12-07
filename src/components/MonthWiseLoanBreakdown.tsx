@@ -8,6 +8,7 @@ import { Loan, LoanPayment, UserProfile } from '../types';
 import { cn } from '../lib/utils';
 import { MobileQuickSort, MobileSortOption } from './MobileQuickSort';
 import { LoanPrincipalInterestChart } from './LoanPrincipalInterestChart';
+import { useAppPreferences } from '../lib/i18n';
 
 export interface MonthLoanItem {
   loan: Loan;
@@ -47,6 +48,7 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
   isAndroid = false,
   searchQuery
 }) => {
+  const { knText, knName } = useAppPreferences();
   const [searchTerm, setSearchTerm] = useState(searchQuery || '');
   const [selectedLoanId, setSelectedLoanId] = useState<string | null>(null);
   const chartContainerRef = React.useRef<HTMLDivElement>(null);
@@ -519,10 +521,10 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
             >
               <div className="px-2 pb-2 border-b border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Disbursement Log
+                  {knText('Disbursement Log')}
                 </span>
                 <span className="text-[11px] font-mono tabular-nums text-slate-400 dark:text-slate-400">
-                  {totalAllLoans} loans
+                  {totalAllLoans} {knText('loans')}
                 </span>
               </div>
 
@@ -540,7 +542,7 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
                       <span className="flex items-center gap-1.5 min-w-0">
                         <Calendar className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                         <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 truncate">
-                          Year {yearGroup.year}
+                          {knText('Year')} {yearGroup.year}
                         </span>
                       </span>
                       <span className="flex items-center gap-1 shrink-0">
@@ -590,7 +592,7 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
                                       : 'text-slate-900 dark:text-slate-100'
                                   )}
                                 >
-                                  {MONTH_NAMES[monthGroup.month]}
+                                  {knText(MONTH_NAMES[monthGroup.month])}
                                 </div>
                                 <div
                                   className={cn(
@@ -600,7 +602,7 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
                                       : 'text-slate-500 dark:text-slate-400'
                                   )}
                                 >
-                                  {monthGroup.loans.length} {monthGroup.loans.length === 1 ? 'loan' : 'loans'} · ₹{monthGroup.totalDisbursed.toLocaleString('en-IN')}
+                                  {monthGroup.loans.length} {knText(monthGroup.loans.length === 1 ? 'loan' : 'loans')} · ₹{monthGroup.totalDisbursed.toLocaleString('en-IN')}
                                 </div>
                               </div>
                               <ChevronRight
@@ -633,16 +635,16 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
                   </div>
                   <div className="min-w-0">
                     <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight truncate">
-                      {activeMonthGroup.monthName}
+                      {knText(activeMonthGroup.monthName)}
                     </h3>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                      {activeMonthGroup.loans.length} {activeMonthGroup.loans.length === 1 ? 'loan' : 'loans'} · Sanctioned &amp; recovery breakdown
+                      {activeMonthGroup.loans.length} {knText(activeMonthGroup.loans.length === 1 ? 'loan' : 'loans')} · {knText('Sanctioned & recovery breakdown')}
                     </p>
                   </div>
                 </div>
 
                 <div className="text-xs sm:text-sm font-bold text-indigo-700 dark:text-indigo-300 font-mono tabular-nums whitespace-nowrap">
-                  Disbursed: ₹{activeMonthGroup.totalDisbursed.toLocaleString('en-IN')}
+                  {knText('Disbursed')}: ₹{activeMonthGroup.totalDisbursed.toLocaleString('en-IN')}
                 </div>
               </div>
 
@@ -668,7 +670,7 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
                         className="px-2.5 sm:px-3 py-3 w-36 sm:w-44 max-w-[170px] border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
                       >
                         <div className="flex items-center gap-1.5">
-                          Member
+                          {knText('Member')}
                           {sortConfig.field === 'member' ? (
                             sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
                           ) : (
@@ -681,7 +683,7 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
                         className="px-3 sm:px-3.5 py-3 w-28 sm:w-32 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
                       >
                         <div className="flex items-center gap-1.5">
-                          Loan Amount
+                          {knText('Loan Amount')}
                           {sortConfig.field === 'amount' ? (
                             sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
                           ) : (
@@ -694,7 +696,7 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
                         className="px-3 sm:px-3.5 py-3 w-36 sm:w-40 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
                       >
                         <div className="flex items-center gap-1.5">
-                          Total Paid
+                          {knText('Total Paid')}
                           {sortConfig.field === 'totalPaid' ? (
                             sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
                           ) : (
@@ -707,7 +709,7 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
                         className="px-2.5 sm:px-3 py-3 w-24 sm:w-28 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
                       >
                         <div className="flex items-center gap-1.5">
-                          Loan Balance
+                          {knText('Loan Balance')}
                           {sortConfig.field === 'balance' ? (
                             sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
                           ) : (
@@ -720,7 +722,7 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
                         className="px-2 sm:px-2.5 py-3 w-24 sm:w-26 text-center border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
                       >
                         <div className="flex items-center justify-center gap-1.5">
-                          Status
+                          {knText('Status')}
                           {sortConfig.field === 'status' ? (
                             sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
                           ) : (
@@ -733,7 +735,7 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
                         className="px-2 sm:px-2.5 py-3 w-24 sm:w-28 text-center cursor-pointer hover:bg-slate-100 transition-colors group select-none"
                       >
                         <div className="flex items-center justify-center gap-1.5">
-                          Closed Date
+                          {knText('Closed Date')}
                           {sortConfig.field === 'closedDate' ? (
                             sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
                           ) : (
@@ -762,7 +764,7 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
                             'transition-colors',
                             isSelectedLoan && 'bg-purple-50/80 dark:bg-purple-950/30 ring-1 ring-purple-300'
                           )}
-                          title={isSettled ? 'Loan is settled/closed' : 'Click to view Principal vs. Interest Breakdown'}
+                          title={isSettled ? knText('Loan is settled/closed') : knText('Click to view Principal vs. Interest Breakdown')}
                         >
                           <td className="px-2.5 py-3 w-10 text-center font-bold text-slate-400 border-r border-slate-200/60 tabular-nums">
                             {lIdx + 1}
@@ -778,7 +780,7 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
                                 {item.memberName.charAt(0).toUpperCase()}
                               </div>
                               <div className="min-w-0 flex-1">
-                                <p className="font-bold text-slate-900 dark:text-slate-100 truncate text-xs" title={item.memberName}>{item.memberName}</p>
+                                <p className="font-bold text-slate-900 dark:text-slate-100 truncate text-xs" title={knName(item.memberName)}>{knName(item.memberName)}</p>
                                 <p className="text-[10px] text-slate-400 font-normal truncate" title={item.memberPhone || item.memberEmail}>{item.memberPhone || item.memberEmail}</p>
                               </div>
                             </div>
@@ -794,7 +796,7 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
                                 ₹{(item.repaidPrincipal + item.repaidInterest).toLocaleString('en-IN')}
                               </span>
                               <span className="text-[10px] text-slate-400">
-                                P: ₹{item.repaidPrincipal.toLocaleString('en-IN')} · I: ₹{item.repaidInterest.toLocaleString('en-IN')}
+                                {knText('P')}: ₹{item.repaidPrincipal.toLocaleString('en-IN')} · {knText('I')}: ₹{item.repaidInterest.toLocaleString('en-IN')}
                               </span>
                             </div>
                           </td>
@@ -813,12 +815,12 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
                                 ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600'
                                 : 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/80 dark:text-blue-200 dark:border-blue-600'
                             )}>
-                              <span>{isPaid ? 'Settled' : 'Active'}</span>
+                              <span>{isPaid ? knText('Settled') : knText('Active')}</span>
                             </span>
                           </td>
                           <td className="px-2 sm:px-2.5 py-3 w-24 sm:w-28 text-center text-slate-500 text-[11px] tabular-nums">
                             {item.closedDateStr ? (
-                              <span>{item.closedDateStr}</span>
+                              <span>{knText(item.closedDateStr)}</span>
                             ) : (
                               <span className="text-slate-400 font-normal">-</span>
                             )}
@@ -837,10 +839,10 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
             <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-3 flex-wrap">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight">
-                  Loan Summary
+                  {knText('Loan Summary')}
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                  {totalAllLoans} loans · ₹{totalAllDisbursed.toLocaleString('en-IN')} disbursed
+                  {totalAllLoans} {knText('loans')} · ₹{totalAllDisbursed.toLocaleString('en-IN')} {knText('disbursed')}
                 </p>
               </div>
             </div>
@@ -859,10 +861,10 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
                     >
                       <span className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
                         <Calendar className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                        <span>Year {yearGroup.year}</span>
+                        <span>{knText('Year')} {yearGroup.year}</span>
                       </span>
                       <span className="flex items-center gap-2 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                        <span>{yearGroup.totalLoansCount} loans</span>
+                        <span>{yearGroup.totalLoansCount} {knText('loans')}</span>
                         <ChevronDown
                           className={cn(
                             'w-3.5 h-3.5 transition-transform duration-150',
@@ -910,10 +912,10 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
                                   </div>
                                   <div className="min-w-0">
                                     <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                                      {monthGroup.monthName}
+                                      {knText(monthGroup.monthName)}
                                     </div>
                                     <div className="text-xs text-slate-500 dark:text-slate-400 truncate font-mono tabular-nums">
-                                      {monthGroup.loans.length} {monthGroup.loans.length === 1 ? 'loan' : 'loans'} · ₹{monthGroup.totalDisbursed.toLocaleString('en-IN')}
+                                      {monthGroup.loans.length} {knText(monthGroup.loans.length === 1 ? 'loan' : 'loans')} · ₹{monthGroup.totalDisbursed.toLocaleString('en-IN')}
                                     </div>
                                   </div>
                                 </div>
@@ -960,7 +962,7 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
                                               {item.memberName.charAt(0).toUpperCase()}
                                             </div>
                                             <div className="min-w-0">
-                                              <p className="font-bold text-slate-900 dark:text-slate-100 text-xs truncate">{item.memberName}</p>
+                                              <p className="font-bold text-slate-900 dark:text-slate-100 text-xs truncate">{knName(item.memberName)}</p>
                                               <p className="text-[10px] text-slate-400 truncate">{item.memberPhone || item.memberEmail}</p>
                                             </div>
                                           </div>
@@ -970,21 +972,21 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
                                               ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600'
                                               : 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/80 dark:text-blue-200 dark:border-blue-600'
                                           )}>
-                                            <span>{isPaid ? 'Settled' : 'Active'}</span>
+                                            <span>{isPaid ? knText('Settled') : knText('Active')}</span>
                                           </span>
                                         </div>
 
                                         <div className="grid grid-cols-3 gap-2 bg-white dark:bg-slate-900 p-2.5 rounded-lg border border-slate-200/70 dark:border-slate-700/70 text-[11px] tabular-nums">
                                           <div>
-                                            <div className="text-[10px] text-slate-400 font-medium">Loan Amount</div>
+                                            <div className="text-[10px] text-slate-400 font-medium">{knText('Loan Amount')}</div>
                                             <div className="font-bold text-slate-900 dark:text-slate-100">₹{item.amount.toLocaleString('en-IN')}</div>
                                           </div>
                                           <div>
-                                            <div className="text-[10px] text-slate-400 font-medium">Total Paid</div>
+                                            <div className="text-[10px] text-slate-400 font-medium">{knText('Total Paid')}</div>
                                             <div className="font-bold text-emerald-700 dark:text-emerald-400">₹{(item.repaidPrincipal + item.repaidInterest).toLocaleString('en-IN')}</div>
                                           </div>
                                           <div>
-                                            <div className="text-[10px] text-slate-400 font-medium">Balance</div>
+                                            <div className="text-[10px] text-slate-400 font-medium">{knText('Balance')}</div>
                                             <div className={cn('font-bold', item.remainingPrincipal > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-slate-400')}>
                                               ₹{item.remainingPrincipal.toLocaleString('en-IN')}
                                             </div>
@@ -1008,7 +1010,7 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
         </div>
       ) : (
         <div className="p-8 text-center text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
-          No loan disbursement data found for the selected filter.
+          {knText('No loan disbursement data found for the selected filter.')}
         </div>
       )}
     </div>

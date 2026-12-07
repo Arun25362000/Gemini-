@@ -5,6 +5,7 @@ import {
 import { HandCoins, TrendingUp, Calendar, CheckCircle2, Users, UserCheck, ChevronDown, ChevronUp, CircleDot, Wallet, FileSpreadsheet, Loader2, Layers } from 'lucide-react';
 import { UserProfile, Contribution, Loan, LoanPayment } from '../types';
 import { cn } from '../lib/utils';
+import { useAppPreferences } from '../lib/i18n';
 import {
   exportGraphLoanSanctionsRepaymentsExcel,
   exportGraphMemberDisbursementsExcel,
@@ -74,12 +75,27 @@ const Graphs: React.FC<GraphsProps> = ({
   selectedYear: propSelectedYear,
   notify
 }) => {
+  const { knText, knName } = useAppPreferences();
   const [isMobileScreen, setIsMobileScreen] = React.useState(false);
   const [selectedLoanMonthFilter, setSelectedLoanMonthFilter] = React.useState<string>('all');
   const [collapsedGraphs, setCollapsedGraphs] = React.useState<Record<string, boolean>>({});
   const [exportingGraph, setExportingGraph] = React.useState<string | null>(null);
 
   const selectedYear = propSelectedYear || new Date().getFullYear();
+
+  const formatMemberWithCountTick = (val: unknown) => {
+    const str = String(val ?? '');
+    const m = str.match(/^(.*)\s+\((\d+)\)$/);
+    if (m) return `${knName(m[1])} (${m[2]})`;
+    return knName(str);
+  };
+
+  const formatMemberWithMonthTick = (val: unknown) => {
+    const str = String(val ?? '');
+    const m = str.match(/^(.*)\s+\(([A-Za-z]+)\s+'(\d+)\)$/);
+    if (m) return `${knName(m[1])} (${knText(m[2])} '${m[3]})`;
+    return knName(str);
+  };
 
   const toggleGraph = (id: string) => {
     setCollapsedGraphs(prev => ({
@@ -649,14 +665,14 @@ const Graphs: React.FC<GraphsProps> = ({
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="text-lg font-black text-slate-900 group-hover:text-emerald-700 transition-colors">
-                    Paid Collections: Subscriptions & Loans ({selectedYear})
+                    {knText('Paid Collections: Subscriptions & Loans')} ({selectedYear})
                   </h3>
                   <span className="text-slate-400 group-hover:text-emerald-700 transition-colors">
                     {collapsedGraphs['monthly-paid-counts'] ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 font-medium mt-0.5">
-                  Monthly paid subscriptions &amp; loan repayments
+                  {knText('Monthly paid subscriptions & loan repayments')}
                 </p>
               </div>
             </div>
@@ -665,12 +681,12 @@ const Graphs: React.FC<GraphsProps> = ({
             <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-800 rounded-xl border border-emerald-300 text-xs font-bold shadow-2xs">
                 <span className="w-2 h-2 rounded-full bg-emerald-600" />
-                <span>Subscriptions: {totalYearSubscriptionsPaid} Paid</span>
+                <span>{knText('Subscriptions')}: {totalYearSubscriptionsPaid} {knText('Paid')}</span>
               </div>
 
               <div className="flex items-center gap-1.5 px-3 py-1 bg-indigo-50 text-indigo-800 rounded-xl border border-indigo-300 text-xs font-bold shadow-2xs">
                 <span className="w-2 h-2 rounded-full bg-indigo-600" />
-                <span>Loans: {totalYearLoansPaid} Paid</span>
+                <span>{knText('Loans')}: {totalYearLoansPaid} {knText('Paid')}</span>
               </div>
 
               {isAdmin && (
@@ -699,7 +715,7 @@ const Graphs: React.FC<GraphsProps> = ({
                       });
                     } catch (err: any) {
                       console.error('Failed to export Monthly Paid Counts graph:', err);
-                      notify?.('error', 'Failed to export Excel report');
+                      notify?.('error', knText('Failed to export Excel report'));
                     } finally {
                       setExportingGraph(null);
                     }
@@ -710,14 +726,14 @@ const Graphs: React.FC<GraphsProps> = ({
                       ? "bg-slate-100 text-slate-400 cursor-not-allowed border border-slate-200"
                       : "bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-200 active:scale-95"
                   )}
-                  title="Export this chart and monthly paid count records to Excel"
+                  title={knText('Export this chart and monthly paid count records to Excel')}
                 >
                   {exportingGraph === 'monthly-paid-counts' ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
                     <FileSpreadsheet className="w-3.5 h-3.5" />
                   )}
-                  <span className="hidden sm:inline">Excel</span>
+                  <span className="hidden sm:inline">{knText('Excel')}</span>
                 </button>
               )}
             </div>
@@ -751,6 +767,7 @@ const Graphs: React.FC<GraphsProps> = ({
                         dataKey="monthName" 
                         stroke="#64748b" 
                         tick={{ fontSize: isAndroid ? 11 : 12, fill: '#334155', fontWeight: 600 }}
+                        tickFormatter={(val) => knText(String(val))}
                         tickLine={false}
                         axisLine={{ stroke: '#cbd5e1' }}
                       />
@@ -770,7 +787,7 @@ const Graphs: React.FC<GraphsProps> = ({
                             const d = payload[0].payload;
                             const isPast = d.isPastMonth;
                             const isCurrent = d.isCurrentMonth;
-                            const statusText = isPast ? 'Closed Month' : (isCurrent ? 'Current Month (Live)' : 'Upcoming');
+                            const statusText = isPast ? knText('Closed Month') : (isCurrent ? knText('Current Month (Live)') : knText('Upcoming'));
                             const statusBadge = isPast 
                               ? 'bg-slate-100 text-slate-700 border-slate-300' 
                               : (isCurrent ? 'bg-emerald-100 text-emerald-800 border-emerald-300 font-black' : 'bg-amber-100 text-amber-800 border-amber-300');
@@ -780,7 +797,7 @@ const Graphs: React.FC<GraphsProps> = ({
                                 <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
                                   <div className="flex items-center gap-1.5 font-bold text-slate-900 text-sm">
                                     <Calendar className="w-4 h-4 text-emerald-600" />
-                                    <span>{d.fullName}</span>
+                                    <span>{knText(d.fullName)}</span>
                                   </div>
                                   <span className={cn("px-2 py-0.5 rounded-full text-[10px] font-bold border", statusBadge)}>
                                     {statusText}
@@ -791,26 +808,26 @@ const Graphs: React.FC<GraphsProps> = ({
                                   <div className="flex items-center justify-between gap-4">
                                     <span className="flex items-center gap-1.5 font-semibold text-slate-600">
                                       <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block" />
-                                      Subscriptions Paid:
+                                      {knText('Subscriptions Paid')}:
                                     </span>
                                     <span className="font-bold text-emerald-700 text-sm">
-                                      {d.subscriptionPaidCount} members
+                                      {d.subscriptionPaidCount} {knText('members')}
                                     </span>
                                   </div>
 
                                   <div className="flex items-center justify-between gap-4">
                                     <span className="flex items-center gap-1.5 font-semibold text-slate-600">
                                       <span className="w-2.5 h-2.5 rounded-sm bg-indigo-600 inline-block" />
-                                      Loan Repayments Paid:
+                                      {knText('Loan Repayments Paid')}:
                                     </span>
                                     <span className="font-bold text-indigo-700 text-sm">
-                                      {d.loanPaidCount} loans
+                                      {d.loanPaidCount} {knText('loans')}
                                     </span>
                                   </div>
                                 </div>
 
                                 <div className="pt-2 border-t border-slate-100 flex items-center justify-between font-black text-slate-800">
-                                  <span>Total Collections:</span>
+                                  <span>{knText('Total Collections')}:</span>
                                   <span className="text-sm font-bold text-slate-900">
                                     {d.totalPaidCollections}
                                   </span>
@@ -829,7 +846,7 @@ const Graphs: React.FC<GraphsProps> = ({
 
                       <Bar 
                         dataKey="subscriptionPaidCount" 
-                        name="Subscriptions Paid (Count)" 
+                        name={knText('Subscriptions Paid (Count)')} 
                         fill="url(#paidCountsSubscriptionGradient)" 
                         radius={[6, 6, 0, 0]} 
                         maxBarSize={36}
@@ -844,7 +861,7 @@ const Graphs: React.FC<GraphsProps> = ({
 
                       <Bar 
                         dataKey="loanPaidCount" 
-                        name="Loan Repayments Paid (Count)" 
+                        name={knText('Loan Repayments Paid (Count)')} 
                         fill="url(#paidCountsLoanGradient)" 
                         radius={[6, 6, 0, 0]} 
                         maxBarSize={36}
@@ -866,15 +883,15 @@ const Graphs: React.FC<GraphsProps> = ({
                 <div className="flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                   <span className="font-semibold text-slate-700">
-                    Reconciled live counts matching Monthly Collection Summary.
+                    {knText('Reconciled live counts matching Monthly Collection Summary.')}
                   </span>
                 </div>
                 <div className="flex items-center gap-3 text-[11px] font-bold">
                   <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
-                    Total Subscriptions: {totalYearSubscriptionsPaid}
+                    {knText('Total Subscriptions')}: {totalYearSubscriptionsPaid}
                   </span>
                   <span className="text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-md">
-                    Total Loan Repayments: {totalYearLoansPaid}
+                    {knText('Total Loan Repayments')}: {totalYearLoansPaid}
                   </span>
                 </div>
               </div>
@@ -911,14 +928,14 @@ const Graphs: React.FC<GraphsProps> = ({
                 <div>
                   <div className="flex items-center gap-2">
                     <h3 className="text-lg font-black text-slate-900 group-hover:text-indigo-600 transition-colors">
-                      Loan Sanctions & Repayments ({selectedYear})
+                      {knText('Loan Sanctions & Repayments')} ({selectedYear})
                     </h3>
                     <span className="text-slate-400 group-hover:text-indigo-600 transition-colors">
                       {collapsedGraphs['sanctions-repayments'] ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
                     </span>
                   </div>
                   <p className="text-xs text-slate-500 font-medium mt-0.5">
-                    Monthly sanctioned loans vs repayments
+                    {knText('Monthly sanctioned loans vs repayments')}
                   </p>
                 </div>
               </div>
@@ -927,12 +944,12 @@ const Graphs: React.FC<GraphsProps> = ({
               <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center gap-1.5 px-3 py-1 bg-indigo-50 text-indigo-800 rounded-xl border border-indigo-300 text-xs font-bold shadow-2xs">
                   <span className="w-2 h-2 rounded-full bg-indigo-600" />
-                  <span>Sanctioned: ₹{totalSanctionedSum.toLocaleString('en-IN')} ({totalSanctionedCount})</span>
+                  <span>{knText('Sanctioned')}: ₹{totalSanctionedSum.toLocaleString('en-IN')} ({totalSanctionedCount})</span>
                 </div>
 
                 <div className="flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-800 rounded-xl border border-emerald-300 text-xs font-bold shadow-2xs">
                   <span className="w-2 h-2 rounded-full bg-emerald-600" />
-                  <span>Repaid: ₹{totalRepaymentsSum.toLocaleString('en-IN')} ({totalRepaymentsCount})</span>
+                  <span>{knText('Repaid')}: ₹{totalRepaymentsSum.toLocaleString('en-IN')} ({totalRepaymentsCount})</span>
                 </div>
 
                 {isAdmin && (
@@ -963,7 +980,7 @@ const Graphs: React.FC<GraphsProps> = ({
                         });
                       } catch (err: any) {
                         console.error('Failed to export Loan Sanctions graph:', err);
-                        notify?.('error', 'Failed to export Excel report');
+                        notify?.('error', knText('Failed to export Excel report'));
                       } finally {
                         setExportingGraph(null);
                       }
@@ -974,14 +991,14 @@ const Graphs: React.FC<GraphsProps> = ({
                         ? "bg-slate-100 text-slate-400 cursor-not-allowed border border-slate-200"
                         : "bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-200 active:scale-95"
                     )}
-                    title="Export this chart and loan sanction records to Excel"
+                    title={knText('Export this chart and loan sanction records to Excel')}
                   >
                     {exportingGraph === 'sanctions-repayments' ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
                       <FileSpreadsheet className="w-3.5 h-3.5" />
                     )}
-                    <span className="hidden sm:inline">Excel</span>
+                    <span className="hidden sm:inline">{knText('Excel')}</span>
                   </button>
                 )}
               </div>
@@ -1014,6 +1031,7 @@ const Graphs: React.FC<GraphsProps> = ({
                           dataKey="name" 
                           stroke="#64748b" 
                           tick={{ fontSize: isAndroid ? 11 : 12, fill: '#334155', fontWeight: 600 }}
+                          tickFormatter={(val) => knText(String(val))}
                           tickLine={false}
                           axisLine={{ stroke: '#cbd5e1' }}
                         />
@@ -1034,35 +1052,35 @@ const Graphs: React.FC<GraphsProps> = ({
                               return (
                                 <div className="bg-white/95 backdrop-blur-xs p-3.5 rounded-2xl shadow-xl border border-slate-200 text-xs space-y-2 min-w-[220px]">
                                   <div className="font-bold text-slate-900 border-b border-slate-100 pb-1 flex items-center justify-between">
-                                    <span>{d.name}</span>
-                                    <span className="text-[10px] text-slate-500 font-normal">Month {d.month}</span>
+                                    <span>{knText(d.name)}</span>
+                                    <span className="text-[10px] text-slate-500 font-normal">{knText('Month')} {d.month}</span>
                                   </div>
 
                                   <div className="space-y-1">
                                     <div className="flex items-center justify-between gap-4">
                                       <span className="flex items-center gap-1.5 font-semibold text-slate-600">
                                         <span className="w-2.5 h-2.5 rounded-sm bg-indigo-600 inline-block" />
-                                        Sanctioned Loans:
+                                        {knText('Sanctioned Loans')}:
                                       </span>
                                       <span className="font-bold text-indigo-700 text-sm">
                                         ₹{d.sanctionedAmount.toLocaleString('en-IN')}
                                       </span>
                                     </div>
                                     <div className="text-[10px] text-slate-400 pl-4">
-                                      {d.sanctionCount} loan(s) sanctioned
+                                      {d.sanctionCount} {knText('loan(s) sanctioned')}
                                     </div>
 
                                     <div className="flex items-center justify-between gap-4 pt-1">
                                       <span className="flex items-center gap-1.5 font-semibold text-slate-600">
                                         <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block" />
-                                        Repayments Received:
+                                        {knText('Repayments Received')}:
                                       </span>
                                       <span className="font-bold text-emerald-700 text-sm">
                                         ₹{d.repaidAmount.toLocaleString('en-IN')}
                                       </span>
                                     </div>
                                     <div className="text-[10px] text-slate-400 pl-4">
-                                      Principal: ₹{d.repaymentPrincipal.toLocaleString('en-IN')} • Interest: ₹{d.repaymentInterest.toLocaleString('en-IN')}
+                                      {knText('Principal')}: ₹{d.repaymentPrincipal.toLocaleString('en-IN')} • {knText('Interest')}: ₹{d.repaymentInterest.toLocaleString('en-IN')}
                                     </div>
                                   </div>
                                 </div>
@@ -1079,7 +1097,7 @@ const Graphs: React.FC<GraphsProps> = ({
 
                         <Bar 
                           dataKey="sanctionedAmount" 
-                          name="Sanctioned Loans (₹)" 
+                          name={knText('Sanctioned Loans (₹)')} 
                           fill="url(#sanctionsGradient)" 
                           radius={[6, 6, 0, 0]} 
                           maxBarSize={36}
@@ -1094,7 +1112,7 @@ const Graphs: React.FC<GraphsProps> = ({
 
                         <Bar 
                           dataKey="repaidAmount" 
-                          name="Repayments Received (₹)" 
+                          name={knText('Repayments Received (₹)')} 
                           fill="url(#repaymentsGradient)" 
                           radius={[6, 6, 0, 0]} 
                           maxBarSize={36}
@@ -1116,15 +1134,15 @@ const Graphs: React.FC<GraphsProps> = ({
                   <div className="flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
                     <span className="font-semibold text-slate-700">
-                      Live reconciliations of sanctioned borrowings vs payments.
+                      {knText('Live reconciliations of sanctioned borrowings vs payments.')}
                     </span>
                   </div>
                   <div className="flex items-center gap-3 text-[11px] font-bold">
                     <span className="text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-md">
-                      Total Sanctioned: ₹{totalSanctionedSum.toLocaleString('en-IN')}
+                      {knText('Total Sanctioned')}: ₹{totalSanctionedSum.toLocaleString('en-IN')}
                     </span>
                     <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
-                      Total Repayments: ₹{totalRepaymentsSum.toLocaleString('en-IN')}
+                      {knText('Total Repayments')}: ₹{totalRepaymentsSum.toLocaleString('en-IN')}
                     </span>
                   </div>
                 </div>
@@ -1161,14 +1179,14 @@ const Graphs: React.FC<GraphsProps> = ({
                 <div>
                   <div className="flex items-center gap-2">
                     <h3 className="text-lg font-black text-slate-900 group-hover:text-sky-600 transition-colors">
-                      Member-wise Borrowed vs Repaid ({selectedYear})
+                      {knText('Member-wise Borrowed vs Repaid')} ({selectedYear})
                     </h3>
                     <span className="text-slate-400 group-hover:text-sky-600 transition-colors">
                       {collapsedGraphs['memberwise-borrowed-repaid'] ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
                     </span>
                   </div>
                   <p className="text-xs text-slate-500 font-medium mt-0.5">
-                    Member-wise principal borrowed vs repaid
+                    {knText('Member-wise principal borrowed vs repaid')}
                   </p>
                 </div>
               </div>
@@ -1177,17 +1195,17 @@ const Graphs: React.FC<GraphsProps> = ({
               <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center gap-1.5 px-3 py-1 bg-sky-50 text-sky-800 rounded-xl border border-sky-300 text-xs font-bold shadow-2xs">
                   <span className="w-2 h-2 rounded-full bg-sky-600" />
-                  <span>Borrowed: ₹{totalBorrowedSum.toLocaleString('en-IN')}</span>
+                  <span>{knText('Borrowed')}: ₹{totalBorrowedSum.toLocaleString('en-IN')}</span>
                 </div>
 
                 <div className="flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-800 rounded-xl border border-emerald-300 text-xs font-bold shadow-2xs">
                   <span className="w-2 h-2 rounded-full bg-emerald-600" />
-                  <span>Repaid: ₹{totalRepaidSum.toLocaleString('en-IN')}</span>
+                  <span>{knText('Repaid')}: ₹{totalRepaidSum.toLocaleString('en-IN')}</span>
                 </div>
 
                 <div className="flex items-center gap-1.5 px-3 py-1 bg-rose-50 text-rose-800 rounded-xl border border-rose-300 text-xs font-bold shadow-2xs">
                   <span className="w-2 h-2 rounded-full bg-rose-600" />
-                  <span>Outstanding: ₹{totalOutstandingSum.toLocaleString('en-IN')}</span>
+                  <span>{knText('Outstanding')}: ₹{totalOutstandingSum.toLocaleString('en-IN')}</span>
                 </div>
 
                 {isAdmin && (
@@ -1214,7 +1232,7 @@ const Graphs: React.FC<GraphsProps> = ({
                         });
                       } catch (err: any) {
                         console.error('Failed to export Memberwise Borrowed vs Repaid graph:', err);
-                        notify?.('error', 'Failed to export Excel report');
+                        notify?.('error', knText('Failed to export Excel report'));
                       } finally {
                         setExportingGraph(null);
                       }
@@ -1225,14 +1243,14 @@ const Graphs: React.FC<GraphsProps> = ({
                         ? "bg-slate-100 text-slate-400 cursor-not-allowed border border-slate-200"
                         : "bg-sky-600 hover:bg-sky-700 text-white shadow-sky-200 active:scale-95"
                     )}
-                    title="Export this chart and member loan records to Excel"
+                    title={knText('Export this chart and member loan records to Excel')}
                   >
                     {exportingGraph === 'memberwise-borrowed-repaid' ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
                       <FileSpreadsheet className="w-3.5 h-3.5" />
                     )}
-                    <span className="hidden sm:inline">Excel</span>
+                    <span className="hidden sm:inline">{knText('Excel')}</span>
                   </button>
                 )}
               </div>
@@ -1266,6 +1284,7 @@ const Graphs: React.FC<GraphsProps> = ({
                           dataKey="displayNameWithActive" 
                           stroke="#64748b" 
                           tick={{ fontSize: isAndroid ? 10 : 11, fill: '#334155', fontWeight: 600 }}
+                          tickFormatter={formatMemberWithCountTick}
                           tickLine={false}
                           axisLine={{ stroke: '#cbd5e1' }}
                           interval={0}
@@ -1290,9 +1309,9 @@ const Graphs: React.FC<GraphsProps> = ({
                               return (
                                 <div className="bg-white/95 backdrop-blur-xs p-3.5 rounded-2xl shadow-xl border border-slate-200 text-xs space-y-2 min-w-[240px]">
                                   <div className="font-bold text-slate-900 border-b border-slate-100 pb-1 flex items-center justify-between">
-                                    <span className="truncate max-w-[150px]">{d.name}</span>
+                                    <span className="truncate max-w-[150px]">{knName(d.name)}</span>
                                     <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-md bg-sky-100 text-sky-800 border border-sky-200">
-                                      {d.totalLoans} loan(s)
+                                      {d.totalLoans} {knText('loan(s)')}
                                     </span>
                                   </div>
 
@@ -1300,33 +1319,33 @@ const Graphs: React.FC<GraphsProps> = ({
                                     <div className="flex items-center justify-between gap-4">
                                       <span className="flex items-center gap-1.5 font-semibold text-slate-600">
                                         <span className="w-2.5 h-2.5 rounded-sm bg-sky-600 inline-block" />
-                                        Total Borrowed:
+                                        {knText('Total Borrowed')}:
                                       </span>
                                       <span className="font-bold text-sky-700 text-sm">
                                         ₹{d.borrowed.toLocaleString('en-IN')}
                                       </span>
                                     </div>
                                     <div className="text-[10px] text-slate-400 pl-4">
-                                      {d.activeLoans} active, {d.closedLoans} closed loan(s)
+                                      {d.activeLoans} {knText('active')}, {d.closedLoans} {knText('closed loan(s)')}
                                     </div>
 
                                     <div className="flex items-center justify-between gap-4 pt-1">
                                       <span className="flex items-center gap-1.5 font-semibold text-slate-600">
                                         <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block" />
-                                        Total Repaid:
+                                        {knText('Total Repaid')}:
                                       </span>
                                       <span className="font-bold text-emerald-700 text-sm">
                                         ₹{d.totalRepaid.toLocaleString('en-IN')}
                                       </span>
                                     </div>
                                     <div className="text-[10px] text-slate-400 pl-4">
-                                      Principal: ₹{d.repaidPrincipal.toLocaleString('en-IN')} • Interest: ₹{d.interestPaid.toLocaleString('en-IN')}
+                                      {knText('Principal')}: ₹{d.repaidPrincipal.toLocaleString('en-IN')} • {knText('Interest')}: ₹{d.interestPaid.toLocaleString('en-IN')}
                                     </div>
 
                                     <div className="flex items-center justify-between gap-4 pt-1 border-t border-slate-100">
                                       <span className="flex items-center gap-1.5 font-semibold text-slate-600">
                                         <span className="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block" />
-                                        Outstanding Due:
+                                        {knText('Outstanding Due')}:
                                       </span>
                                       <span className="font-bold text-rose-700 text-sm">
                                         ₹{d.balancePrincipal.toLocaleString('en-IN')}
@@ -1347,7 +1366,7 @@ const Graphs: React.FC<GraphsProps> = ({
 
                         <Bar 
                           dataKey="borrowed" 
-                          name="Total Borrowed (₹)" 
+                          name={knText('Total Borrowed (₹)')} 
                           fill="url(#borrowedGradient)" 
                           radius={[6, 6, 0, 0]} 
                           maxBarSize={36}
@@ -1362,7 +1381,7 @@ const Graphs: React.FC<GraphsProps> = ({
 
                         <Bar 
                           dataKey="totalRepaid" 
-                          name="Total Repaid (₹)" 
+                          name={knText('Total Repaid (₹)')} 
                           fill="url(#memberRepaidGradient)" 
                           radius={[6, 6, 0, 0]} 
                           maxBarSize={36}
@@ -1384,18 +1403,18 @@ const Graphs: React.FC<GraphsProps> = ({
                   <div className="flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
                     <span className="font-semibold text-slate-700">
-                      Member-level audit comparing disbursed principal with total repayments collected.
+                      {knText('Member-level audit comparing disbursed principal with total repayments collected.')}
                     </span>
                   </div>
                   <div className="flex items-center gap-3 text-[11px] font-bold">
                     <span className="text-sky-700 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-md">
-                      Total Borrowed: ₹{totalBorrowedSum.toLocaleString('en-IN')}
+                      {knText('Total Borrowed')}: ₹{totalBorrowedSum.toLocaleString('en-IN')}
                     </span>
                     <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
-                      Total Repaid: ₹{totalRepaidSum.toLocaleString('en-IN')}
+                      {knText('Total Repaid')}: ₹{totalRepaidSum.toLocaleString('en-IN')}
                     </span>
                     <span className="text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md">
-                      Net Outstanding: ₹{totalOutstandingSum.toLocaleString('en-IN')}
+                      {knText('Net Outstanding')}: ₹{totalOutstandingSum.toLocaleString('en-IN')}
                     </span>
                   </div>
                 </div>
@@ -1432,14 +1451,14 @@ const Graphs: React.FC<GraphsProps> = ({
                 <div>
                   <div className="flex items-center gap-2">
                     <h3 className="text-lg font-black text-slate-900 group-hover:text-violet-600 transition-colors">
-                      Member-wise Loan Disbursements by Month ({selectedYear})
+                      {knText('Member-wise Loan Disbursements by Month')} ({selectedYear})
                     </h3>
                     <span className="text-slate-400 group-hover:text-violet-600 transition-colors">
                       {collapsedGraphs['member-disbursements'] ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
                     </span>
                   </div>
                   <p className="text-xs text-slate-500 font-medium mt-0.5">
-                    Monthly disbursements &amp; loan portfolio
+                    {knText('Monthly disbursements & loan portfolio')}
                   </p>
                 </div>
               </div>
@@ -1448,12 +1467,12 @@ const Graphs: React.FC<GraphsProps> = ({
               <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center gap-1.5 px-3 py-1 bg-violet-50 text-violet-800 rounded-xl border border-violet-300 text-xs font-bold shadow-2xs">
                   <span className="w-2 h-2 rounded-full bg-violet-600" />
-                  <span>Disbursed: ₹{totalDisbursedFiltered.toLocaleString('en-IN')}</span>
+                  <span>{knText('Disbursed')}: ₹{totalDisbursedFiltered.toLocaleString('en-IN')}</span>
                 </div>
 
                 <div className="flex items-center gap-1.5 px-3 py-1 bg-slate-50 text-slate-800 rounded-xl border border-slate-300 text-xs font-bold shadow-2xs">
                   <span className="w-2 h-2 rounded-full bg-slate-600" />
-                  <span>Loans: {filteredMemberLoansByMonth.length}</span>
+                  <span>{knText('Loans')}: {filteredMemberLoansByMonth.length}</span>
                 </div>
 
                 {isAdmin && (
@@ -1481,7 +1500,7 @@ const Graphs: React.FC<GraphsProps> = ({
                         });
                       } catch (err: any) {
                         console.error('Failed to export Member Disbursements graph:', err);
-                        notify?.('error', 'Failed to export Excel report');
+                        notify?.('error', knText('Failed to export Excel report'));
                       } finally {
                         setExportingGraph(null);
                       }
@@ -1492,14 +1511,14 @@ const Graphs: React.FC<GraphsProps> = ({
                         ? "bg-slate-100 text-slate-400 cursor-not-allowed border border-slate-200"
                         : "bg-violet-600 hover:bg-violet-700 text-white shadow-violet-200 active:scale-95"
                     )}
-                    title="Export this chart and monthly disbursement records to Excel"
+                    title={knText('Export this chart and monthly disbursement records to Excel')}
                   >
                     {exportingGraph === 'member-disbursements' ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
                       <FileSpreadsheet className="w-3.5 h-3.5" />
                     )}
-                    <span className="hidden sm:inline">Excel</span>
+                    <span className="hidden sm:inline">{knText('Excel')}</span>
                   </button>
                 )}
               </div>
@@ -1520,7 +1539,7 @@ const Graphs: React.FC<GraphsProps> = ({
                           : "bg-slate-100 hover:bg-slate-200 text-slate-700"
                       )}
                     >
-                      All Months ({memberLoansByMonth.length})
+                      {knText('All Months')} ({memberLoansByMonth.length})
                     </button>
                     {loansGroupedByMonth.map(g => (
                       <button
@@ -1534,7 +1553,7 @@ const Graphs: React.FC<GraphsProps> = ({
                             : "bg-slate-100 hover:bg-slate-200 text-slate-700"
                         )}
                       >
-                        <span>{g.monthLabel}</span>
+                        <span>{knText(g.monthLabel)}</span>
                         <span className={cn(
                           "text-[10px] px-1.5 py-0.2 rounded-full",
                           selectedLoanMonthFilter === g.monthLabel ? "bg-white/20 text-white" : "bg-slate-200 text-slate-700"
@@ -1572,6 +1591,7 @@ const Graphs: React.FC<GraphsProps> = ({
                           dataKey="displayNameWithMonth" 
                           stroke="#64748b" 
                           tick={{ fontSize: isAndroid ? 10 : 11, fill: '#334155', fontWeight: 600 }}
+                          tickFormatter={formatMemberWithMonthTick}
                           tickLine={false}
                           axisLine={{ stroke: '#cbd5e1' }}
                           interval={0}
@@ -1597,22 +1617,22 @@ const Graphs: React.FC<GraphsProps> = ({
                               return (
                                 <div className="bg-white/95 backdrop-blur-xs p-3.5 rounded-2xl shadow-xl border border-slate-200 text-xs space-y-2 min-w-[220px]">
                                   <div className="font-bold text-slate-900 border-b border-slate-100 pb-1 flex items-center justify-between">
-                                    <span>{d.memberName}</span>
+                                    <span>{knName(d.memberName)}</span>
                                     <span className={cn(
                                       "text-[10px] font-extrabold px-1.5 py-0.5 rounded-md border",
                                       isPaid ? "bg-emerald-50 text-emerald-800 border-emerald-200" : "bg-violet-50 text-violet-800 border-violet-200"
                                     )}>
-                                      {isPaid ? "Closed / Repaid" : "Active Loan"}
+                                      {isPaid ? knText('Closed / Repaid') : knText('Active Loan')}
                                     </span>
                                   </div>
 
                                   <div className="space-y-1 pt-1">
                                     <div className="flex items-center justify-between gap-4">
-                                      <span className="font-semibold text-slate-600">Disbursal Month:</span>
-                                      <span className="font-bold text-slate-900">{d.monthLabel}</span>
+                                      <span className="font-semibold text-slate-600">{knText('Disbursal Month')}:</span>
+                                      <span className="font-bold text-slate-900">{knText(d.monthLabel)}</span>
                                     </div>
                                     <div className="flex items-center justify-between gap-4">
-                                      <span className="font-semibold text-slate-600">Disbursed Principal:</span>
+                                      <span className="font-semibold text-slate-600">{knText('Disbursed Principal')}:</span>
                                       <span className="font-bold text-violet-700 text-sm">₹{d.amount.toLocaleString('en-IN')}</span>
                                     </div>
                                   </div>
@@ -1625,7 +1645,7 @@ const Graphs: React.FC<GraphsProps> = ({
 
                         <Bar 
                           dataKey="amount" 
-                          name="Disbursed Principal (₹)" 
+                          name={knText('Disbursed Principal (₹)')} 
                           radius={[6, 6, 0, 0]} 
                           maxBarSize={42}
                         >
@@ -1652,19 +1672,19 @@ const Graphs: React.FC<GraphsProps> = ({
                   <div className="flex items-center gap-4">
                     <div className="flex items-center gap-1.5">
                       <span className="w-2.5 h-2.5 rounded-sm bg-violet-600" />
-                      <span className="font-semibold text-slate-700">Active Loan Disbursed</span>
+                      <span className="font-semibold text-slate-700">{knText('Active Loan Disbursed')}</span>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500" />
-                      <span className="font-semibold text-slate-700">Closed / Repaid Loan</span>
+                      <span className="font-semibold text-slate-700">{knText('Closed / Repaid Loan')}</span>
                     </div>
                   </div>
                   <div className="flex items-center gap-3 text-[11px] font-bold">
                     <span className="text-violet-700 bg-violet-50 border border-violet-200 px-2 py-0.5 rounded-md">
-                      Filtered Total: ₹{totalDisbursedFiltered.toLocaleString('en-IN')}
+                      {knText('Filtered Total')}: ₹{totalDisbursedFiltered.toLocaleString('en-IN')}
                     </span>
                     <span className="text-slate-700 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded-md">
-                      Total Loans: {filteredMemberLoansByMonth.length}
+                      {knText('Total Loans')}: {filteredMemberLoansByMonth.length}
                     </span>
                   </div>
                 </div>
@@ -1701,14 +1721,14 @@ const Graphs: React.FC<GraphsProps> = ({
                 <div>
                   <div className="flex items-center gap-2">
                     <h3 className="text-lg font-black text-slate-900 group-hover:text-slate-800 transition-colors">
-                      Financial Health & Liquidity Overview ({selectedYear})
+                      {knText('Financial Health & Liquidity Overview')} ({selectedYear})
                     </h3>
                     <span className="text-slate-400 group-hover:text-slate-800 transition-colors">
                       {collapsedGraphs['financial-health'] ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
                     </span>
                   </div>
                   <p className="text-xs text-slate-500 font-medium mt-0.5">
-                    Capital reserves, loans &amp; liquid balance
+                    {knText('Capital reserves, loans & liquid balance')}
                   </p>
                 </div>
               </div>
@@ -1717,17 +1737,17 @@ const Graphs: React.FC<GraphsProps> = ({
               <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center gap-1.5 px-3 py-1 bg-indigo-50 dark:bg-indigo-950/80 text-indigo-800 dark:text-indigo-200 rounded-xl border border-indigo-300 dark:border-indigo-700 text-xs font-bold shadow-2xs">
                   <span className="w-2 h-2 rounded-full bg-indigo-600 shrink-0" />
-                  <span>Group Funds: ₹{financialHealthData.totalGroupFunds.toLocaleString('en-IN')}</span>
+                  <span>{knText('Group Funds')}: ₹{financialHealthData.totalGroupFunds.toLocaleString('en-IN')}</span>
                 </div>
 
                 <div className="flex items-center gap-1.5 px-3 py-1 bg-amber-50 dark:bg-amber-950/80 text-amber-800 dark:text-amber-200 rounded-xl border border-amber-300 dark:border-amber-700 text-xs font-bold shadow-2xs">
                   <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
-                  <span>Interest Received: ₹{financialHealthData.paidInterestInYear.toLocaleString('en-IN')}</span>
+                  <span>{knText('Interest Received')}: ₹{financialHealthData.paidInterestInYear.toLocaleString('en-IN')}</span>
                 </div>
 
                 <div className="flex items-center gap-1.5 px-3 py-1 bg-cyan-50 dark:bg-cyan-950/80 text-cyan-800 dark:text-cyan-200 rounded-xl border border-cyan-300 dark:border-cyan-700 text-xs font-bold shadow-2xs">
                   <span className="w-2 h-2 rounded-full bg-cyan-600 shrink-0" />
-                  <span>Available: ₹{financialHealthData.availableBalance.toLocaleString('en-IN')}</span>
+                  <span>{knText('Available')}: ₹{financialHealthData.availableBalance.toLocaleString('en-IN')}</span>
                 </div>
 
                 {isAdmin && (
@@ -1754,7 +1774,7 @@ const Graphs: React.FC<GraphsProps> = ({
                         });
                       } catch (err: any) {
                         console.error('Failed to export Financial Health graph:', err);
-                        notify?.('error', 'Failed to export Excel report');
+                        notify?.('error', knText('Failed to export Excel report'));
                       } finally {
                         setExportingGraph(null);
                       }
@@ -1765,14 +1785,14 @@ const Graphs: React.FC<GraphsProps> = ({
                         ? "bg-slate-100 text-slate-400 cursor-not-allowed border border-slate-200"
                         : "bg-slate-800 hover:bg-slate-900 text-white shadow-slate-200 active:scale-95"
                     )}
-                    title="Export this chart and financial health metrics to Excel"
+                    title={knText('Export this chart and financial health metrics to Excel')}
                   >
                     {exportingGraph === 'financial-health' ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
                       <FileSpreadsheet className="w-3.5 h-3.5" />
                     )}
-                    <span className="hidden sm:inline">Excel</span>
+                    <span className="hidden sm:inline">{knText('Excel')}</span>
                   </button>
                 )}
               </div>
@@ -1821,6 +1841,7 @@ const Graphs: React.FC<GraphsProps> = ({
                           dataKey="category" 
                           stroke="#64748b" 
                           tick={{ fontSize: isAndroid ? 10 : 11, fill: '#334155', fontWeight: 600 }}
+                          tickFormatter={(val) => knText(String(val))}
                           tickLine={false}
                           axisLine={{ stroke: '#cbd5e1' }}
                         />
@@ -1841,13 +1862,13 @@ const Graphs: React.FC<GraphsProps> = ({
                               return (
                                 <div className="bg-white/95 dark:bg-slate-800 dark:border-slate-600 backdrop-blur-xs p-3.5 rounded-2xl shadow-xl border border-slate-200 text-xs space-y-2 min-w-[240px]">
                                   <div className="font-bold text-slate-900 dark:text-white border-b border-slate-100 dark:border-slate-700 pb-1 flex items-center justify-between">
-                                    <span>{d.category}</span>
-                                    <span className="text-[10px] text-slate-400 dark:text-slate-400 font-normal">{d.subtitle}</span>
+                                    <span>{knText(d.category)}</span>
+                                    <span className="text-[10px] text-slate-400 dark:text-slate-400 font-normal">{knText(d.subtitle)}</span>
                                   </div>
 
                                   <div className="space-y-1.5 pt-1">
                                     <div className="flex items-center justify-between gap-4">
-                                      <span className="font-semibold text-slate-600 dark:text-slate-300">Total Bar Amount:</span>
+                                      <span className="font-semibold text-slate-600 dark:text-slate-300">{knText('Total Bar Amount')}:</span>
                                       <span className="font-bold text-slate-900 dark:text-white text-sm">₹{d.totalAmount.toLocaleString('en-IN')}</span>
                                     </div>
                                     {d.interestAmount > 0 && (
@@ -1855,14 +1876,14 @@ const Graphs: React.FC<GraphsProps> = ({
                                         <div className="flex items-center justify-between gap-4 text-[11px]">
                                           <span className="flex items-center gap-1.5 text-indigo-700 dark:text-indigo-300 font-semibold">
                                             <span className="w-2 h-2 rounded-full bg-indigo-600 shrink-0" />
-                                            Member Contributions:
+                                            {knText('Member Contributions')}:
                                           </span>
                                           <span className="font-bold text-indigo-900 dark:text-indigo-200">₹{d.baseAmount.toLocaleString('en-IN')}</span>
                                         </div>
                                         <div className="flex items-center justify-between gap-4 text-[11px]">
                                           <span className="flex items-center gap-1.5 text-amber-700 dark:text-amber-300 font-semibold">
                                             <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
-                                            Interest Received (0.5%):
+                                            {knText('Interest Received (0.5%)')}:
                                           </span>
                                           <span className="font-bold text-amber-900 dark:text-amber-200">+₹{d.interestAmount.toLocaleString('en-IN')}</span>
                                         </div>
@@ -1879,7 +1900,7 @@ const Graphs: React.FC<GraphsProps> = ({
                         {/* Financial Health Bars with top amount labels on all bar tips */}
                         <Bar 
                           dataKey="totalAmount" 
-                          name="Total Amount (₹)" 
+                          name={knText('Total Amount (₹)')} 
                           radius={[6, 6, 0, 0]} 
                           maxBarSize={56}
                         >
@@ -1908,15 +1929,15 @@ const Graphs: React.FC<GraphsProps> = ({
                   <div className="flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-slate-800 dark:bg-slate-200 animate-pulse shrink-0" />
                     <span className="font-semibold text-slate-700 dark:text-slate-200">
-                      Unrestricted liquidity pool: Available balance equals total group savings minus current outstanding borrowings.
+                      {knText('Unrestricted liquidity pool: Available balance equals total group savings minus current outstanding borrowings.')}
                     </span>
                   </div>
                   <div className="flex items-center gap-3 text-[11px] font-bold">
                     <span className="text-cyan-700 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950/70 border border-cyan-200 dark:border-cyan-800 px-2 py-0.5 rounded-md">
-                      Net Liquidity: ₹{financialHealthData.availableBalance.toLocaleString('en-IN')}
+                      {knText('Net Liquidity')}: ₹{financialHealthData.availableBalance.toLocaleString('en-IN')}
                     </span>
                     <span className="text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/70 border border-rose-200 dark:border-rose-800 px-2 py-0.5 rounded-md">
-                      Active Borrowings: ₹{financialHealthData.outstandingLoans.toLocaleString('en-IN')}
+                      {knText('Active Borrowings')}: ₹{financialHealthData.outstandingLoans.toLocaleString('en-IN')}
                     </span>
                   </div>
                 </div>

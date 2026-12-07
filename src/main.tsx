@@ -2,6 +2,7 @@ import { Component, ErrorInfo, ReactNode, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { AppPreferencesProvider } from './lib/i18n';
 
 console.log("Main entry point loading...");
 
@@ -126,7 +127,9 @@ if ('serviceWorker' in navigator) {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <RootErrorBoundary>
-      <App />
+      <AppPreferencesProvider>
+        <App />
+      </AppPreferencesProvider>
     </RootErrorBoundary>
   </StrictMode>
 );

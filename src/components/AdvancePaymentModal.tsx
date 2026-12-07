@@ -18,6 +18,7 @@ import {
 import { format } from 'date-fns';
 import { UserProfile, Loan, LoanPayment, Contribution } from '../types';
 import { cn } from '../lib/utils';
+import { useAppPreferences } from '../lib/i18n';
 
 interface AdvancePaymentModalProps {
   isOpen: boolean;
@@ -80,6 +81,7 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
   onConfirmLoanAdvance,
   onConfirmBothAdvance
 }) => {
+  const { knText, knName } = useAppPreferences();
   // Target Member selection
   const [selectedUserId, setSelectedUserId] = useState<string>(() => {
     if (initialUserId) return initialUserId;
@@ -428,14 +430,14 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h3 className="text-base sm:text-lg font-black text-slate-900 truncate">
-                  Multi-Month Advance Payment
+                  {knText('Multi-Month Advance Payment')}
                 </h3>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-100 text-indigo-800 border border-indigo-200">
-                  Consolidated
+                  {knText('Consolidated')}
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 font-medium truncate mt-0.5">
-                Pay 3, 6, 12 months ahead with automatic forward allocation
+                {knText('Pay 3, 6, 12 months ahead with automatic forward allocation')}
               </p>
             </div>
           </div>
@@ -443,7 +445,7 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
             type="button"
             onClick={onClose}
             className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer shrink-0"
-            title="Close"
+            title={knText('Close')}
           >
             <X className="w-5 h-5" />
           </button>
@@ -455,7 +457,7 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
           {isAdmin && (
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                Select Member
+                {knText('Select Member')}
               </label>
               <select
                 value={selectedUserId}
@@ -467,7 +469,7 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
               >
                 {allUsers.filter(u => u.email?.toLowerCase() !== 'unnati.finance2026@gmail.com').map((u, idx) => (
                   <option key={`adv-user-opt-${u.uid || u.email || idx}`} value={u.uid || u.email}>
-                    {u.displayName || u.email} {u.phoneNumber ? `(${u.phoneNumber})` : ''}
+                    {u.displayName ? knName(u.displayName) : u.email} {u.phoneNumber ? `(${u.phoneNumber})` : ''}
                   </option>
                 ))}
               </select>
@@ -477,7 +479,7 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
           {/* Payment Stream Selector */}
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              Payment Stream
+              {knText('Payment Stream')}
             </label>
             <div className={cn("grid gap-2", targetLoan ? "grid-cols-3" : "grid-cols-1")}>
               <button
@@ -494,8 +496,8 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
                   <Wallet className={cn("w-4 h-4", paymentStream === 'contribution' ? "text-indigo-600" : "text-slate-400")} />
                   {paymentStream === 'contribution' && <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600" />}
                 </div>
-                <span className="text-xs font-black block">Monthly Contribution</span>
-                <span className="text-[10px] text-slate-500 font-semibold mt-0.5">₹1,000 / month</span>
+                <span className="text-xs font-black block">{knText('Monthly Contribution')}</span>
+                <span className="text-[10px] text-slate-500 font-semibold mt-0.5">₹1,000 / {knText('month')}</span>
               </button>
 
               {targetLoan && (
@@ -514,8 +516,8 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
                       <CreditCard className={cn("w-4 h-4", paymentStream === 'loan' ? "text-purple-600" : "text-slate-400")} />
                       {paymentStream === 'loan' && <CheckCircle2 className="w-3.5 h-3.5 text-purple-600" />}
                     </div>
-                    <span className="text-xs font-black block">Loan EMI Advance</span>
-                    <span className="text-[10px] text-slate-500 font-semibold mt-0.5">₹5,000 + 0.5% Int</span>
+                    <span className="text-xs font-black block">{knText('Loan EMI Advance')}</span>
+                    <span className="text-[10px] text-slate-500 font-semibold mt-0.5">₹5,000 + 0.5% {knText('Int')}</span>
                   </button>
 
                   <button
@@ -532,8 +534,8 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
                       <Zap className={cn("w-4 h-4", paymentStream === 'both' ? "text-emerald-600" : "text-slate-400")} />
                       {paymentStream === 'both' && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
                     </div>
-                    <span className="text-xs font-black block">Both (Combined)</span>
-                    <span className="text-[10px] text-slate-500 font-semibold mt-0.5">Contrib + Loan EMI</span>
+                    <span className="text-xs font-black block">{knText('Both (Combined)')}</span>
+                    <span className="text-[10px] text-slate-500 font-semibold mt-0.5">{knText('Contrib + Loan EMI')}</span>
                   </button>
                 </>
               )}
@@ -544,10 +546,10 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-bold text-slate-700">
-                Quick Presets
+                {knText('Quick Presets')}
               </label>
               <span className="text-[10.5px] font-semibold text-slate-400">
-                1-tap period selection
+                {knText('1-tap period selection')}
               </span>
             </div>
             <div className="grid grid-cols-4 gap-2">
@@ -556,28 +558,28 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
                 onClick={() => applyPreset(3)}
                 className="py-2 px-2 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-300 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all text-center cursor-pointer active:scale-95"
               >
-                Next 3 Mos
+                {knText('Next 3 Mos')}
               </button>
               <button
                 type="button"
                 onClick={() => applyPreset(6)}
                 className="py-2 px-2 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-300 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all text-center cursor-pointer active:scale-95"
               >
-                Next 6 Mos
+                {knText('Next 6 Mos')}
               </button>
               <button
                 type="button"
                 onClick={() => applyPreset(12)}
                 className="py-2 px-2 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-300 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all text-center cursor-pointer active:scale-95"
               >
-                Next 12 Mos
+                {knText('Next 12 Mos')}
               </button>
               <button
                 type="button"
                 onClick={selectAllUnpaid}
                 className="py-2 px-2 bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-300 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all text-center cursor-pointer active:scale-95"
               >
-                Select Unpaid
+                {knText('Select Unpaid')}
               </button>
             </div>
           </div>
@@ -586,7 +588,7 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-bold text-slate-700">
-                Pick Specific Months ({selectedMonthKeys.length} Selected)
+                {knText('Pick Specific Months')} ({selectedMonthKeys.length} {knText('Selected')})
               </label>
               {selectedMonthKeys.length > 0 && (
                 <button
@@ -594,7 +596,7 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
                   onClick={() => setSelectedMonthKeys([])}
                   className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
                 >
-                  Clear Selection
+                  {knText('Clear Selection')}
                 </button>
               )}
             </div>
@@ -621,15 +623,15 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
                   >
                     <div className="min-w-0 pr-1">
                       <span className="font-extrabold text-xs block leading-tight truncate">
-                        {m.label}
+                        {knText(m.label)}
                       </span>
                       <span className={cn(
                         "text-[10px] font-semibold block leading-tight mt-0.5",
                         isSelected ? "text-indigo-100" : "text-slate-400"
                       )}>
-                        {disabled ? "Settled" : (
+                        {disabled ? knText("Settled") : (
                           paymentStream === 'contribution' ? "₹1,000" :
-                          paymentStream === 'loan' ? "₹5,000+EMI" : "Contrib+EMI"
+                          paymentStream === 'loan' ? `₹5,000+${knText('EMI')}` : knText("Contrib+EMI")
                         )}
                       </span>
                     </div>
@@ -659,18 +661,18 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
               <div className="flex items-center justify-between">
                 <div>
                   <span className="text-[10px] font-black uppercase tracking-wider text-indigo-700 block">
-                    Advance Coverage Span
+                    {knText('Advance Coverage Span')}
                   </span>
                   <span className="text-sm font-black text-slate-900">
-                    {advanceSpanText}
+                    {knText(advanceSpanText)}
                   </span>
                 </div>
                 <div className="text-right">
                   <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
-                    Total Selected
+                    {knText('Total Selected')}
                   </span>
                   <span className="text-sm font-black text-indigo-600">
-                    {selectedMonthKeys.length} Months
+                    {selectedMonthKeys.length} {knText('Months')}
                   </span>
                 </div>
               </div>
@@ -679,7 +681,7 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
               <div className="pt-2 border-t border-indigo-100/90 space-y-1.5 text-xs">
                 {paymentStream !== 'loan' && (
                   <div className="flex justify-between items-center text-slate-700">
-                    <span>Monthly Contributions ({selectedMonthKeys.length} × ₹1,000):</span>
+                    <span>{knText('Monthly Contributions')} ({selectedMonthKeys.length} × ₹1,000):</span>
                     <span className="font-mono font-bold tabular-nums">
                       ₹{contribBreakdown.totalAmount.toLocaleString('en-IN')}
                     </span>
@@ -689,13 +691,13 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
                 {paymentStream !== 'contribution' && (
                   <>
                     <div className="flex justify-between items-center text-slate-700">
-                      <span>Loan Principal Recovery ({loanBreakdown.list.length} Months):</span>
+                      <span>{knText('Loan Principal Recovery')} ({loanBreakdown.list.length} {knText('Months')}):</span>
                       <span className="font-mono font-bold tabular-nums">
                         ₹{loanBreakdown.totalPrincipal.toLocaleString('en-IN')}
                       </span>
                     </div>
                     <div className="flex justify-between items-center text-slate-700">
-                      <span>Estimated Loan Interest (0.5% Reducing):</span>
+                      <span>{knText('Estimated Loan Interest')} (0.5% {knText('Reducing')}):</span>
                       <span className="font-mono font-bold text-emerald-700 tabular-nums">
                         +₹{loanBreakdown.totalInterest.toLocaleString('en-IN')}
                       </span>
@@ -704,7 +706,7 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
                 )}
 
                 <div className="pt-2 border-t border-slate-200 flex justify-between items-center text-sm font-black text-slate-900">
-                  <span>Grand Total Payable:</span>
+                  <span>{knText('Grand Total Payable:')}</span>
                   <span className="text-lg font-black text-indigo-600 font-mono tabular-nums">
                     ₹{totalPayableAmount.toLocaleString('en-IN')}
                   </span>
@@ -717,7 +719,7 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Payment Date
+                {knText('Payment Date')}
               </label>
               <input
                 type="date"
@@ -729,7 +731,7 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Payment Mode
+                {knText('Payment Mode')}
               </label>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -743,7 +745,7 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
                   )}
                 >
                   <Zap className="w-3.5 h-3.5 fill-current" />
-                  <span>Online / UPI</span>
+                  <span>{knText('Online / UPI')}</span>
                 </button>
                 <button
                   type="button"
@@ -756,7 +758,7 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
                   )}
                 >
                   <Banknote className="w-3.5 h-3.5" />
-                  <span>Cash</span>
+                  <span>{knText('Cash')}</span>
                 </button>
               </div>
             </div>
@@ -771,7 +773,7 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
             disabled={isSubmitting}
             className="flex-1 py-3 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
           >
-            Cancel
+            {knText('Cancel')}
           </button>
 
           <button
@@ -783,13 +785,13 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
             {isSubmitting ? (
               <>
                 <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                <span>Recording Advance...</span>
+                <span>{knText('Recording Advance...')}</span>
               </>
             ) : (
               <>
                 <CheckCircle2 className="w-4 h-4 text-white" />
                 <span>
-                  Confirm Advance (₹{totalPayableAmount.toLocaleString('en-IN')})
+                  {knText('Confirm Advance')} (₹{totalPayableAmount.toLocaleString('en-IN')})
                 </span>
               </>
             )}

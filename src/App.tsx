@@ -144,6 +144,9 @@ import Graphs from './components/Graphs';
 import { ReportsTab, type ReportId } from './components/ReportsTab';
 import { MonthWiseLoanBreakdown } from './components/MonthWiseLoanBreakdown';
 import { MobileQuickSort } from './components/MobileQuickSort';
+import { FaqFooterSection } from './components/FaqFooterSection';
+import { DisplayControls } from './components/DisplayControls';
+import { useAppPreferences } from './lib/i18n';
 import { format } from 'date-fns';
 import { 
   cn, 
@@ -614,6 +617,7 @@ function ErrorBoundary({ error }: { error: string }) {
 const LOGO_SRC = "/brand-unnati-official.png?v=5000";
 
 export default function App() {
+  const { t, isKn } = useAppPreferences();
   const isMobileApp = useMemo(() => {
     return Capacitor.isNativePlatform();
   }, []);
@@ -9466,10 +9470,11 @@ ${scheduleHighlights}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-6 relative"
+            className="min-h-screen bg-slate-50 flex flex-col items-center px-4 sm:px-6 pt-16 pb-6 relative"
           >
-            {/* Top-Right Theme Switcher on Login Screen */}
-            <div className="absolute top-4 right-4 sm:top-6 sm:right-6 z-20">
+            {/* Top-Right Accessibility (A-/A+, Language) & Theme Switcher on Login Screen */}
+            <div className="absolute top-3 right-3 left-3 sm:left-auto sm:top-6 sm:right-6 z-20 flex flex-wrap items-center justify-end gap-2">
+              <DisplayControls />
               <div className="flex items-center bg-white dark:bg-slate-800 p-1 rounded-2xl border border-slate-200/90 dark:border-slate-700 shadow-sm">
                 <button
                   type="button"
@@ -9484,7 +9489,7 @@ ${scheduleHighlights}
                   aria-label="Switch to Light Theme"
                 >
                   <Sun className={cn("w-4 h-4", theme === 'light' ? "text-amber-500 fill-amber-500/20" : "text-slate-400")} />
-                  <span className="hidden sm:inline text-[11px] font-black">Light</span>
+                  <span className="hidden sm:inline text-[11px] font-black">{t('light')}</span>
                 </button>
                 <button
                   type="button"
@@ -9499,10 +9504,11 @@ ${scheduleHighlights}
                   aria-label="Switch to Dark Theme"
                 >
                   <Moon className={cn("w-4 h-4", theme === 'dark' ? "text-indigo-400 fill-indigo-400/20" : "text-slate-400")} />
-                  <span className="hidden sm:inline text-[11px] font-black">Dark</span>
+                  <span className="hidden sm:inline text-[11px] font-black">{t('dark')}</span>
                 </button>
               </div>
             </div>
+            <div className="w-full flex-1 flex items-center justify-center py-4 sm:py-8">
             <motion.div 
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
@@ -9526,7 +9532,7 @@ ${scheduleHighlights}
               </div>
               
               <h1 className={cn("text-4xl font-black text-gray-900 dark:text-white mb-2 tracking-tighter", isMobileVisual && "text-3xl")}>UNNATI</h1>
-              <p className="text-slate-500 dark:text-slate-400 mb-8 font-medium">Financial Prosperity Through Community Savings.</p>
+              <p className="text-slate-500 dark:text-slate-400 mb-8 font-medium">{t('brandTagline')}</p>
               
               {isInAppBrowser && isIOS && (
                 <div className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-2xl text-left text-xs text-amber-900 space-y-1">
@@ -9550,7 +9556,7 @@ ${scheduleHighlights}
                       : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                   )}
                 >
-                  Google
+                  {t('googleTab')}
                 </button>
                 <button 
                   onClick={() => setLoginMethod('password')}
@@ -9561,7 +9567,7 @@ ${scheduleHighlights}
                       : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                   )}
                 >
-                  Password
+                  {t('passwordTab')}
                 </button>
               </div>
 
@@ -9632,12 +9638,12 @@ ${scheduleHighlights}
                           transition={{ repeat: Infinity, duration: 1, ease: "linear" }}
                           className="w-5 h-5 border-2 border-white border-t-transparent rounded-full"
                         />
-                        <span>Signing in...</span>
+                        <span>{t('signingIn')}</span>
                       </>
                     ) : (
                       <>
                         <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" className="w-6 h-6 bg-white rounded-full p-1" alt="Google" />
-                        <span>{popupBlocked ? "Retry Google Sign-In" : "Continue with Google"}</span>
+                        <span>{popupBlocked ? t('retryGoogle') : t('continueGoogle')}</span>
                       </>
                     )}
                   </button>
@@ -9656,23 +9662,23 @@ ${scheduleHighlights}
               ) : (
                 <form onSubmit={handlePasswordLogin} className="space-y-4 text-left">
                   <div>
-                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-300 uppercase mb-1 ml-1">Username</label>
+                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-300 uppercase mb-1 ml-1">{t('usernameLabel')}</label>
                     <input 
                       type="text"
                       value={credentials.username}
                       onChange={(e) => setCredentials({...credentials, username: e.target.value})}
                       className="w-full p-4 bg-slate-50 dark:bg-slate-950/80 rounded-2xl border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-indigo-500 outline-none"
-                      placeholder="Enter username"
+                      placeholder={t('usernamePlaceholder')}
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-300 uppercase mb-1 ml-1">Password</label>
+                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-300 uppercase mb-1 ml-1">{t('passwordLabel')}</label>
                     <input 
                       type="password"
                       value={credentials.password}
                       onChange={(e) => setCredentials({...credentials, password: e.target.value})}
                       className="w-full p-4 bg-slate-50 dark:bg-slate-950/80 rounded-2xl border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-indigo-500 outline-none"
-                      placeholder="Enter password"
+                      placeholder={t('passwordPlaceholder')}
                     />
                   </div>
                   <button 
@@ -9690,9 +9696,9 @@ ${scheduleHighlights}
                           transition={{ repeat: Infinity, duration: 1, ease: "linear" }}
                           className="w-5 h-5 border-2 border-white border-t-transparent rounded-full"
                         />
-                        Logging in...
+                        {t('loggingIn')}
                       </>
-                    ) : 'Login'}
+                    ) : t('loginBtn')}
                   </button>
 
                   {showInitButton && (
@@ -9708,7 +9714,7 @@ ${scheduleHighlights}
               )}
               
               <div className="mt-8 pt-8 border-t border-gray-100 text-sm text-gray-400">
-                Monthly contribution: ₹1,000 before 10th
+                {t('loginMonthlyRule')}
               </div>
 
               {isIOS && !isStandalone && (
@@ -9718,10 +9724,20 @@ ${scheduleHighlights}
                   className="w-full mt-4 py-2.5 px-3 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 border border-slate-200 transition-all cursor-pointer shadow-xs"
                 >
                   <Share2 className="w-3.5 h-3.5 text-indigo-600" />
-                  <span>How to Add Unnati to iPhone Home Screen</span>
+                  <span>{t('addToIphone')}</span>
                 </button>
               )}
             </motion.div>
+            </div>
+            <footer className="w-full max-w-6xl mx-auto px-0 sm:px-2 pt-4 pb-8 text-center">
+              <FaqFooterSection />
+              <p className="text-sm text-slate-400">
+                {t('footerRule')}
+              </p>
+              <p className="text-xs text-slate-400 mt-2">
+                &copy; {new Date().getFullYear()} {t('footerRights')}
+              </p>
+            </footer>
           </motion.div>
         ) : (
           <motion.div 
@@ -9748,7 +9764,12 @@ ${scheduleHighlights}
             <span className="text-xl font-black tracking-tighter text-indigo-600">UNNATI</span>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3">
+            {/* Desktop/Tablet Accessibility (A-/A+, Language) */}
+            <div className="hidden sm:flex items-center">
+              <DisplayControls />
+            </div>
+
             {/* Theme Switcher: Light Theme & Dark Theme Icons */}
             <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl border border-slate-200/90 dark:border-slate-700 shadow-2xs">
               <button
@@ -9764,7 +9785,7 @@ ${scheduleHighlights}
                 aria-label="Switch to Light Theme"
               >
                 <Sun className={cn("w-4 h-4", theme === 'light' ? "text-amber-500 fill-amber-500/20" : "text-slate-400")} />
-                <span className="hidden md:inline text-[11px] font-black">Light</span>
+                <span className="hidden md:inline text-[11px] font-black">{t('light')}</span>
               </button>
               <button
                 type="button"
@@ -9779,7 +9800,7 @@ ${scheduleHighlights}
                 aria-label="Switch to Dark Theme"
               >
                 <Moon className={cn("w-4 h-4", theme === 'dark' ? "text-indigo-400 fill-indigo-400/20" : "text-slate-400")} />
-                <span className="hidden md:inline text-[11px] font-black">Dark</span>
+                <span className="hidden md:inline text-[11px] font-black">{t('dark')}</span>
               </button>
             </div>
 
@@ -9802,7 +9823,7 @@ ${scheduleHighlights}
               </span>
               <span className="text-[10px] sm:text-xs text-slate-500 flex items-center gap-1 font-medium uppercase tracking-wider">
                 {isAdmin ? <Shield className="w-3 h-3 text-indigo-600" /> : <UserIcon className="w-3 h-3" />}
-                {isAdmin ? 'Administrator' : 'Member'}
+                {isAdmin ? t('administrator') : t('member')}
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -9811,7 +9832,7 @@ ${scheduleHighlights}
                   onClick={handleInstallClick}
                   className="flex items-center gap-2 px-2.5 py-1.5 bg-indigo-50 text-indigo-600 rounded-xl text-[10px] sm:text-xs font-bold hover:bg-indigo-100 transition-all border border-indigo-100"
                 >
-                  <Download className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> <span className="hidden xs:inline">Install</span>
+                  <Download className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> <span className="hidden xs:inline">{t('install')}</span>
                 </button>
               )}
               {isIOS && !isStandalone && (
@@ -9819,36 +9840,39 @@ ${scheduleHighlights}
                   type="button"
                   onClick={() => setShowIOSInstallModal(true)}
                   className="flex items-center gap-1.5 px-2.5 py-1.5 bg-indigo-50 text-indigo-700 rounded-xl text-[10px] sm:text-xs font-bold hover:bg-indigo-100 transition-all border border-indigo-200/80 cursor-pointer shadow-xs"
-                  title="Add to iPhone Home Screen"
+                  title={t('addToIphone')}
                 >
-                  <Share2 className="w-3.5 h-3.5 text-indigo-600" /> <span className="hidden xs:inline">Add to iPhone</span>
+                  <Share2 className="w-3.5 h-3.5 text-indigo-600" /> <span className="hidden xs:inline">{t('addToIphoneShort')}</span>
                 </button>
               )}
               <button 
                 onClick={handleForceRefresh}
                 className="p-2.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-all border border-transparent hover:border-indigo-100"
-                title="Refresh App & Clear Cache"
+                title={t('refreshCache')}
               >
                 <HistoryIcon className="w-5 h-5" />
               </button>
               <button 
                 onClick={handleLogout}
                 className="p-2.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-all border border-transparent hover:border-red-100"
-                title="Logout"
+                title={t('logout')}
               >
                 <LogOut className="w-5 h-5" />
               </button>
             </div>
           </div>
         </div>
+        <div className="sm:hidden border-t border-slate-100 dark:border-slate-800 px-3 py-1.5 bg-slate-50/70 dark:bg-slate-900/50">
+          <DisplayControls compact />
+        </div>
       </header>
 
       <main className={cn("max-w-7xl mx-auto px-4 sm:px-6 py-8", isMobileVisual && "px-2 py-4")}>
         <div className={cn("mb-8", isMobileVisual && "mb-6")}>
           <h1 className={cn("text-3xl font-black text-slate-900 tracking-tight", isMobileVisual && "text-2xl")}>
-            Welcome back, {profile?.displayName?.split(' ')[0] || user?.displayName?.split(' ')[0] || 'User'}!
+            {t('welcomeBack')} {profile?.displayName?.split(' ')[0] || user?.displayName?.split(' ')[0] || 'User'}!
           </h1>
-          <p className={cn("text-slate-500 font-medium mt-1", isMobileVisual && "text-sm")}>Here's what's happening with your Unnati savings.</p>
+          <p className={cn("text-slate-500 font-medium mt-1", isMobileVisual && "text-sm")}>{t('welcomeSubtitle')}</p>
         </div>
 
         {!isAdmin && (
@@ -9878,23 +9902,23 @@ ${scheduleHighlights}
                 </span>
               </div>
               <div>
-                <h3 className="text-indigo-950 text-[10.5px] font-bold uppercase tracking-wider">Status ({format(new Date(), 'MMM')})</h3>
+                <h3 className="text-indigo-950 text-[10.5px] font-bold uppercase tracking-wider">{t('statusLabel').replace(':', '')} ({format(new Date(), 'MMM')})</h3>
                 <div className="mt-1 flex items-center gap-1.5 flex-wrap">
                   {hasPaidCurrent ? (
                     <div className="flex items-center gap-1.5 text-emerald-600 font-bold text-sm sm:text-base">
-                      <CheckCircle2 className="w-4 h-4" /> Paid
+                      <CheckCircle2 className="w-4 h-4" /> {t('paid')}
                     </div>
                   ) : hasPendingCurrent ? (
                     <div className="flex items-center gap-1.5 text-amber-600 font-bold text-sm sm:text-base">
-                      <Clock className="w-4 h-4" /> Verification
+                      <Clock className="w-4 h-4" /> {isKn ? 'ಪರಿಶೀಲನೆಯಲ್ಲಿದೆ' : 'Verification'}
                     </div>
                   ) : isLate ? (
                     <div className="flex items-center gap-1.5 text-red-600 font-bold text-sm sm:text-base">
-                      <AlertCircle className="w-4 h-4" /> Overdue
+                      <AlertCircle className="w-4 h-4" /> {t('overdue')}
                     </div>
                   ) : (
                     <div className="flex items-center gap-1.5 text-amber-600 font-bold text-sm sm:text-base">
-                      <Clock className="w-4 h-4" /> Pending
+                      <Clock className="w-4 h-4" /> {t('pending')}
                     </div>
                   )}
                 </div>
@@ -9916,9 +9940,9 @@ ${scheduleHighlights}
                 <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-emerald-600 text-white shadow-xs flex items-center justify-center shrink-0">
                   <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
-                <span className="text-[9.5px] sm:text-[10px] font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">Your Savings</span>
+                <span className="text-[9.5px] sm:text-[10px] font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">{isKn ? 'ನಿಮ್ಮ ಉಳಿತಾಯ' : 'Your Savings'}</span>
               </div>
-              <h3 className="text-emerald-950 text-[10.5px] font-bold uppercase tracking-wider">Your Contributions</h3>
+              <h3 className="text-emerald-950 text-[10.5px] font-bold uppercase tracking-wider">{t('yourContributions')}</h3>
               <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-emerald-950 tracking-tight whitespace-nowrap">
                 ₹{myContributions.reduce((acc, c) => acc + c.amount, 0).toLocaleString('en-IN')}
               </div>
@@ -9943,10 +9967,10 @@ ${scheduleHighlights}
                     <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   </div>
                   <span className="text-[9.5px] sm:text-[10px] font-bold text-purple-700 bg-purple-100/90 border border-purple-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
-                    {myAdvanceSummary.count} {myAdvanceSummary.count === 1 ? 'Month' : 'Months'} Pre-Paid
+                    {myAdvanceSummary.count} {isKn ? 'ತಿಂಗಳ ಮುಂಗಡ' : `${myAdvanceSummary.count === 1 ? 'Month' : 'Months'} Pre-Paid`}
                   </span>
                 </div>
-                <h3 className="text-purple-950 text-[10.5px] font-bold uppercase tracking-wider">Advance Paid</h3>
+                <h3 className="text-purple-950 text-[10.5px] font-bold uppercase tracking-wider">{t('advancePaid')}</h3>
                 <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-purple-950 tracking-tight whitespace-nowrap">
                   ₹{myAdvanceSummary.totalAmount.toLocaleString('en-IN')}
                 </div>
@@ -9956,7 +9980,7 @@ ${scheduleHighlights}
                   {myAdvanceSummary.spanText}
                 </span>
                 <span className="inline-flex items-center gap-1 font-bold text-purple-700 group-hover:text-purple-900 transition-colors whitespace-nowrap">
-                  Breakdown <ChevronRight className="w-3 h-3" />
+                  {isKn ? 'ವಿವರ' : 'Breakdown'} <ChevronRight className="w-3 h-3" />
                 </span>
               </div>
             </motion.div>
@@ -9994,21 +10018,23 @@ ${scheduleHighlights}
                       <CreditCard className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                     <span className="text-[9.5px] sm:text-[10px] font-bold text-purple-700 bg-purple-100/90 border border-purple-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
-                      {myActiveLoans.length > 1 ? `${myActiveLoans.length} Active Loans` : 'Active Loan'}
+                      {isKn
+                        ? `${myActiveLoans.length} ಸಕ್ರಿಯ ಸಾಲ`
+                        : (myActiveLoans.length > 1 ? `${myActiveLoans.length} Active Loans` : 'Active Loan')}
                     </span>
                   </div>
-                  <h3 className="text-purple-950 text-[10.5px] font-bold uppercase tracking-wider">Total Loan Amount</h3>
+                  <h3 className="text-purple-950 text-[10.5px] font-bold uppercase tracking-wider">{t('totalLoanAmount')}</h3>
                   <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-purple-950 tracking-tight whitespace-nowrap">
                     ₹{totalActiveLoanAmount.toLocaleString('en-IN')}
                   </div>
                 </div>
                 <div className="mt-2.5 pt-2 border-t border-purple-100/90 grid grid-cols-2 gap-2 text-[10px] sm:text-[10.5px]">
                   <div className="flex flex-col">
-                    <span className="font-semibold text-slate-500">Total Loan Paid</span>
+                    <span className="font-semibold text-slate-500">{isKn ? 'ಪಾವತಿಸಿದ ಸಾಲ' : 'Total Loan Paid'}</span>
                     <span className="font-bold text-emerald-700 whitespace-nowrap">₹{totalActiveLoanPaid.toLocaleString('en-IN')}</span>
                   </div>
                   <div className="flex flex-col text-right">
-                    <span className="font-semibold text-slate-500">Total Interest Paid</span>
+                    <span className="font-semibold text-slate-500">{t('totalInterestPaid')}</span>
                     <span className="font-bold text-indigo-700 whitespace-nowrap">₹{totalActiveInterestPaid.toLocaleString('en-IN')}</span>
                   </div>
                 </div>
@@ -10031,6 +10057,7 @@ ${scheduleHighlights}
           const visibleMainTabs: Array<{
             id: MainTabId;
             group: MainTabGroup;
+            groupLabel: string;
             label: string;
             workspaceTitle: string;
             sidebarMeta: string;
@@ -10040,71 +10067,79 @@ ${scheduleHighlights}
                 {
                   id: 'financialInsights',
                   group: 'Overview',
-                  label: 'Financial Insights',
-                  workspaceTitle: 'Financial Insights',
-                  sidebarMeta: `5 cards · ${format(new Date(), 'MMM yyyy')}`,
+                  groupLabel: t('groupOverview'),
+                  label: t('tabFinancialInsights'),
+                  workspaceTitle: t('tabFinancialInsights'),
+                  sidebarMeta: `${t('cards5')} · ${format(new Date(), 'MMM yyyy')}`,
                   icon: Zap,
                 },
                 {
                   id: 'contributions',
                   group: 'Core Operations',
-                  label: 'Contributions',
-                  workspaceTitle: 'All Contributions',
-                  sidebarMeta: pendingContribCount > 0 ? `${pendingContribCount} pending` : `${contributions.length} records`,
+                  groupLabel: t('groupCore'),
+                  label: t('tabContributions'),
+                  workspaceTitle: t('workspaceAllContributions'),
+                  sidebarMeta: pendingContribCount > 0 ? `${pendingContribCount} ${t('pending').toLowerCase()}` : `${contributions.length} records`,
                   icon: Wallet,
                 },
                 {
                   id: 'members',
                   group: 'Core Operations',
-                  label: 'Members',
-                  workspaceTitle: 'Group Members',
-                  sidebarMeta: `${activeMembersCount} active`,
+                  groupLabel: t('groupCore'),
+                  label: t('tabMembers'),
+                  workspaceTitle: t('workspaceGroupMembers'),
+                  sidebarMeta: `${activeMembersCount} ${t('activeLoansSuffix') === 'ಸಾಲಗಳು' ? 'ಸಕ್ರಿಯ' : 'active'}`,
                   icon: Users,
                 },
                 {
                   id: 'loans',
                   group: 'Core Operations',
-                  label: 'Loans',
+                  groupLabel: t('groupCore'),
+                  label: t('tabLoans'),
                   workspaceTitle:
                     loanSubTab === 'applications'
-                      ? 'Loan Applications'
+                      ? t('loanAppTab')
                       : loanSubTab === 'repayments'
-                        ? 'Loan Repayment'
+                        ? t('loanRepayTab')
                         : loanSubTab === 'breakdown'
-                          ? 'Loan Summary'
-                          : 'LoanProjection',
+                          ? t('loanSummaryTab')
+                          : t('loanProjTab'),
                   sidebarMeta: pendingLoansCount > 0 ? `${pendingLoansCount} pending · ${approvedLoansCount} active` : `${approvedLoansCount} active`,
                   icon: CreditCard,
                 },
                 {
                   id: 'notices',
                   group: 'Core Operations',
-                  label: 'Notices',
-                  workspaceTitle: 'Notice Board',
+                  groupLabel: t('groupCore'),
+                  label: t('tabNotices'),
+                  workspaceTitle: t('workspaceNoticeBoard'),
                   sidebarMeta: `${notices.length} ${notices.length === 1 ? 'notice' : 'notices'}`,
                   icon: Megaphone,
                 },
                 {
                   id: 'monthlyCollection',
                   group: 'Finance & Reporting',
-                  label: 'Monthly Collection',
-                  workspaceTitle: 'Monthly Collection Overview',
+                  groupLabel: t('groupFinance'),
+                  label: t('tabMonthlyCollection'),
+                  workspaceTitle: t('workspaceMonthlyCollection'),
                   sidebarMeta: format(new Date(collectionYear, collectionMonth - 1, 1), 'MMM yyyy'),
                   icon: Calendar,
                 },
                 {
                   id: 'graphs',
                   group: 'Finance & Reporting',
-                  label: 'Graphs',
-                  workspaceTitle: 'Data Analytics',
-                  sidebarMeta: `Year ${graphsYear}`,
+                  groupLabel: t('groupFinance'),
+                  label: t('tabGraphs'),
+                  workspaceTitle: t('workspaceDataAnalytics'),
+                  sidebarMeta: `${t('yearLabel').replace(':', '')} ${graphsYear}`,
                   icon: GraphIcon,
                 },
                 {
                   id: 'reports',
                   group: 'Finance & Reporting',
-                  label: 'Reports',
-                  workspaceTitle: 'Reports & Exports',
+                  groupLabel: t('groupFinance'),
+                  label: t('tabReports'),
+                  workspaceTitle: t('workspaceReports'),
                   sidebarMeta: '7 exports',
                   icon: FileSpreadsheet,
                 },
@@ -10113,16 +10148,18 @@ ${scheduleHighlights}
                 {
                   id: 'contributions',
                   group: 'Workspace',
-                  label: 'Contributions',
-                  workspaceTitle: 'Your History',
+                  groupLabel: t('groupWorkspace'),
+                  label: t('tabContributions'),
+                  workspaceTitle: t('workspaceYourHistory'),
                   sidebarMeta: `${myContributions.length} records`,
                   icon: Wallet,
                 },
                 {
                   id: 'loans',
                   group: 'Workspace',
-                  label: 'Loans',
-                  workspaceTitle: 'Loan Dashboard',
+                  groupLabel: t('groupWorkspace'),
+                  label: t('tabLoans'),
+                  workspaceTitle: t('workspaceLoanDashboard'),
                   sidebarMeta: myActiveLoansCount > 0 ? `${myActiveLoansCount} active` : 'Applications & EMIs',
                   icon: CreditCard,
                 },
@@ -10131,9 +10168,10 @@ ${scheduleHighlights}
                       {
                         id: 'graphs' as const,
                         group: 'Workspace' as const,
-                        label: 'Graphs',
-                        workspaceTitle: 'Your Insights',
-                        sidebarMeta: `Year ${graphsYear}`,
+                        groupLabel: t('groupWorkspace'),
+                        label: t('tabGraphs'),
+                        workspaceTitle: t('workspaceYourInsights'),
+                        sidebarMeta: `${t('yearLabel').replace(':', '')} ${graphsYear}`,
                         icon: GraphIcon,
                       },
                     ]
@@ -10144,16 +10182,23 @@ ${scheduleHighlights}
             ? ['Overview', 'Core Operations', 'Finance & Reporting']
             : ['Workspace'];
 
+          const groupDisplayNames: Record<MainTabGroup, string> = {
+            'Overview': t('groupOverview'),
+            'Core Operations': t('groupCore'),
+            'Finance & Reporting': t('groupFinance'),
+            'Workspace': t('groupWorkspace'),
+          };
+
           const loansLevel2Items: Array<{
             id: 'applications' | 'repayments' | 'breakdown' | 'projection';
             label: string;
             meta: string;
             icon: React.ComponentType<{ className?: string }>;
           }> = [
-            { id: 'applications', label: 'Loan Applications', meta: `${loans.length}`, icon: FileSpreadsheet },
-            { id: 'repayments', label: 'Loan Repayment', meta: `${approvedLoansCount}`, icon: IndianRupee },
-            { id: 'breakdown', label: 'Loan Summary', meta: 'Monthly', icon: Layers },
-            { id: 'projection', label: 'LoanProjection', meta: 'EMI', icon: Calculator },
+            { id: 'applications', label: t('loanAppTab'), meta: `${loans.length}`, icon: FileSpreadsheet },
+            { id: 'repayments', label: t('loanRepayTab'), meta: `${approvedLoansCount}`, icon: IndianRupee },
+            { id: 'breakdown', label: t('loanSummaryTab'), meta: 'Monthly', icon: Layers },
+            { id: 'projection', label: t('loanProjTab'), meta: 'EMI', icon: Calculator },
           ];
 
           const reportsLevel2Items: Array<{
@@ -10161,13 +10206,13 @@ ${scheduleHighlights}
             label: string;
             icon: React.ComponentType<{ className?: string }>;
           }> = [
-            { id: 'dividend-pay', label: 'Dividend Pay', icon: Coins },
-            { id: 'master', label: 'Master Report', icon: FileSpreadsheet },
-            { id: 'balance-sheet', label: 'Balance Sheet', icon: Scale },
-            { id: 'monthly', label: 'Monthly Report', icon: Calendar },
-            { id: 'member-statements', label: 'Member Statements', icon: Archive },
-            { id: 'loan-list', label: 'Loan Portfolio', icon: FileText },
-            { id: 'backup', label: 'Send Backup', icon: Mail },
+            { id: 'dividend-pay', label: t('reportDividendPay'), icon: Coins },
+            { id: 'master', label: t('reportMaster'), icon: FileSpreadsheet },
+            { id: 'balance-sheet', label: t('reportBalanceSheet'), icon: Scale },
+            { id: 'monthly', label: t('reportMonthly'), icon: Calendar },
+            { id: 'member-statements', label: t('reportMemberStatements'), icon: Archive },
+            { id: 'loan-list', label: t('reportLoanList'), icon: FileText },
+            { id: 'backup', label: t('reportBackup'), icon: Mail },
           ];
 
           const activeMainMeta = visibleMainTabs.find(t => t.id === activeTab) || visibleMainTabs[0];
@@ -10177,7 +10222,7 @@ ${scheduleHighlights}
               {tabId === 'graphs' && (isAdmin || memberHasLoans) && (
                 <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 shadow-2xs w-fit">
                   <Calendar className="w-4 h-4 text-indigo-600 shrink-0" />
-                  <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Year:</span>
+                  <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider">{t('yearLabel')}</span>
                   <select
                     value={graphsYear}
                     onChange={(e) => setGraphsYear(Number(e.target.value))}
@@ -10200,7 +10245,7 @@ ${scheduleHighlights}
                     <Search className="w-4 h-4 text-indigo-600 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
-                      placeholder="Search records across tabs..."
+                      placeholder={t('searchPlaceholder')}
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       className="w-full pl-9 pr-8 py-2 bg-transparent border-0 rounded-xl text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-0"
@@ -10224,7 +10269,7 @@ ${scheduleHighlights}
                     className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-3.5 py-2 bg-white text-indigo-600 border border-indigo-200 rounded-xl font-bold hover:bg-indigo-50 transition-all active:scale-95 shadow-2xs cursor-pointer text-xs sm:text-sm whitespace-nowrap shrink-0"
                     title="Download PDF Financial Statement"
                   >
-                    <FileText className="w-4 h-4" /> PDF Statement
+                    <FileText className="w-4 h-4" /> {t('pdfStatement')}
                   </button>
                   <button
                     onClick={() => {
@@ -10245,11 +10290,11 @@ ${scheduleHighlights}
                   >
                     {(hasPaidCurrent || hasPendingCurrent) ? (
                       <>
-                        <Sparkles className="w-4 h-4 text-indigo-200" /> Pay Advance
+                        <Sparkles className="w-4 h-4 text-indigo-200" /> {t('payAdvance')}
                       </>
                     ) : (
                       <>
-                        <Wallet className="w-4 h-4" /> Pay Now
+                        <Wallet className="w-4 h-4" /> {t('payNow')}
                       </>
                     )}
                   </button>
@@ -10260,7 +10305,7 @@ ${scheduleHighlights}
                   onClick={() => setIsAddingNotice(true)}
                   className="flex items-center justify-center gap-1.5 px-4 py-2 bg-indigo-600 text-white rounded-xl font-bold hover:bg-indigo-700 transition-all shadow-xs active:scale-95 text-xs sm:text-sm whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <Plus className="w-4 h-4" /> Post Notice
+                  <Plus className="w-4 h-4" /> {t('postNotice')}
                 </button>
               )}
               {tabId === 'loans' && !isAdmin && (
@@ -10268,7 +10313,7 @@ ${scheduleHighlights}
                   onClick={() => setIsApplyingLoan(true)}
                   className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl font-bold transition-all shadow-xs active:scale-95 bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer text-xs sm:text-sm whitespace-nowrap shrink-0"
                 >
-                  <Plus className="w-4 h-4" /> Apply for Loan
+                  <Plus className="w-4 h-4" /> {t('applyForLoan')}
                 </button>
               )}
               {tabId === 'loans' && isAdmin && (
@@ -10277,7 +10322,7 @@ ${scheduleHighlights}
                   className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl font-bold transition-all shadow-xs active:scale-95 bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer text-xs sm:text-sm whitespace-nowrap shrink-0"
                   title="Record loan repayment for any active borrower"
                 >
-                  <PlusCircle className="w-4 h-4" /> Record Repayment
+                  <PlusCircle className="w-4 h-4" /> {t('recordRepayment')}
                 </button>
               )}
               {tabId === 'members' && isAdmin && (
@@ -10286,7 +10331,7 @@ ${scheduleHighlights}
                   className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl font-bold transition-all shadow-xs active:scale-95 bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer text-xs sm:text-sm whitespace-nowrap shrink-0"
                   title="Record monthly contribution for any member"
                 >
-                  <PlusCircle className="w-4 h-4" /> Record Contribution
+                  <PlusCircle className="w-4 h-4" /> {t('recordContribution')}
                 </button>
               )}
             </div>
@@ -10494,25 +10539,25 @@ ${scheduleHighlights}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-base font-black text-slate-900 tracking-tight">Financial Insights</h2>
+                    <h2 className="text-base font-black text-slate-900 tracking-tight">{t('tabFinancialInsights')}</h2>
                     <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700 border border-indigo-200">
-                      5 Cards
+                      {t('cards5')}
                     </span>
                     <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                      As on {format(new Date(), 'MMM yyyy')}
+                      {t('asOn')} {format(new Date(), 'MMM yyyy')}
                     </span>
                   </div>
                   <div className="flex items-center gap-2 sm:gap-3 flex-wrap text-[11px] sm:text-xs font-medium mt-1">
                     {/* Contributions counts */}
                     <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-                      <span className="font-bold text-slate-700 text-[11px] sm:text-xs">Contributions -</span>
+                      <span className="font-bold text-slate-700 text-[11px] sm:text-xs">{t('contributionsLabel')} -</span>
                       <span className="flex items-center gap-1 font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs whitespace-nowrap">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 inline-block" />
-                        Paid: {currentMonthCollectionCounts.contribPaidCount}
+                        {t('paid')}: {currentMonthCollectionCounts.contribPaidCount}
                       </span>
                       <span className="flex items-center gap-1 font-bold text-amber-800 bg-amber-100/80 border border-amber-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs whitespace-nowrap">
                         <span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block" />
-                        Due: {currentMonthCollectionCounts.contribDueCount}
+                        {t('due')}: {currentMonthCollectionCounts.contribDueCount}
                       </span>
                     </div>
 
@@ -10520,14 +10565,14 @@ ${scheduleHighlights}
 
                     {/* Loan counts */}
                     <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-                      <span className="font-bold text-slate-700 text-[11px] sm:text-xs">Loan -</span>
+                      <span className="font-bold text-slate-700 text-[11px] sm:text-xs">{t('loanLabel')} -</span>
                       <span className="flex items-center gap-1 font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs whitespace-nowrap">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 inline-block" />
-                        Paid: {currentMonthCollectionCounts.loanPaidCount}
+                        {t('paid')}: {currentMonthCollectionCounts.loanPaidCount}
                       </span>
                       <span className="flex items-center gap-1 font-bold text-amber-800 bg-amber-100/80 border border-amber-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs whitespace-nowrap">
                         <span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block" />
-                        Due: {currentMonthCollectionCounts.loanDueCount}
+                        {t('due')}: {currentMonthCollectionCounts.loanDueCount}
                       </span>
                     </div>
                   </div>
@@ -10556,30 +10601,30 @@ ${scheduleHighlights}
                     </span>
                   </div>
                   <div>
-                    <h3 className="text-indigo-950 text-[10.5px] font-bold uppercase tracking-wider">Monthly Received</h3>
+                    <h3 className="text-indigo-950 text-[10.5px] font-bold uppercase tracking-wider">{t('monthlyReceived')}</h3>
                     <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-indigo-950 tracking-tight whitespace-nowrap">
                       ₹{adminCurrentMonthTotalReceived.toLocaleString('en-IN')}
                     </div>
                   </div>
                 </div>
                 <div className="mt-2.5 pt-2 border-t border-indigo-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
-                  <span className="font-semibold text-slate-500 shrink-0">Status:</span>
+                  <span className="font-semibold text-slate-500 shrink-0">{t('statusLabel')}</span>
                   <div>
                     {hasPaidCurrent ? (
                       <span className="inline-flex items-center gap-1 font-bold text-emerald-600 whitespace-nowrap">
-                        <CheckCircle2 className="w-3 h-3" /> Paid
+                        <CheckCircle2 className="w-3 h-3" /> {t('paid')}
                       </span>
                     ) : hasPendingCurrent ? (
                       <span className="inline-flex items-center gap-1 font-bold text-amber-600 whitespace-nowrap">
-                        <Clock className="w-3 h-3" /> Pending
+                        <Clock className="w-3 h-3" /> {t('pending')}
                       </span>
                     ) : isLate ? (
                       <span className="inline-flex items-center gap-1 font-bold text-red-600 whitespace-nowrap">
-                        <AlertCircle className="w-3 h-3" /> Overdue
+                        <AlertCircle className="w-3 h-3" /> {t('overdue')}
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 font-bold text-amber-600 whitespace-nowrap">
-                        <Clock className="w-3 h-3" /> Pending
+                        <Clock className="w-3 h-3" /> {t('pending')}
                       </span>
                     )}
                   </div>
@@ -10600,16 +10645,16 @@ ${scheduleHighlights}
                       <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                     <span className="text-[9.5px] sm:text-[10px] font-bold text-purple-700 bg-purple-100/90 border border-purple-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
-                      Group Size
+                      {t('groupSize')}
                     </span>
                   </div>
-                  <h3 className="text-purple-950 text-[10.5px] font-bold uppercase tracking-wider">Active Members</h3>
+                  <h3 className="text-purple-950 text-[10.5px] font-bold uppercase tracking-wider">{t('activeMembers')}</h3>
                   <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-purple-950 tracking-tight whitespace-nowrap">
                     {allUsers.filter(u => u.email !== SYSTEM_ADMIN_EMAIL).length}
                   </div>
                 </div>
                 <div className="mt-2.5 pt-2 border-t border-purple-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
-                  <span className="font-semibold text-slate-500 shrink-0">Total Sub:</span>
+                  <span className="font-semibold text-slate-500 shrink-0">{t('totalSub')}</span>
                   <span className="font-bold text-purple-700 whitespace-nowrap">₹{financials.totalCollected.toLocaleString('en-IN')}</span>
                 </div>
               </motion.div>
@@ -10628,16 +10673,16 @@ ${scheduleHighlights}
                       <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                     <span className="text-[9.5px] sm:text-[10px] font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
-                      Savings
+                      {t('savingsTag')}
                     </span>
                   </div>
-                  <h3 className="text-emerald-950 text-[10.5px] font-bold uppercase tracking-wider">Group Funds</h3>
+                  <h3 className="text-emerald-950 text-[10.5px] font-bold uppercase tracking-wider">{t('groupFunds')}</h3>
                   <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-emerald-950 tracking-tight whitespace-nowrap">
                     ₹{financials.totalSavings.toLocaleString('en-IN')}
                   </div>
                 </div>
                 <div className="mt-2.5 pt-2 border-t border-emerald-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
-                  <span className="font-semibold text-slate-500 shrink-0">Interest:</span>
+                  <span className="font-semibold text-slate-500 shrink-0">{t('interestLabel')}</span>
                   <span className="font-bold text-emerald-700 whitespace-nowrap">₹{financials.totalInterest.toLocaleString('en-IN')}</span>
                 </div>
               </motion.div>
@@ -10656,17 +10701,17 @@ ${scheduleHighlights}
                       <CreditCard className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                     <span className="text-[9.5px] sm:text-[10px] font-bold text-amber-800 bg-amber-100/90 border border-amber-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
-                      Loans
+                      {t('loansTag')}
                     </span>
                   </div>
-                  <h3 className="text-amber-950 text-[10.5px] font-bold uppercase tracking-wider">Outstanding Loan</h3>
+                  <h3 className="text-amber-950 text-[10.5px] font-bold uppercase tracking-wider">{t('outstandingLoan')}</h3>
                   <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-amber-700 tracking-tight whitespace-nowrap">
                     ₹{financials.outstandingPrincipal.toLocaleString('en-IN')}
                   </div>
                 </div>
                 <div className="mt-2.5 pt-2 border-t border-amber-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
-                  <span className="font-semibold text-slate-500 shrink-0">Active:</span>
-                  <span className="font-bold text-amber-800 whitespace-nowrap">{loans.filter(l => l.status === 'approved').length} loans</span>
+                  <span className="font-semibold text-slate-500 shrink-0">{t('activePrefix')}</span>
+                  <span className="font-bold text-amber-800 whitespace-nowrap">{loans.filter(l => l.status === 'approved').length} {t('activeLoansSuffix')}</span>
                 </div>
               </motion.div>
 
@@ -10684,18 +10729,18 @@ ${scheduleHighlights}
                       <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                     <span className="text-[9.5px] sm:text-[10px] font-bold text-cyan-700 bg-cyan-100/90 border border-cyan-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
-                      Liquid
+                      {t('liquidTag')}
                     </span>
                   </div>
-                  <h3 className="text-cyan-950 text-[10.5px] font-bold uppercase tracking-wider">Available Balance</h3>
+                  <h3 className="text-cyan-950 text-[10.5px] font-bold uppercase tracking-wider">{t('availableBalance')}</h3>
                   <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-cyan-950 tracking-tight whitespace-nowrap">
                     ₹{financials.availableBalance.toLocaleString('en-IN')}
                   </div>
                 </div>
                 <div className="mt-2.5 pt-2 border-t border-cyan-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
-                  <span className="font-semibold text-slate-500 shrink-0">Liquid Funds</span>
+                  <span className="font-semibold text-slate-500 shrink-0">{t('liquidFunds')}</span>
                   <span className="inline-flex items-center gap-1 font-bold text-emerald-600 whitespace-nowrap">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" /> Ready
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" /> {t('readyLabel')}
                   </span>
                 </div>
               </motion.div>
@@ -16472,7 +16517,7 @@ ${scheduleHighlights}
                         <div key={group}>
                           {group !== 'Overview' && (
                             <div className="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-400">
-                              {group}
+                              {groupDisplayNames[group]}
                             </div>
                           )}
                           <div className={cn("space-y-0.5", group === 'Overview' && "pb-3 border-b border-slate-200/80 dark:border-slate-700/80")}>
@@ -16608,7 +16653,7 @@ ${scheduleHighlights}
                         </div>
                         <div className="min-w-0">
                           <div className="text-xs font-medium text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
-                            {activeMainMeta.group} · {activeTab === 'loans' && isAdmin ? '0.5% Monthly Reducing Rate' : activeMainMeta.sidebarMeta}
+                            {activeMainMeta.groupLabel} · {activeTab === 'loans' && isAdmin ? (isKn ? '0.5% ಮಾಸಿಕ ಕಡಿಮೆಯಾಗುವ ಬಡ್ಡಿ' : '0.5% Monthly Reducing Rate') : activeMainMeta.sidebarMeta}
                           </div>
                           <h2 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight truncate">
                             {activeMainMeta.workspaceTitle}
@@ -16616,7 +16661,7 @@ ${scheduleHighlights}
                           {isAdmin && activeTab === 'members' && !isSmtpConfigured && (
                             <div className="mt-1 flex items-center gap-1.5 text-amber-600 text-[11px] font-semibold">
                               <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                              <span>SMTP Not Configured - Reminders Disabled</span>
+                              <span>{t('smtpWarning')}</span>
                             </div>
                           )}
                         </div>
@@ -16636,10 +16681,10 @@ ${scheduleHighlights}
                   <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-3">
                     <div>
                       <h2 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
-                        {isAdmin ? 'Operations & Finance' : 'Member Workspace'}
+                        {isAdmin ? t('mobileOpsTitle') : t('mobileMemberTitle')}
                       </h2>
                       <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                        {visibleMainTabs.length} sections
+                        {visibleMainTabs.length} {t('sectionsCountSuffix')}
                       </p>
                     </div>
                   </div>
@@ -18204,12 +18249,13 @@ ${scheduleHighlights}
           </div>
         )}
 
-        <footer className="max-w-6xl mx-auto px-4 sm:px-6 py-12 text-center">
+        <footer className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-12 text-center">
+          <FaqFooterSection />
           <p className="text-sm text-slate-400">
-            Rules: ₹1,000 contribution due before the 10th of every month.
+            {t('footerRule')}
           </p>
-          <p className="text-xs text-slate-300 mt-2">
-            &copy; {new Date().getFullYear()} Unnati Services. All rights reserved.
+          <p className="text-xs text-slate-400 mt-2">
+            &copy; {new Date().getFullYear()} {t('footerRights')}
           </p>
         </footer>
       </div>
