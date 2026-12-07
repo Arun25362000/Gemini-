@@ -1013,8 +1013,12 @@ export default function App() {
   }, [loanRepaymentStatusTab]);
   const [selectedReportId, setSelectedReportId] = useState<ReportId>('dividend-pay');
   const [mobileMainExpandedId, setMobileMainExpandedId] = useState<'financialInsights' | 'contributions' | 'members' | 'loans' | 'notices' | 'graphs' | 'monthlyCollection' | 'reports' | null>('contributions');
+  const [isLoansSidebarExpanded, setIsLoansSidebarExpanded] = useState<boolean>(true);
+  const [isReportsSidebarExpanded, setIsReportsSidebarExpanded] = useState<boolean>(true);
   useEffect(() => {
     setMobileMainExpandedId(activeTab);
+    if (activeTab === 'loans') setIsLoansSidebarExpanded(true);
+    if (activeTab === 'reports') setIsReportsSidebarExpanded(true);
   }, [activeTab]);
   const [isFinancialInsightsExpanded, setIsFinancialInsightsExpanded] = useState(true);
   const [expandedMemberLoanGroups, setExpandedMemberLoanGroups] = useState<Record<string, boolean>>({});
@@ -16524,15 +16528,35 @@ ${scheduleHighlights}
                             {groupTabs.map((tab) => {
                               const Icon = tab.icon;
                               const isSelected = activeTab === tab.id;
-                              const showLoanTree = isAdmin && tab.id === 'loans' && isSelected;
-                              const showReportsTree = isAdmin && tab.id === 'reports' && isSelected;
+                              const showLoanTree = isAdmin && tab.id === 'loans' && isSelected && isLoansSidebarExpanded;
+                              const showReportsTree = isAdmin && tab.id === 'reports' && isSelected && isReportsSidebarExpanded;
+                              const hasSidebarTree = isAdmin && (tab.id === 'loans' || tab.id === 'reports');
 
                               return (
                                 <div key={tab.id}>
                                   <button
                                     type="button"
-                                    onClick={() => setActiveTab(tab.id)}
+                                    onClick={() => {
+                                      if (tab.id === 'loans' && isAdmin) {
+                                        if (isSelected) {
+                                          setIsLoansSidebarExpanded((prev) => !prev);
+                                        } else {
+                                          setActiveTab('loans');
+                                          setIsLoansSidebarExpanded(true);
+                                        }
+                                      } else if (tab.id === 'reports' && isAdmin) {
+                                        if (isSelected) {
+                                          setIsReportsSidebarExpanded((prev) => !prev);
+                                        } else {
+                                          setActiveTab('reports');
+                                          setIsReportsSidebarExpanded(true);
+                                        }
+                                      } else {
+                                        setActiveTab(tab.id);
+                                      }
+                                    }}
                                     aria-current={isSelected ? 'page' : undefined}
+                                    aria-expanded={hasSidebarTree ? (tab.id === 'loans' ? showLoanTree : showReportsTree) : undefined}
                                     className={cn(
                                       'w-full px-2.5 py-2.5 rounded-lg flex items-center gap-3 text-left transition-colors cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500',
                                       isSelected
