@@ -61,6 +61,7 @@ export interface LoanPayment {
   paymentMode?: 'Cash' | 'Online';
   isAdvance?: boolean;
   coveredMonths?: Array<{ month: number; year: number; principal: number; interest: number }>;
+  coveredDefaultMonths?: Array<{ month: number; year: number; interest: number }>;
   advanceSpanText?: string;
   isExtraPrincipal?: boolean;
   installmentNum?: number;

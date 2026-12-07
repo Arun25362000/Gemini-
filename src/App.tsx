@@ -64,6 +64,11 @@ import {
   generateCumulativeLoanReceiptPdfDoc,
   downloadCumulativeLoanReceiptPdf
 } from './lib/loanReceiptPdfExport';
+import {
+  doesLoanPaymentCoverMonth,
+  getLoanOverdueInterestBreakdown,
+  getPrincipalPaidInMonthForLoan
+} from './lib/loanOverdueUtils';
 import { read, utils } from 'xlsx-js-style';
 import { QRCodeCanvas } from 'qrcode.react';
 import { 
@@ -967,6 +972,7 @@ export default function App() {
     principal: number;
     interest: number;
     isExtraPrincipal?: boolean;
+    coveredDefaultMonths?: Array<{ month: number; year: number; interest: number }>;
   } | null>(null);
   const [isExtraPrincipalPayment, setIsExtraPrincipalPayment] = useState<boolean>(false);
   const [extraPrincipalTargetMonth, setExtraPrincipalTargetMonth] = useState<{ month: number; year: number } | null>(null);
@@ -1279,8 +1285,16 @@ export default function App() {
         const payments = loanPayments.filter(p => p.loanId === loan.id && p.status === 'paid');
         const paidPrincipal = payments.reduce((acc, p) => acc + p.amount, 0);
         const remainingPrincipal = Math.max(0, loan.approvedAmount! - paidPrincipal);
+        const now = new Date();
+        const overdueBreakdown = getLoanOverdueInterestBreakdown(
+          loan,
+          loanPayments.filter(p => p.loanId === loan.id),
+          now.getMonth() + 1,
+          now.getFullYear(),
+          getLoanSanctionDate(loan)
+        );
         setSettlePrincipal(remainingPrincipal);
-        setSettleInterest(remainingPrincipal * 0.005);
+        setSettleInterest(Math.round(remainingPrincipal * 0.005) + overdueBreakdown.overdueInterestTotal);
         setSettleDate(format(new Date(), 'yyyy-MM-dd'));
       }
     }
@@ -2298,8 +2312,9 @@ export default function App() {
       if (isPaidThisMonth || isPendingThisMonth) continue;
 
       const loanSeq = getMemberLoanSequenceInfo(l, loans, allUsers);
-      const principalDue = Math.min(5000, remainingPrincipal);
-      const interestDue = Math.round(remainingPrincipal * 0.005);
+      const dueBreakdown = getLoanOverdueInterestBreakdown(l, payments, repaymentMonth, repaymentYear, getLoanSanctionDate(l));
+      const principalDue = dueBreakdown.currentMonthPrincipal;
+      const interestDue = dueBreakdown.totalInterestDue;
       const totalDue = principalDue + interestDue;
       const borrowerName = targetUser?.displayName || l.userName || l.userEmail || 'Member';
       const rawPhone = targetUser?.phoneNumber || (targetUser as any)?.phone || '';
@@ -2485,8 +2500,7 @@ export default function App() {
     
     if (remainingPrincipal <= 0) return 0;
 
-    // Estimate remaining total (Principal + Interest)
-    // Base 5000 per month for future payments
+    // Estimate remaining total (Principal + Interest + any accumulated overdue months' interest)
     const standardPrincipal = 5000;
     const remainingInstallments = Math.ceil(remainingPrincipal / standardPrincipal);
     
@@ -2497,7 +2511,16 @@ export default function App() {
       const principalForThisMonth = i === remainingInstallments - 1 ? (remainingPrincipal % standardPrincipal || standardPrincipal) : standardPrincipal;
       totalRemaining += (principalForThisMonth + interest);
     }
-    return totalRemaining;
+
+    const now = new Date();
+    const overdueBreakdown = getLoanOverdueInterestBreakdown(
+      l,
+      payments,
+      now.getMonth() + 1,
+      now.getFullYear(),
+      getLoanSanctionDate(l)
+    );
+    return totalRemaining + overdueBreakdown.overdueInterestTotal;
   };
 
   const getAdjustedLoanSchedule = (loan: Loan, payments: LoanPayment[]) => {
@@ -2517,9 +2540,32 @@ export default function App() {
 
     // Repayment starts from next month
     const startMonthDate = new Date(approvedDate.getFullYear(), approvedDate.getMonth() + 1, 1);
+    const startYm = startMonthDate.getFullYear() * 100 + (startMonthDate.getMonth() + 1);
 
-    let runningPrincipal = approvedAmount;
+    // Account for any principal paid strictly before repayment start month
+    const preStartPaidPrincipal = loanPaymentsList
+      .filter(p => p.status === 'paid' && ((p.year || 0) * 100 + (p.month || 0)) < startYm)
+      .reduce((acc, p) => acc + (p.amount || 0), 0);
+
+    // Track which past missed months have already had their default interest collected/pending in a later payment
+    const coveredDefaultByMap = new Map<string, { label: string; status: 'paid' | 'pending'; interest: number }>();
+    for (const p of loanPaymentsList) {
+      if (p.status !== 'paid' && p.status !== 'pending') continue;
+      if (Array.isArray(p.coveredDefaultMonths)) {
+        const coveredInLabel = format(new Date(p.year, p.month - 1, 1), 'MMM yyyy');
+        for (const cm of p.coveredDefaultMonths) {
+          coveredDefaultByMap.set(`${cm.year}-${cm.month}`, {
+            label: coveredInLabel,
+            status: p.status,
+            interest: cm.interest
+          });
+        }
+      }
+    }
+
+    let runningPrincipal = Math.max(0, approvedAmount - preStartPaidPrincipal);
     let monthIndex = 0;
+    let pendingDefaultMonths: Array<{ month: number; year: number; label: string; interest: number }> = [];
     const schedule: Array<{
       installmentNum: number;
       installmentDate: Date;
@@ -2527,6 +2573,13 @@ export default function App() {
       installmentYear: number;
       isPaid: boolean;
       isPending: boolean;
+      isDefaultedMissed?: boolean;
+      isDefaultInterestCovered?: boolean;
+      coveredInLabel?: string;
+      coveredInStatus?: 'paid' | 'pending';
+      overdueMonthsBreakdown?: Array<{ month: number; year: number; label: string; interest: number }>;
+      overdueInterestAmount?: number;
+      baseInterestAmount?: number;
       payment?: LoanPayment;
       displayPayment?: LoanPayment;
       allMonthPayments?: LoanPayment[];
@@ -2546,7 +2599,7 @@ export default function App() {
       paidOnDate: string;
     }> = [];
 
-    const maxMonths = 60; // Up to 5 years ceiling
+    const maxMonths = 84; // Up to 7 years ceiling
 
     while (monthIndex < maxMonths) {
       const instDate = new Date(startMonthDate.getFullYear(), startMonthDate.getMonth() + monthIndex, 1);
@@ -2558,7 +2611,7 @@ export default function App() {
         break;
       }
 
-      const allMonthPayments = loanPaymentsList.filter(p => p.month === instMonth && p.year === instYear);
+      const allMonthPayments = loanPaymentsList.filter(p => doesLoanPaymentCoverMonth(p, instMonth, instYear));
       const paidInMonth = allMonthPayments.filter(p => p.status === 'paid');
       const pendingInMonth = allMonthPayments.filter(p => p.status === 'pending');
 
@@ -2584,35 +2637,83 @@ export default function App() {
         }
       }
 
+      const isCurrentMonth = currentCalMonth === instMonth && currentCalYear === instYear;
+      const isPastMonth = (instYear < currentCalYear) || (instYear === currentCalYear && instMonth < currentCalMonth);
+      const isFuture = instDate > now && loan.status !== 'paid';
+      const isFutureMonth = (instYear > currentCalYear) || (instYear === currentCalYear && instMonth > currentCalMonth);
+
       const startingBalance = runningPrincipal;
       const scheduledBasePrincipal = Math.min(baseMonthlyPrincipal, Math.max(0, runningPrincipal));
       const scheduledInterest = Math.round(Math.max(0, runningPrincipal) * 0.005);
 
       let principalToDisplay: number;
       let interestToDisplay: number;
+      let isDefaultedMissed = false;
+      let isDefaultInterestCovered = false;
+      let coveredInLabel: string | undefined;
+      let coveredInStatus: 'paid' | 'pending' | undefined;
+      let overdueMonthsBreakdown: Array<{ month: number; year: number; label: string; interest: number }> | undefined;
+      let overdueInterestAmount = 0;
+      const baseInterestAmount = scheduledInterest;
 
       if (isPaid) {
-        const totalPrincipalInMonth = paidInMonth.reduce((acc, p) => acc + (p.amount || 0), 0);
-        const totalInterestInMonth = paidInMonth.reduce((acc, p) => acc + (p.interest || 0), 0);
+        const totalPrincipalInMonth = getPrincipalPaidInMonthForLoan(paidInMonth, instMonth, instYear);
+        const totalInterestInMonth = paidInMonth.reduce((acc, p) => {
+          if (p.isAdvance && Array.isArray(p.coveredMonths)) {
+            const match = p.coveredMonths.find(cm => cm.month === instMonth && cm.year === instYear);
+            return acc + (match ? (match.interest || 0) : 0);
+          }
+          return acc + (p.interest || 0);
+        }, 0);
         principalToDisplay = totalPrincipalInMonth > 0 ? totalPrincipalInMonth : scheduledBasePrincipal;
         interestToDisplay = totalInterestInMonth;
         runningPrincipal = Math.max(0, runningPrincipal - principalToDisplay);
       } else if (isPending) {
-        const totalPrincipalInMonth = pendingInMonth.reduce((acc, p) => acc + (p.amount || 0), 0);
-        const totalInterestInMonth = pendingInMonth.reduce((acc, p) => acc + (p.interest || 0), 0);
+        const totalPrincipalInMonth = getPrincipalPaidInMonthForLoan(pendingInMonth, instMonth, instYear);
+        const totalInterestInMonth = pendingInMonth.reduce((acc, p) => {
+          if (p.isAdvance && Array.isArray(p.coveredMonths)) {
+            const match = p.coveredMonths.find(cm => cm.month === instMonth && cm.year === instYear);
+            return acc + (match ? (match.interest || 0) : 0);
+          }
+          return acc + (p.interest || 0);
+        }, 0);
         principalToDisplay = totalPrincipalInMonth > 0 ? totalPrincipalInMonth : scheduledBasePrincipal;
         interestToDisplay = totalInterestInMonth;
         runningPrincipal = Math.max(0, runningPrincipal - principalToDisplay);
+      } else if (isPastMonth && loan.status !== 'paid') {
+        // Missed / defaulted past month: NO principal was paid so runningPrincipal remains unchanged!
+        // Only this month's 0.5% interest accumulates to the next payment unless already covered.
+        isDefaultedMissed = true;
+        principalToDisplay = 0;
+        const coveredEntry = coveredDefaultByMap.get(`${instYear}-${instMonth}`);
+        if (coveredEntry) {
+          isDefaultInterestCovered = true;
+          coveredInLabel = coveredEntry.label;
+          coveredInStatus = coveredEntry.status;
+          interestToDisplay = coveredEntry.interest;
+        } else {
+          interestToDisplay = scheduledInterest;
+          if (runningPrincipal > 0) {
+            pendingDefaultMonths.push({
+              month: instMonth,
+              year: instYear,
+              label: format(instDate, 'MMM yyyy'),
+              interest: scheduledInterest
+            });
+          }
+        }
       } else {
         principalToDisplay = scheduledBasePrincipal;
-        interestToDisplay = scheduledInterest;
+        if (pendingDefaultMonths.length > 0) {
+          overdueMonthsBreakdown = [...pendingDefaultMonths];
+          overdueInterestAmount = pendingDefaultMonths.reduce((sum, item) => sum + item.interest, 0);
+          pendingDefaultMonths = [];
+        }
+        interestToDisplay = scheduledInterest + overdueInterestAmount;
         runningPrincipal = Math.max(0, runningPrincipal - scheduledBasePrincipal);
       }
 
       const total = principalToDisplay + interestToDisplay;
-      const isCurrentMonth = currentCalMonth === instMonth && currentCalYear === instYear;
-      const isFuture = instDate > now && loan.status !== 'paid';
-      const isFutureMonth = (instYear > currentCalYear) || (instYear === currentCalYear && instMonth > currentCalMonth);
 
       const paidOnDate = isPaid ? (
         displayPayment?.timestamp?.toDate ? format(displayPayment.timestamp.toDate(), 'dd MMM yyyy') :
@@ -2626,6 +2727,13 @@ export default function App() {
         installmentYear: instYear,
         isPaid,
         isPending,
+        isDefaultedMissed,
+        isDefaultInterestCovered,
+        coveredInLabel,
+        coveredInStatus,
+        overdueMonthsBreakdown,
+        overdueInterestAmount,
+        baseInterestAmount,
         payment: monthPayment,
         displayPayment,
         allMonthPayments,
@@ -4818,7 +4926,8 @@ export default function App() {
     principal: number, 
     interest: number, 
     mode: 'online' | 'cash' = 'online',
-    isExtraPrincipal: boolean = false
+    isExtraPrincipal: boolean = false,
+    coveredDefaultMonths?: Array<{ month: number; year: number; interest: number }>
   ) => {
     const note = isExtraPrincipal
       ? `Additional Principal Payment - ${format(new Date(year, month - 1), 'MMM yyyy')}`
@@ -4831,7 +4940,7 @@ export default function App() {
       type: 'loan',
       mode: mode
     });
-    setSelectedLoanForPayment({ loan, month, year, principal, interest: enforcedInterest, isExtraPrincipal });
+    setSelectedLoanForPayment({ loan, month, year, principal, interest: enforcedInterest, isExtraPrincipal, coveredDefaultMonths });
   };
 
   const updateMember = async () => {
@@ -8615,6 +8724,18 @@ ${scheduleHighlights}
       // Create a final settlement payment
       const settlementMonth = new Date(settleDate).getMonth() + 1;
       const settlementYear = new Date(settleDate).getFullYear();
+      const settleOverdueBreakdown = getLoanOverdueInterestBreakdown(
+        loan,
+        loanPayments.filter(p => p.loanId === loan.id),
+        settlementMonth,
+        settlementYear,
+        getLoanSanctionDate(loan)
+      );
+      const coveredDefaultsForSettle = settleOverdueBreakdown.overdueMonths.map(m => ({
+        month: m.month,
+        year: m.year,
+        interest: m.interest
+      }));
       const settlementDocRef = await addDoc(collection(db, 'loanPayments'), {
         loanId: loan.id,
         userId: loan.userId,
@@ -8628,7 +8749,8 @@ ${scheduleHighlights}
         approvedAt: isActuallyAdmin ? settlementTimestamp : null,
         paymentMethod: settlePaymentMode,
         paymentMode: settlePaymentMode,
-        isSettlement: true
+        isSettlement: true,
+        ...(coveredDefaultsForSettle.length > 0 ? { coveredDefaultMonths: coveredDefaultsForSettle } : {})
       });
 
       if (isActuallyAdmin) {
@@ -8969,7 +9091,8 @@ ${scheduleHighlights}
     amount: number, 
     interest: number, 
     method: 'cash' | 'online' = 'online',
-    isExtraPrincipal: boolean = false
+    isExtraPrincipal: boolean = false,
+    coveredDefaultMonths?: Array<{ month: number; year: number; interest: number }>
   ) => {
     if (!user || !profile) return;
     try {
@@ -8994,6 +9117,18 @@ ${scheduleHighlights}
       }
 
       const enforcedInterest = isExtraPrincipal ? 0 : interest;
+      const resolvedCoveredDefaults = !isExtraPrincipal
+        ? (coveredDefaultMonths && coveredDefaultMonths.length > 0
+            ? coveredDefaultMonths
+            : getLoanOverdueInterestBreakdown(
+                loan,
+                loanPayments.filter(p => p.loanId === loan.id),
+                month,
+                year,
+                getLoanSanctionDate(loan)
+              ).overdueMonths.map(m => ({ month: m.month, year: m.year, interest: m.interest })))
+        : [];
+
       // Check if there's already a pending payment for this month/year with matching extra-principal status
       const existingPending = loanPayments.find(p => 
         p.loanId === loan.id && 
@@ -9012,7 +9147,8 @@ ${scheduleHighlights}
           paymentMethod: mode,
           paymentMode: mode,
           isExtraPrincipal: Boolean(isExtraPrincipal),
-          note: isExtraPrincipal ? 'Additional Principal Payment' : undefined,
+          ...(isExtraPrincipal ? { note: 'Additional Principal Payment' } : {}),
+          ...(resolvedCoveredDefaults.length > 0 ? { coveredDefaultMonths: resolvedCoveredDefaults } : { coveredDefaultMonths: [] }),
           timestamp: serverTimestamp()
         });
       } else {
@@ -9028,7 +9164,8 @@ ${scheduleHighlights}
           paymentMode: mode,
           status: 'pending',
           isExtraPrincipal: Boolean(isExtraPrincipal),
-          note: isExtraPrincipal ? 'Additional Principal Payment' : undefined,
+          ...(isExtraPrincipal ? { note: 'Additional Principal Payment' } : {}),
+          ...(resolvedCoveredDefaults.length > 0 ? { coveredDefaultMonths: resolvedCoveredDefaults } : {}),
           timestamp: serverTimestamp()
         });
       }
@@ -9050,6 +9187,16 @@ ${scheduleHighlights}
       const timestamp = getTimestampFromDateString(paymentDate);
       const mode = method === 'cash' ? 'Cash' : 'Online';
       const enforcedInterest = isExtraPrincipal ? 0 : interest;
+
+      const resolvedCoveredDefaults = !isExtraPrincipal
+        ? getLoanOverdueInterestBreakdown(
+            loan,
+            loanPayments.filter(p => p.loanId === loan.id),
+            month,
+            year,
+            getLoanSanctionDate(loan)
+          ).overdueMonths.map(m => ({ month: m.month, year: m.year, interest: m.interest }))
+        : [];
       
       // Check if there's an existing payment for this month/year (non-extra regular EMI)
       const existingPayment = loanPayments.find(p => 
@@ -9095,6 +9242,7 @@ ${scheduleHighlights}
           paymentMethod: mode,
           paymentMode: mode,
           status: 'paid',
+          ...(resolvedCoveredDefaults.length > 0 ? { coveredDefaultMonths: resolvedCoveredDefaults } : {}),
           timestamp: timestamp,
           approvedAt: timestamp
         });
@@ -9110,6 +9258,7 @@ ${scheduleHighlights}
           paymentMethod: mode,
           paymentMode: mode,
           status: 'paid',
+          ...(resolvedCoveredDefaults.length > 0 ? { coveredDefaultMonths: resolvedCoveredDefaults } : {}),
           timestamp: timestamp,
           approvedAt: timestamp
         });
@@ -9201,8 +9350,12 @@ ${scheduleHighlights}
 
     let selected = targetLoanId ? activeLoans.find(l => l.id === targetLoanId) : null;
     if (!selected) {
-      // Prioritize loan with pending installment
+      // Prioritize loan with pending current or upcoming installment
       selected = activeLoans.find(l => {
+        const pmts = loanPayments.filter(p => p.loanId === l.id);
+        const sched = getAdjustedLoanSchedule(l, pmts);
+        return sched.some(item => !item.isPaid && !item.isPending && !item.isDefaultedMissed);
+      }) || activeLoans.find(l => {
         const pmts = loanPayments.filter(p => p.loanId === l.id);
         const sched = getAdjustedLoanSchedule(l, pmts);
         return sched.some(item => !item.isPaid && !item.isPending);
@@ -9211,19 +9364,29 @@ ${scheduleHighlights}
 
     const pmts = loanPayments.filter(p => p.loanId === selected.id);
     const sched = getAdjustedLoanSchedule(selected, pmts);
-    const nextDue = sched.find(item => !item.isPaid && !item.isPending);
+    const nextDue =
+      sched.find(item => item.isCurrentMonth && !item.isPaid && !item.isPending) ||
+      sched.find(item => !item.isPaid && !item.isPending && !item.isDefaultedMissed) ||
+      sched.find(item => !item.isPaid && !item.isPending);
 
     const totalPaid = pmts.filter(p => p.status === 'paid').reduce((s, p) => s + (p.amount || 0), 0);
     const remainingPrincipal = Math.max(0, (selected.approvedAmount || selected.amount || 0) - totalPaid);
 
     if (nextDue) {
+      const breakdown = getLoanOverdueInterestBreakdown(
+        selected,
+        pmts,
+        nextDue.installmentMonth,
+        nextDue.installmentYear,
+        getLoanSanctionDate(selected)
+      );
       setAdminManualRepayment({
         isOpen: true,
         loan: selected,
         month: nextDue.installmentMonth,
         year: nextDue.installmentYear,
-        amount: nextDue.principalToDisplay,
-        interest: nextDue.interestToDisplay,
+        amount: nextDue.principalToDisplay > 0 ? nextDue.principalToDisplay : Math.min(5000, remainingPrincipal),
+        interest: breakdown.totalInterestDue,
         method: 'online',
         paymentDate: format(new Date(), 'yyyy-MM-dd'),
         isExtraPrincipal: false
@@ -12492,16 +12655,26 @@ ${scheduleHighlights}
                                     {targetUser?.displayName ? targetUser.displayName[0].toUpperCase() : '?'}
                                   </div>
                                   <div>
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex items-center gap-2 flex-wrap">
                                       <p className="text-sm font-bold text-slate-900">{targetUser?.displayName || p.userId}</p>
                                       {p.isExtraPrincipal && (
                                         <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-200">
                                           Extra Principal
                                         </span>
                                       )}
+                                      {!p.isExtraPrincipal && p.coveredDefaultMonths && p.coveredDefaultMonths.length > 0 && (
+                                        <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200">
+                                          +Overdue Int ({p.coveredDefaultMonths.map(cm => format(new Date(cm.year, cm.month - 1, 1), 'MMM yy')).join(', ')})
+                                        </span>
+                                      )}
                                     </div>
                                     <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">
                                       {format(new Date(p.year, p.month - 1), 'MMMM yyyy')} • Principal: ₹{p.amount.toLocaleString('en-IN')} • Interest: ₹{(p.interest || 0).toLocaleString('en-IN')}
+                                      {!p.isExtraPrincipal && p.coveredDefaultMonths && p.coveredDefaultMonths.length > 0 && (
+                                        <span className="text-rose-600 ml-1">
+                                          (Incl. ₹{p.coveredDefaultMonths.reduce((s, cm) => s + (cm.interest || 0), 0).toLocaleString('en-IN')} defaulted int)
+                                        </span>
+                                      )}
                                     </p>
                                   </div>
                                 </div>
@@ -12808,7 +12981,7 @@ ${scheduleHighlights}
                                     const remainingPrincipal = Math.max(0, (l.approvedAmount || l.amount || 0) - totalPrincipalPaid);
                                     const remainingTotal = calculateLoanRemainingTotal(l, payments);
                                     const loanSchedule = getAdjustedLoanSchedule(l, payments);
-                                    const totalTenure = loanSchedule.length;
+                                    const totalTenure = loanSchedule.filter(item => !item.isDefaultedMissed).length || loanSchedule.length;
                                     const paidInstallments = loanSchedule.filter(item => item.isPaid).length;
                                     const targetUser = allUsers.find(u => 
                                       (l.userId && u.uid === l.userId) || 
@@ -12816,8 +12989,9 @@ ${scheduleHighlights}
                                     );
                                     const loanSeq = getMemberLoanSequenceInfo(l, loans, allUsers);
                                     
-                                    const principal = Math.min(5000, remainingPrincipal);
-                                    const interest = Math.round(remainingPrincipal * 0.005);
+                                    const repayBreakdown = getLoanOverdueInterestBreakdown(l, payments, repaymentMonth, repaymentYear, getLoanSanctionDate(l));
+                                    const principal = repayBreakdown.currentMonthPrincipal;
+                                    const interest = repayBreakdown.totalInterestDue;
                                     const currentTotal = principal + interest;
                                     const isPaidThisMonth = payments.some(p => p.month === repaymentMonth && p.year === repaymentYear && p.status === 'paid');
                                     const isPendingThisMonth = payments.some(p => p.month === repaymentMonth && p.year === repaymentYear && p.status === 'pending');
@@ -13057,6 +13231,7 @@ ${scheduleHighlights}
                                                     const isCurrentMonth = item.isCurrentMonth;
                                                     const isFuture = item.isFuture;
                                                     const paidOnDate = item.paidOnDate;
+                                                    const isDefaultedMissed = Boolean(item.isDefaultedMissed);
                                                     const isSettledOrClosed = l.status === 'paid' || remainingPrincipal <= 0;
 
                                                     return (
@@ -13066,6 +13241,7 @@ ${scheduleHighlights}
                                                           "flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl border-2 transition-all shadow-2xs relative overflow-hidden",
                                                           isPaid ? "bg-gradient-to-r from-emerald-50/90 via-teal-50/40 to-emerald-50/20 border-emerald-300/80" :
                                                           isPending ? "bg-gradient-to-r from-amber-50/95 via-orange-50/40 to-amber-50/20 border-amber-300/90" :
+                                                          isDefaultedMissed ? (item.isDefaultInterestCovered ? "bg-gradient-to-r from-slate-50/90 via-amber-50/25 to-slate-50/50 border-amber-300/70" : "bg-gradient-to-r from-rose-50/95 via-red-50/40 to-rose-50/25 border-rose-300/90") :
                                                           isCurrentMonth ? "bg-gradient-to-r from-indigo-50 via-blue-50/60 to-indigo-50/30 border-indigo-400 ring-2 ring-indigo-200/60 shadow-xs" :
                                                           isFuture ? "bg-gradient-to-r from-slate-50/95 via-white to-slate-50/80 border-slate-200/90 opacity-80" :
                                                           "bg-gradient-to-r from-rose-50/90 via-orange-50/30 to-rose-50/20 border-rose-300/90"
@@ -13076,6 +13252,7 @@ ${scheduleHighlights}
                                                             "w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center font-black text-xs shrink-0 shadow-2xs",
                                                             isPaid ? "bg-emerald-600 text-white" :
                                                             isPending ? "bg-amber-500 text-white" :
+                                                            isDefaultedMissed ? (item.isDefaultInterestCovered ? "bg-amber-500 text-white" : "bg-rose-600 text-white") :
                                                             isCurrentMonth ? "bg-indigo-600 text-white shadow-indigo-200" :
                                                             isFuture ? "bg-slate-200 text-slate-700" :
                                                             "bg-rose-500 text-white"
@@ -13089,12 +13266,28 @@ ${scheduleHighlights}
                                                                 "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border shadow-2xs",
                                                                 isPaid ? "bg-emerald-100 text-emerald-800 border-emerald-300" :
                                                                 isPending ? "bg-amber-100 text-amber-800 border-amber-300" :
+                                                                isDefaultedMissed ? (
+                                                                  item.isDefaultInterestCovered && item.coveredInStatus === 'paid'
+                                                                    ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+                                                                    : item.isDefaultInterestCovered
+                                                                      ? "bg-amber-100 text-amber-800 border-amber-300"
+                                                                      : "bg-rose-100 text-rose-800 border-rose-300"
+                                                                ) :
                                                                 isCurrentMonth ? "bg-indigo-600 text-white border-indigo-600" :
                                                                 isFuture ? "bg-slate-100 text-slate-600 border-slate-200" :
                                                                 "bg-rose-100 text-rose-800 border-rose-300"
                                                               )}>
                                                                 {isPaid && <CheckCircle2 className="w-3 h-3 text-emerald-600 inline" />}
-                                                                {isPaid ? 'PAID' : isPending ? 'AWAITING APPROVAL' : isCurrentMonth ? 'DUE THIS MONTH' : isFuture ? 'UPCOMING' : 'PENDING'}
+                                                                {isPaid ? 'PAID'
+                                                                  : isPending ? 'AWAITING APPROVAL'
+                                                                  : isDefaultedMissed ? (
+                                                                    item.isDefaultInterestCovered
+                                                                      ? (item.coveredInStatus === 'paid' ? `DEFAULTED · INT CLEARED (${item.coveredInLabel})` : `DEFAULTED · INT PENDING (${item.coveredInLabel})`)
+                                                                      : 'DEFAULTED · INT DUE'
+                                                                  )
+                                                                  : isCurrentMonth ? 'DUE THIS MONTH'
+                                                                  : isFuture ? 'UPCOMING'
+                                                                  : 'PENDING'}
                                                               </span>
                                                             </div>
                                                             <p className="text-[11px] text-slate-600 font-medium mt-0.5">
@@ -13110,8 +13303,27 @@ ${scheduleHighlights}
                                                                 </span>
                                                               )}
                                                               <span className="mx-1 text-slate-400">•</span>
-                                                              <span className="font-bold text-indigo-700">Int: ₹{interestToDisplay.toLocaleString('en-IN')}</span>
+                                                              <span className={cn("font-bold", isDefaultedMissed ? "text-rose-700" : "text-indigo-700")}>
+                                                                Int: ₹{interestToDisplay.toLocaleString('en-IN')}
+                                                              </span>
                                                             </p>
+                                                            {isDefaultedMissed && (
+                                                              <p className="text-[10px] font-semibold text-rose-700 mt-0.5">
+                                                                {item.isDefaultInterestCovered
+                                                                  ? `Missed EMI — ₹${interestToDisplay.toLocaleString('en-IN')} interest included in ${item.coveredInLabel}`
+                                                                  : `Missed EMI — ₹${interestToDisplay.toLocaleString('en-IN')} interest auto-added to next payment`}
+                                                              </p>
+                                                            )}
+                                                            {!isDefaultedMissed && (item.overdueInterestAmount || 0) > 0 && item.overdueMonthsBreakdown && (
+                                                              <p className="text-[10px] font-bold text-rose-700 mt-0.5">
+                                                                Base: ₹{(item.baseInterestAmount || 0).toLocaleString('en-IN')} + Overdue ({item.overdueMonthsBreakdown.map(om => `${om.label}: ₹${om.interest.toLocaleString('en-IN')}`).join(', ')})
+                                                              </p>
+                                                            )}
+                                                            {(isPaid || isPending) && payment?.coveredDefaultMonths && payment.coveredDefaultMonths.length > 0 && (
+                                                              <p className="text-[10px] font-semibold text-amber-700 mt-0.5">
+                                                                Incl. overdue int ({payment.coveredDefaultMonths.map(cm => `${format(new Date(cm.year, cm.month - 1, 1), 'MMM yy')}: ₹${cm.interest.toLocaleString('en-IN')}`).join(', ')})
+                                                              </p>
+                                                            )}
                                                           </div>
                                                         </div>
 
@@ -13238,13 +13450,14 @@ ${scheduleHighlights}
                                                             {!isPaid && !isPending && isAdmin && !isSettledOrClosed && (
                                                               <button 
                                                                 onClick={() => {
+                                                                  const rowBreakdown = getLoanOverdueInterestBreakdown(l, payments, installmentMonth, installmentYear, getLoanSanctionDate(l));
                                                                   setAdminManualRepayment({
                                                                     isOpen: true,
                                                                     loan: l,
                                                                     month: installmentMonth,
                                                                     year: installmentYear,
-                                                                    amount: principalToDisplay,
-                                                                    interest: interestToDisplay,
+                                                                    amount: principalToDisplay > 0 ? principalToDisplay : Math.min(5000, remainingPrincipal),
+                                                                    interest: rowBreakdown.totalInterestDue,
                                                                     method: 'cash',
                                                                     paymentDate: format(new Date(), 'yyyy-MM-dd'),
                                                                     isExtraPrincipal: false
@@ -13312,7 +13525,7 @@ ${scheduleHighlights}
                               const remainingPrincipal = Math.max(0, l.approvedAmount! - totalPrincipalPaid);
                               const remainingTotal = calculateLoanRemainingTotal(l, payments);
                               const loanSchedule = getAdjustedLoanSchedule(l, payments);
-                              const totalTenure = loanSchedule.length;
+                              const totalTenure = loanSchedule.filter(item => !item.isDefaultedMissed).length || loanSchedule.length;
                               const paidInstallments = loanSchedule.filter(item => item.isPaid).length;
                               const targetUser = allUsers.find(u => 
                                 (l.userId && u.uid === l.userId) || 
@@ -13320,8 +13533,9 @@ ${scheduleHighlights}
                               );
                               const loanSeq = getMemberLoanSequenceInfo(l, loans, allUsers);
                               
-                              const principal = l.approvedAmount! / (l.installments || 10);
-                              const interest = remainingPrincipal * 0.005;
+                              const repayBreakdown = getLoanOverdueInterestBreakdown(l, payments, repaymentMonth, repaymentYear, getLoanSanctionDate(l));
+                              const principal = repayBreakdown.currentMonthPrincipal;
+                              const interest = repayBreakdown.totalInterestDue;
                               const currentTotal = principal + interest;
                               const isPaidThisMonth = payments.some(p => p.month === repaymentMonth && p.year === repaymentYear && p.status === 'paid');
                               const isPendingThisMonth = payments.some(p => p.month === repaymentMonth && p.year === repaymentYear && p.status === 'pending');
@@ -13568,6 +13782,7 @@ ${scheduleHighlights}
                                           const isCurrentMonth = item.isCurrentMonth;
                                           const isFuture = item.isFuture;
                                           const paidOnDate = item.paidOnDate;
+                                          const isDefaultedMissed = Boolean(item.isDefaultedMissed);
                                           const isSettledOrClosed = l.status === 'paid' || remainingPrincipal <= 0;
                                           const targetPaymentId = payment?.id || displayPayment?.id;
 
@@ -13578,6 +13793,7 @@ ${scheduleHighlights}
                                                 "p-4 rounded-2xl border-2 shadow-2xs flex flex-col gap-3 relative overflow-hidden transition-all",
                                                 isPaid ? "bg-gradient-to-br from-emerald-50/90 via-teal-50/40 to-emerald-50/20 border-emerald-300/80" :
                                                 isPending ? "bg-gradient-to-br from-amber-50/95 via-orange-50/40 to-amber-50/20 border-amber-300/90" :
+                                                isDefaultedMissed ? (item.isDefaultInterestCovered ? "bg-gradient-to-br from-slate-50/90 via-amber-50/25 to-slate-50/50 border-amber-300/70" : "bg-gradient-to-br from-rose-50/95 via-red-50/40 to-rose-50/25 border-rose-300/90") :
                                                 isCurrentMonth ? "bg-gradient-to-br from-indigo-50 via-blue-50/60 to-indigo-50/30 border-indigo-400 ring-2 ring-indigo-200/60 shadow-xs" :
                                                 isFuture ? "bg-gradient-to-br from-slate-50/95 via-white to-slate-50/80 border-slate-200/90 opacity-80" :
                                                 "bg-gradient-to-br from-rose-50/90 via-orange-50/30 to-rose-50/20 border-rose-300/90"
@@ -13592,6 +13808,7 @@ ${scheduleHighlights}
                                                     "w-8 h-8 rounded-xl flex items-center justify-center font-black text-xs shrink-0 shadow-2xs",
                                                     isPaid ? "bg-emerald-600 text-white" : 
                                                     isPending ? "bg-amber-500 text-white" : 
+                                                    isDefaultedMissed ? (item.isDefaultInterestCovered ? "bg-amber-500 text-white" : "bg-rose-600 text-white") :
                                                     isCurrentMonth ? "bg-indigo-600 text-white shadow-indigo-200" :
                                                     isFuture ? "bg-slate-200 text-slate-700" :
                                                     "bg-rose-500 text-white"
@@ -13604,12 +13821,28 @@ ${scheduleHighlights}
                                                       "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-extrabold border mt-0.5",
                                                       isPaid ? "bg-emerald-100 text-emerald-800 border-emerald-300" :
                                                       isPending ? "bg-amber-100 text-amber-800 border-amber-300" :
+                                                      isDefaultedMissed ? (
+                                                        item.isDefaultInterestCovered && item.coveredInStatus === 'paid'
+                                                          ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+                                                          : item.isDefaultInterestCovered
+                                                            ? "bg-amber-100 text-amber-800 border-amber-300"
+                                                            : "bg-rose-100 text-rose-800 border-rose-300"
+                                                      ) :
                                                       isCurrentMonth ? "bg-indigo-600 text-white border-indigo-600" :
                                                       isFuture ? "bg-slate-100 text-slate-600 border-slate-200" :
                                                       "bg-rose-100 text-rose-800 border-rose-300"
                                                     )}>
                                                       {isPaid && <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600 inline" />}
-                                                      {isPaid ? 'PAID' : isPending ? 'AWAITING' : isCurrentMonth ? 'DUE THIS MONTH' : isFuture ? 'UPCOMING' : 'PENDING'}
+                                                      {isPaid ? 'PAID'
+                                                        : isPending ? 'AWAITING'
+                                                        : isDefaultedMissed ? (
+                                                          item.isDefaultInterestCovered
+                                                            ? (item.coveredInStatus === 'paid' ? `INT CLEARED (${item.coveredInLabel})` : `INT PENDING (${item.coveredInLabel})`)
+                                                            : 'DEFAULTED · INT DUE'
+                                                        )
+                                                        : isCurrentMonth ? 'DUE THIS MONTH'
+                                                        : isFuture ? 'UPCOMING'
+                                                        : 'PENDING'}
                                                     </span>
                                                   </div>
                                                 </div>
@@ -13648,7 +13881,22 @@ ${scheduleHighlights}
                                                 </div>
                                                 <div>
                                                   <span className="text-[9.5px] font-bold text-indigo-500 uppercase block">Int</span>
-                                                  <span className="font-extrabold text-indigo-700">₹{interestToDisplay.toLocaleString('en-IN')}</span>
+                                                  <span className={cn("font-extrabold", isDefaultedMissed ? "text-rose-700" : "text-indigo-700")}>₹{interestToDisplay.toLocaleString('en-IN')}</span>
+                                                  {isDefaultedMissed && (
+                                                    <span className="block text-[9.5px] font-semibold text-rose-700 mt-0.5">
+                                                      {item.isDefaultInterestCovered ? `In ${item.coveredInLabel}` : 'Added to next EMI'}
+                                                    </span>
+                                                  )}
+                                                  {!isDefaultedMissed && (item.overdueInterestAmount || 0) > 0 && item.overdueMonthsBreakdown && (
+                                                    <span className="block text-[9.5px] font-semibold text-rose-700 mt-0.5">
+                                                      Base ₹{(item.baseInterestAmount || 0).toLocaleString('en-IN')} + Overdue ₹{(item.overdueInterestAmount || 0).toLocaleString('en-IN')}
+                                                    </span>
+                                                  )}
+                                                  {(isPaid || isPending) && payment?.coveredDefaultMonths && payment.coveredDefaultMonths.length > 0 && (
+                                                    <span className="block text-[9.5px] font-semibold text-amber-700 mt-0.5">
+                                                      Incl. {payment.coveredDefaultMonths.map(cm => format(new Date(cm.year, cm.month - 1, 1), 'MMM yy')).join(', ')}
+                                                    </span>
+                                                  )}
                                                 </div>
                                                 <div className="pt-1.5 border-t border-slate-100">
                                                   <span className="text-[9.5px] font-bold text-slate-400 uppercase block">Mode</span>
@@ -13745,13 +13993,14 @@ ${scheduleHighlights}
                                                 <div className="pt-0.5">
                                                   <button 
                                                     onClick={() => {
+                                                      const rowBreakdown = getLoanOverdueInterestBreakdown(l, payments, installmentMonth, installmentYear, getLoanSanctionDate(l));
                                                       setAdminManualRepayment({
                                                         isOpen: true,
                                                         loan: l,
                                                         month: installmentMonth,
                                                         year: installmentYear,
-                                                        amount: principalToDisplay,
-                                                        interest: interestToDisplay,
+                                                        amount: principalToDisplay > 0 ? principalToDisplay : Math.min(5000, remainingPrincipal),
+                                                        interest: rowBreakdown.totalInterestDue,
                                                         method: 'cash',
                                                         paymentDate: format(new Date(), 'yyyy-MM-dd'),
                                                         isExtraPrincipal: false
@@ -14243,7 +14492,7 @@ ${scheduleHighlights}
                       const remainingTotal = calculateLoanRemainingTotal(l, payments);
                       const loanSchedule = getAdjustedLoanSchedule(l, payments);
                       const isCurrentMonthCleared = loanSchedule.some(item => item.isCurrentMonth && item.isPaid);
-                      const totalTenure = loanSchedule.length;
+                      const totalTenure = loanSchedule.filter(item => !item.isDefaultedMissed).length || loanSchedule.length;
                       const paidInstallments = loanSchedule.filter(item => item.isPaid).length;
                       const loanKey = l.id || `loan-${idx}`;
                       const isGroupExpanded = expandedMemberLoanGroups[loanKey] !== false; // expanded by default
@@ -14507,6 +14756,7 @@ ${scheduleHighlights}
                                                 const total = item.total;
                                                 const isCurrentMonth = item.isCurrentMonth;
                                                 const isFuture = item.isFuture;
+                                                const isDefaultedMissed = Boolean(item.isDefaultedMissed);
 
                                                 return (
                                                   <div 
@@ -14515,7 +14765,8 @@ ${scheduleHighlights}
                                                       "p-4 sm:p-5 rounded-3xl border-2 transition-all flex flex-col gap-3 relative overflow-hidden shadow-2xs",
                                                       isPaid ? "bg-gradient-to-br from-emerald-50/90 via-teal-50/50 to-emerald-50/30 border-emerald-300/80" : 
                                                       isPending ? "bg-gradient-to-br from-amber-50/95 via-orange-50/40 to-amber-50/25 border-amber-300/90 shadow-xs" :
-                                                      isCurrentMonth ? "bg-gradient-to-br from-indigo-50 via-blue-50/70 to-indigo-50/40 border-indigo-400 ring-2 ring-indigo-200/70 shadow-md" :
+                                                      isDefaultedMissed ? (item.isDefaultInterestCovered ? "bg-gradient-to-br from-slate-50/90 via-amber-50/25 to-slate-50/50 border-amber-300/70" : "bg-gradient-to-br from-rose-50/95 via-red-50/40 to-rose-50/25 border-rose-300/90") :
+                                                      isCurrentMonth ? "bg-gradient-to-br from-indigo-50 via-blue-50/70 to-indigo-50/40 border-indigo-400 ring-2 ring-indigo-200/70 shadow-md" : 
                                                       isFuture ? "bg-gradient-to-br from-slate-50/95 via-white to-slate-50/80 border-slate-200/90 opacity-80" : 
                                                       "bg-gradient-to-br from-rose-50/90 via-orange-50/30 to-rose-50/20 border-rose-300/90"
                                                     )}
@@ -14529,7 +14780,8 @@ ${scheduleHighlights}
                                                         <div className={cn(
                                                           "w-9 h-9 rounded-xl flex items-center justify-center font-black text-xs shrink-0 shadow-2xs",
                                                           isPaid ? "bg-emerald-600 text-white" : 
-                                                          isPending ? "bg-amber-500 text-white" :
+                                                          isPending ? "bg-amber-500 text-white" : 
+                                                          isDefaultedMissed ? (item.isDefaultInterestCovered ? "bg-amber-500 text-white" : "bg-rose-600 text-white") :
                                                           isCurrentMonth ? "bg-indigo-600 text-white shadow-indigo-200" : 
                                                           isFuture ? "bg-slate-200 text-slate-700" :
                                                           "bg-rose-500 text-white"
@@ -14544,12 +14796,28 @@ ${scheduleHighlights}
                                                             "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold mt-0.5 border shadow-2xs",
                                                             isPaid ? "bg-emerald-100 text-emerald-800 border-emerald-300" : 
                                                             isPending ? "bg-amber-100 text-amber-800 border-amber-300" : 
+                                                            isDefaultedMissed ? (
+                                                              item.isDefaultInterestCovered && item.coveredInStatus === 'paid'
+                                                                ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+                                                                : item.isDefaultInterestCovered
+                                                                  ? "bg-amber-100 text-amber-800 border-amber-300"
+                                                                  : "bg-rose-100 text-rose-800 border-rose-300"
+                                                            ) :
                                                             isCurrentMonth ? "bg-indigo-600 text-white border-indigo-600" : 
                                                             isFuture ? "bg-slate-100 text-slate-600 border-slate-200" : 
                                                             "bg-rose-100 text-rose-800 border-rose-300"
                                                           )}>
                                                             {isPaid && <CheckCircle2 className="w-3 h-3 text-emerald-600 inline" />}
-                                                            {isPaid ? 'PAID' : isPending ? 'AWAITING APPROVAL' : isCurrentMonth ? 'DUE THIS MONTH' : isFuture ? 'UPCOMING' : 'PENDING'}
+                                                            {isPaid ? 'PAID'
+                                                              : isPending ? 'AWAITING APPROVAL'
+                                                              : isDefaultedMissed ? (
+                                                                item.isDefaultInterestCovered
+                                                                  ? (item.coveredInStatus === 'paid' ? `DEFAULTED · INT CLEARED (${item.coveredInLabel})` : `DEFAULTED · INT PENDING (${item.coveredInLabel})`)
+                                                                  : 'DEFAULTED · INT DUE'
+                                                              )
+                                                              : isCurrentMonth ? 'DUE THIS MONTH'
+                                                              : isFuture ? 'UPCOMING'
+                                                              : 'PENDING'}
                                                           </span>
                                                         </div>
                                                       </div>
@@ -14567,7 +14835,17 @@ ${scheduleHighlights}
                                                       </div>
                                                       <div>
                                                         <p className="text-[9.5px] font-extrabold text-indigo-600 uppercase">Interest (0.5%)</p>
-                                                        <p className="font-black text-indigo-700 text-xs sm:text-sm">₹{interest.toLocaleString('en-IN')}</p>
+                                                        <p className={cn("font-black text-xs sm:text-sm", isDefaultedMissed ? "text-rose-700" : "text-indigo-700")}>₹{interest.toLocaleString('en-IN')}</p>
+                                                        {!isDefaultedMissed && (item.overdueInterestAmount || 0) > 0 && item.overdueMonthsBreakdown && (
+                                                          <p className="text-[9.5px] font-bold text-rose-700 mt-0.5 leading-snug">
+                                                            Base ₹{(item.baseInterestAmount || 0).toLocaleString('en-IN')} + Overdue ({item.overdueMonthsBreakdown.map(om => `${om.label}: ₹${om.interest.toLocaleString('en-IN')}`).join(', ')})
+                                                          </p>
+                                                        )}
+                                                        {(isPaid || isPending) && payment?.coveredDefaultMonths && payment.coveredDefaultMonths.length > 0 && (
+                                                          <p className="text-[9.5px] font-semibold text-amber-700 mt-0.5 leading-snug">
+                                                            Incl. overdue ({payment.coveredDefaultMonths.map(cm => `${format(new Date(cm.year, cm.month - 1, 1), 'MMM yy')}: ₹${cm.interest.toLocaleString('en-IN')}`).join(', ')})
+                                                          </p>
+                                                        )}
                                                       </div>
                                                       <div>
                                                         <p className="text-[9.5px] font-extrabold text-slate-500 uppercase">Payment Mode</p>
@@ -14648,6 +14926,17 @@ ${scheduleHighlights}
                                                           <span className="flex items-center gap-1.5 text-amber-800 bg-amber-100/80 px-2.5 py-1 rounded-xl text-xs font-bold border border-amber-300">
                                                             <Clock className="w-4 h-4 text-amber-600" /> Verification in progress
                                                           </span>
+                                                        ) : isDefaultedMissed ? (
+                                                          <span className={cn(
+                                                            "flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold border",
+                                                            item.isDefaultInterestCovered
+                                                              ? "text-amber-800 bg-amber-100/80 border-amber-300"
+                                                              : "text-rose-800 bg-rose-100/80 border-rose-300"
+                                                          )}>
+                                                            {item.isDefaultInterestCovered
+                                                              ? `Interest ₹${interest.toLocaleString('en-IN')} included in ${item.coveredInLabel}`
+                                                              : `Missed EMI — ₹${interest.toLocaleString('en-IN')} interest added to next payment`}
+                                                          </span>
                                                         ) : isCurrentMonth ? (
                                                           <span className="flex items-center gap-1.5 text-indigo-800 bg-indigo-100/80 px-2.5 py-1 rounded-xl text-xs font-bold border border-indigo-300">
                                                             Due this month
@@ -14656,7 +14945,7 @@ ${scheduleHighlights}
                                                       </div>
                                                       <div className="flex items-center gap-3 ml-auto sm:ml-0">
                                                         <span className="hidden sm:inline font-black text-slate-900 w-24 text-right text-base">₹{total.toLocaleString('en-IN')}</span>
-                                                        {!isPaid && !isPending && (
+                                                        {!isPaid && !isPending && !isDefaultedMissed && (
                                                           <button 
                                                             onClick={() => {
                                                               setSelectedLoan(l);
@@ -14664,7 +14953,7 @@ ${scheduleHighlights}
                                                               setExtraPrincipalTargetMonth(null);
                                                               setIsPayingLoan(true);
                                                               setLoanRepaymentMethod('online');
-                                                              setCustomPrincipal(principalToDisplay);
+                                                              setCustomPrincipal(principalToDisplay > 0 ? principalToDisplay : Math.min(5000, remainingPrincipal));
                                                             }}
                                                             disabled={!isCurrentMonth}
                                                             className={cn(
@@ -17077,7 +17366,8 @@ ${scheduleHighlights}
                              selectedLoanForPayment.principal, 
                              selectedLoanForPayment.interest,
                              paymentModal.mode,
-                             selectedLoanForPayment.isExtraPrincipal
+                             selectedLoanForPayment.isExtraPrincipal,
+                             selectedLoanForPayment.coveredDefaultMonths
                            );
                         }
                         setPaymentModal(p => ({ ...p, isOpen: false }));
@@ -21718,31 +22008,50 @@ ${scheduleHighlights}
               
               {(() => {
                 const payments = loanPayments.filter(p => p.loanId === selectedLoan.id);
-                let nextMonth = extraPrincipalTargetMonth?.month || (new Date().getMonth() + 1);
-                let nextYear = extraPrincipalTargetMonth?.year || new Date().getFullYear();
-                
+                const now = new Date();
+                const curCalMonth = now.getMonth() + 1;
+                const curCalYear = now.getFullYear();
+
                 const approvedDate = getLoanSanctionDate(selectedLoan);
                 const startMonth = (approvedDate.getMonth() + 1) % 12 + 1;
                 const startYear = approvedDate.getFullYear() + (approvedDate.getMonth() === 11 ? 1 : 0);
+
+                let nextMonth = extraPrincipalTargetMonth?.month || curCalMonth;
+                let nextYear = extraPrincipalTargetMonth?.year || curCalYear;
+
+                if (!isExtraPrincipalPayment && !extraPrincipalTargetMonth) {
+                  if (isLoanRepaymentStartingInFuture(selectedLoan, curCalMonth, curCalYear)) {
+                    nextMonth = startMonth;
+                    nextYear = startYear;
+                  } else {
+                    nextMonth = curCalMonth;
+                    nextYear = curCalYear;
+                  }
+                }
 
                 const paidPayments = loanPayments.filter(p => p.loanId === selectedLoan.id && p.status === 'paid');
                 const totalPrincipalPaid = paidPayments.reduce((acc, p) => acc + p.amount, 0);
                 const currentRemainingPrincipal = Math.max(0, (selectedLoan.approvedAmount || selectedLoan.amount || 0) - totalPrincipalPaid);
 
-                if (!isExtraPrincipalPayment) {
-                  for (let i = 0; i < (selectedLoan.installments || 12); i++) {
-                    const m = (startMonth + i - 1) % 12 + 1;
-                    const y = startYear + Math.floor((startMonth + i - 1) / 12);
-                    if (!payments.some(p => p.month === m && p.year === y && (p.status === 'paid' || p.status === 'pending'))) {
-                      nextMonth = m;
-                      nextYear = y;
-                      break;
+                const overdueBreakdown = isExtraPrincipalPayment
+                  ? {
+                      overdueMonths: [],
+                      overdueInterestTotal: 0,
+                      currentMonthPrincipal: customPrincipal,
+                      currentMonthInterest: 0,
+                      totalInterestDue: 0,
+                      remainingPrincipal: currentRemainingPrincipal
                     }
-                  }
-                }
+                  : getLoanOverdueInterestBreakdown(selectedLoan, payments, nextMonth, nextYear, approvedDate);
+
+                const coveredDefaultMonths = overdueBreakdown.overdueMonths.map(om => ({
+                  month: om.month,
+                  year: om.year,
+                  interest: om.interest
+                }));
 
                 const principal = customPrincipal;
-                const interest = isExtraPrincipalPayment ? 0 : Math.round(currentRemainingPrincipal * 0.005);
+                const interest = isExtraPrincipalPayment ? 0 : overdueBreakdown.totalInterestDue;
                 const total = principal + interest;
 
                 return (
@@ -21759,6 +22068,30 @@ ${scheduleHighlights}
                         <p className="text-xs font-black text-indigo-950 pt-0.5">
                           Outstanding Principal: ₹{currentRemainingPrincipal.toLocaleString('en-IN')}
                         </p>
+                      </div>
+                    )}
+
+                    {!isExtraPrincipalPayment && overdueBreakdown.overdueMonths.length > 0 && (
+                      <div className="p-3.5 bg-rose-50/90 rounded-2xl border border-rose-200/90 text-xs text-rose-900 space-y-1.5 shadow-2xs">
+                        <div className="flex items-center gap-1.5 font-black text-rose-950 text-xs">
+                          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                          <span>Missed Month Interest Added Automatically</span>
+                        </div>
+                        <p className="text-[11px] text-rose-700 leading-relaxed font-medium">
+                          Unpaid due month interest is automatically added on top of this month&apos;s principal &amp; 0.5% interest (outstanding principal: ₹{currentRemainingPrincipal.toLocaleString('en-IN')}).
+                        </p>
+                        <div className="space-y-0.5 pt-1 border-t border-rose-200/60 text-[11px]">
+                          {overdueBreakdown.overdueMonths.map(om => (
+                            <div key={`member-overdue-${om.year}-${om.month}`} className="flex justify-between font-semibold text-rose-800">
+                              <span>{om.label} Overdue Interest (0.5%)</span>
+                              <span>+₹{om.interest.toLocaleString('en-IN')}</span>
+                            </div>
+                          ))}
+                          <div className="flex justify-between font-semibold text-slate-700">
+                            <span>{format(new Date(nextYear, nextMonth - 1), 'MMM yyyy')} Interest (0.5%)</span>
+                            <span>+₹{overdueBreakdown.currentMonthInterest.toLocaleString('en-IN')}</span>
+                          </div>
+                        </div>
                       </div>
                     )}
 
@@ -21807,12 +22140,23 @@ ${scheduleHighlights}
                         </div>
                       )}
 
-                      <div className="flex justify-between mb-2.5 text-sm pt-1">
-                        <span className="text-slate-600 font-medium">Interest</span>
+                      <div className="flex justify-between mb-1 text-sm pt-1">
+                        <span className="text-slate-600 font-medium">
+                          {isExtraPrincipalPayment
+                            ? "Interest"
+                            : overdueBreakdown.overdueMonths.length > 0
+                              ? "Total Interest (Current + Overdue)"
+                              : "Interest (0.5%)"}
+                        </span>
                         <span className="font-bold text-emerald-600">
                           {isExtraPrincipalPayment ? "₹0 (Cleared in first monthly EMI)" : `+₹${Math.round(interest).toLocaleString('en-IN')}`}
                         </span>
                       </div>
+                      {!isExtraPrincipalPayment && overdueBreakdown.overdueMonths.length > 0 && (
+                        <p className="text-[11px] text-rose-700 font-semibold mb-2 text-right">
+                          {format(new Date(nextYear, nextMonth - 1), 'MMM yyyy')}: ₹{overdueBreakdown.currentMonthInterest.toLocaleString('en-IN')} + {overdueBreakdown.overdueMonths.map(om => `${om.label}: ₹${om.interest.toLocaleString('en-IN')}`).join(' + ')}
+                        </p>
+                      )}
                       <div className="pt-2.5 border-t border-slate-200 flex justify-between items-center">
                         <span className="text-sm font-bold text-slate-950">Total Amount</span>
                         <span className="text-lg font-black text-indigo-600">₹{total.toLocaleString('en-IN')}</span>
@@ -21868,12 +22212,12 @@ ${scheduleHighlights}
                         onClick={() => {
                           setIsPayingLoan(false);
                           if (loanRepaymentMethod === 'cash') {
-                            payLoanInstallment(selectedLoan!, nextMonth, nextYear, principal, interest, 'cash', isExtraPrincipalPayment);
+                            payLoanInstallment(selectedLoan!, nextMonth, nextYear, principal, interest, 'cash', isExtraPrincipalPayment, coveredDefaultMonths);
                             setSelectedLoan(null);
                             setIsExtraPrincipalPayment(false);
                             setExtraPrincipalTargetMonth(null);
                           } else {
-                            handlePayLoanInstallment(selectedLoan!, nextMonth, nextYear, principal, interest, 'online', isExtraPrincipalPayment);
+                            handlePayLoanInstallment(selectedLoan!, nextMonth, nextYear, principal, interest, 'online', isExtraPrincipalPayment, coveredDefaultMonths);
                             setSelectedLoan(null);
                             setIsExtraPrincipalPayment(false);
                             setExtraPrincipalTargetMonth(null);
@@ -21955,6 +22299,24 @@ ${scheduleHighlights}
                     onChange={(e) => setSettleInterest(Number(e.target.value))}
                     className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-bold focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition-all"
                   />
+                  {(() => {
+                    const settlingLoan = loans.find(l => l.id === settlingLoanId);
+                    if (!settlingLoan) return null;
+                    const now = new Date();
+                    const settleBreakdown = getLoanOverdueInterestBreakdown(
+                      settlingLoan,
+                      loanPayments.filter(p => p.loanId === settlingLoan.id),
+                      now.getMonth() + 1,
+                      now.getFullYear(),
+                      getLoanSanctionDate(settlingLoan)
+                    );
+                    if (settleBreakdown.overdueMonths.length === 0) return null;
+                    return (
+                      <p className="mt-1.5 text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-1.5">
+                        Includes ₹{settleBreakdown.overdueInterestTotal.toLocaleString('en-IN')} overdue interest from {settleBreakdown.overdueMonths.map(om => `${om.label} (₹${om.interest.toLocaleString('en-IN')})`).join(', ')}
+                      </p>
+                    );
+                  })()}
                 </div>
 
                 <div>
@@ -22224,17 +22586,27 @@ ${scheduleHighlights}
                         const handleSelectLoanInModal = (targetLoan: Loan) => {
                           const pmts = loanPayments.filter(p => p.loanId === targetLoan.id);
                           const sched = getAdjustedLoanSchedule(targetLoan, pmts);
-                          const nextDue = sched.find(item => !item.isPaid && !item.isPending);
+                          const nextDue =
+                            sched.find(item => item.isCurrentMonth && !item.isPaid && !item.isPending) ||
+                            sched.find(item => !item.isPaid && !item.isPending && !item.isDefaultedMissed) ||
+                            sched.find(item => !item.isPaid && !item.isPending);
                           const pd = pmts.filter(p => p.status === 'paid').reduce((s, p) => s + (p.amount || 0), 0);
                           const remPrin = Math.max(0, (targetLoan.approvedAmount || targetLoan.amount || 0) - pd);
                           if (nextDue) {
+                            const breakdown = getLoanOverdueInterestBreakdown(
+                              targetLoan,
+                              pmts,
+                              nextDue.installmentMonth,
+                              nextDue.installmentYear,
+                              getLoanSanctionDate(targetLoan)
+                            );
                             setAdminManualRepayment(prev => ({
                               ...prev,
                               loan: targetLoan,
                               month: nextDue.installmentMonth,
                               year: nextDue.installmentYear,
-                              amount: nextDue.principalToDisplay,
-                              interest: nextDue.interestToDisplay,
+                              amount: nextDue.principalToDisplay > 0 ? nextDue.principalToDisplay : Math.min(5000, remPrin),
+                              interest: breakdown.totalInterestDue,
                               isExtraPrincipal: false
                             }));
                           } else if (remPrin > 0) {
@@ -22417,12 +22789,20 @@ ${scheduleHighlights}
                               const [_, yr, mo] = val.split('-');
                               const item = loanSchedule.find(s => s.installmentYear === Number(yr) && s.installmentMonth === Number(mo));
                               if (item) {
+                                const allLoanPmts = loanPayments.filter(p => p.loanId === loan.id);
+                                const breakdown = getLoanOverdueInterestBreakdown(
+                                  loan,
+                                  allLoanPmts,
+                                  item.installmentMonth,
+                                  item.installmentYear,
+                                  getLoanSanctionDate(loan)
+                                );
                                 setAdminManualRepayment(prev => ({
                                   ...prev,
                                   year: item.installmentYear,
                                   month: item.installmentMonth,
-                                  amount: item.principalToDisplay,
-                                  interest: item.interestToDisplay,
+                                  amount: item.principalToDisplay > 0 ? item.principalToDisplay : Math.min(5000, remainingPrincipal),
+                                  interest: breakdown.totalInterestDue,
                                   isExtraPrincipal: false
                                 }));
                               }
@@ -22432,10 +22812,18 @@ ${scheduleHighlights}
                         >
                           {loanSchedule.filter(s => !s.isPaid || (s.installmentYear === adminManualRepayment.year && s.installmentMonth === adminManualRepayment.month)).map(s => {
                             const sSuffix = formatOrdinal(s.installmentNum);
-                            const dueLabel = (s.principalToDisplay + s.interestToDisplay).toLocaleString('en-IN');
+                            const rowBreakdown = getLoanOverdueInterestBreakdown(
+                              loan,
+                              loanPayments.filter(p => p.loanId === loan.id),
+                              s.installmentMonth,
+                              s.installmentYear,
+                              getLoanSanctionDate(loan)
+                            );
+                            const rowPrin = s.principalToDisplay > 0 ? s.principalToDisplay : Math.min(5000, remainingPrincipal);
+                            const dueLabel = (rowPrin + rowBreakdown.totalInterestDue).toLocaleString('en-IN');
                             return (
                               <option key={`sched-${s.installmentYear}-${s.installmentMonth}`} value={`regular-${s.installmentYear}-${s.installmentMonth}`}>
-                                {sSuffix} EMI — {format(s.installmentDate, 'MMM yyyy')} (Due: ₹{dueLabel})
+                                {sSuffix} EMI — {format(s.installmentDate, 'MMM yyyy')}{s.isDefaultedMissed ? ' [Missed]' : ''} (Due: ₹{dueLabel})
                               </option>
                             );
                           })}
@@ -22488,12 +22876,42 @@ ${scheduleHighlights}
                             </span>
                           </div>
                         ) : (
-                          <input
-                            type="number"
-                            value={adminManualRepayment.interest}
-                            onChange={(e) => setAdminManualRepayment(prev => ({ ...prev, interest: Number(e.target.value) }))}
-                            className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-base sm:text-lg font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-emerald-600"
-                          />
+                          <>
+                            <input
+                              type="number"
+                              value={adminManualRepayment.interest}
+                              onChange={(e) => setAdminManualRepayment(prev => ({ ...prev, interest: Number(e.target.value) }))}
+                              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-base sm:text-lg font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-emerald-600"
+                            />
+                            {(() => {
+                              const modalBreakdown = getLoanOverdueInterestBreakdown(
+                                loan,
+                                loanPayments.filter(p => p.loanId === loan.id),
+                                adminManualRepayment.month,
+                                adminManualRepayment.year,
+                                getLoanSanctionDate(loan)
+                              );
+                              if (modalBreakdown.overdueMonths.length === 0) return null;
+                              return (
+                                <div className="mt-2 p-2.5 bg-rose-50/90 border border-rose-200 rounded-xl text-[11px] space-y-1 text-rose-900">
+                                  <p className="font-black text-rose-950 flex items-center justify-between">
+                                    <span>Auto-Calculated Interest Breakdown</span>
+                                    <span>Total: ₹{modalBreakdown.totalInterestDue.toLocaleString('en-IN')}</span>
+                                  </p>
+                                  <div className="flex justify-between font-semibold text-slate-700">
+                                    <span>{format(new Date(adminManualRepayment.year, adminManualRepayment.month - 1), 'MMM yyyy')} Interest (0.5%)</span>
+                                    <span>₹{modalBreakdown.currentMonthInterest.toLocaleString('en-IN')}</span>
+                                  </div>
+                                  {modalBreakdown.overdueMonths.map(om => (
+                                    <div key={`admin-modal-overdue-${om.year}-${om.month}`} className="flex justify-between font-semibold text-rose-800">
+                                      <span>{om.label} Defaulted Interest (0.5%)</span>
+                                      <span>+₹{om.interest.toLocaleString('en-IN')}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              );
+                            })()}
+                          </>
                         )}
                       </div>
 
