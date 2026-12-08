@@ -952,11 +952,11 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
           >
             <div className="pb-4 mb-5 border-b border-slate-200 dark:border-slate-700/80 flex items-start justify-between gap-4">
               <div className="flex items-start gap-3.5">
-                <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 border border-violet-200/80 dark:bg-violet-950/50 dark:text-violet-300 dark:border-violet-800/60 flex items-center justify-center shrink-0 shadow-2xs">
                   <activeReport.icon className="w-5 h-5" />
                 </div>
                 <div>
-                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400 font-mono tabular-nums">
                     {knText(activeReport.group)} · {knText(activeReport.formatLabel)}
                   </div>
                   <h3 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight mt-0.5">
@@ -969,12 +969,29 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
             {renderReportDetail(activeReport, false)}
           </section>
         ) : (
-          <div className="border border-slate-200 dark:border-slate-700/80 rounded-xl bg-white dark:bg-slate-900 overflow-hidden divide-y divide-slate-200 dark:divide-slate-700/80">
+          <div className="space-y-2">
             {reportDirectory.map((item) => {
               const Icon = item.icon;
               const isExpanded = mobileExpandedId === item.id;
+              const tileTints: Record<ReportId, string> = {
+                'dividend-pay': 'bg-amber-50 text-amber-600 border-amber-200/80 dark:bg-amber-950/50 dark:text-amber-400 dark:border-amber-800/60',
+                'master': 'bg-emerald-50 text-emerald-600 border-emerald-200/80 dark:bg-emerald-950/50 dark:text-emerald-400 dark:border-emerald-800/60',
+                'balance-sheet': 'bg-sky-50 text-sky-600 border-sky-200/80 dark:bg-sky-950/50 dark:text-sky-400 dark:border-sky-800/60',
+                'monthly': 'bg-cyan-50 text-cyan-600 border-cyan-200/80 dark:bg-cyan-950/50 dark:text-cyan-400 dark:border-cyan-800/60',
+                'member-statements': 'bg-indigo-50 text-indigo-600 border-indigo-200/80 dark:bg-indigo-950/50 dark:text-indigo-400 dark:border-indigo-800/60',
+                'loan-list': 'bg-rose-50 text-rose-600 border-rose-200/80 dark:bg-rose-950/50 dark:text-rose-400 dark:border-rose-800/60',
+                'backup': 'bg-orange-50 text-orange-600 border-orange-200/80 dark:bg-orange-950/50 dark:text-orange-400 dark:border-orange-800/60',
+              };
               return (
-                <div key={item.id}>
+                <div
+                  key={item.id}
+                  className={cn(
+                    'rounded-xl border transition-all overflow-hidden',
+                    isExpanded
+                      ? 'bg-white dark:bg-slate-900 border-violet-200/90 dark:border-violet-700/70 ring-1 ring-violet-500/15 shadow-xs'
+                      : 'bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-700/80'
+                  )}
+                >
                   <button
                     type="button"
                     onClick={() =>
@@ -984,17 +1001,17 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                     className={cn(
                       'w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer',
                       isExpanded
-                        ? 'bg-slate-50/80 dark:bg-slate-800/60'
+                        ? 'bg-violet-50/50 dark:bg-violet-950/30'
                         : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
                     )}
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div
                         className={cn(
-                          'w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border',
+                          'w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border transition-colors',
                           isExpanded
-                            ? 'bg-indigo-600 text-white border-indigo-600'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                            ? 'bg-violet-600 text-white border-violet-600 shadow-2xs'
+                            : tileTints[item.id]
                         )}
                       >
                         <Icon className="w-4 h-4" />
@@ -1003,13 +1020,13 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                         <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
                           {knText(item.title)}
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                        <div className="text-xs text-slate-500 dark:text-slate-400 truncate font-mono tabular-nums">
                           {knText(item.formatLabel)}
                         </div>
                       </div>
                     </div>
 
-                    <span className="text-slate-400 dark:text-slate-400 shrink-0">
+                    <span className={cn('shrink-0', isExpanded ? 'text-violet-600 dark:text-violet-300' : 'text-slate-400 dark:text-slate-400')}>
                       {isExpanded ? (
                         <ChevronUp className="w-4 h-4" />
                       ) : (
@@ -1019,7 +1036,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                   </button>
 
                   {isExpanded && (
-                    <div className="px-3.5 pb-4 pt-3 border-t border-slate-100 dark:border-slate-700/60 space-y-4">
+                    <div className="px-3.5 pb-4 pt-3 border-t border-violet-100/80 dark:border-slate-700/60 space-y-4">
                       <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                         {knText(item.description)}
                       </p>

@@ -10810,23 +10810,44 @@ ${scheduleHighlights}
                 <div className="mt-2.5 pt-2 border-t border-indigo-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
                   <span className="font-semibold text-slate-500 shrink-0">{t('statusLabel')}</span>
                   <div>
-                    {hasPaidCurrent ? (
-                      <span className="inline-flex items-center gap-1 font-bold text-emerald-600 whitespace-nowrap">
-                        <CheckCircle2 className="w-3 h-3" /> {t('paid')}
-                      </span>
-                    ) : hasPendingCurrent ? (
-                      <span className="inline-flex items-center gap-1 font-bold text-amber-600 whitespace-nowrap">
-                        <Clock className="w-3 h-3" /> {t('pending')}
-                      </span>
-                    ) : isLate ? (
-                      <span className="inline-flex items-center gap-1 font-bold text-red-600 whitespace-nowrap">
-                        <AlertCircle className="w-3 h-3" /> {t('overdue')}
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 font-bold text-amber-600 whitespace-nowrap">
-                        <Clock className="w-3 h-3" /> {t('pending')}
-                      </span>
-                    )}
+                    {(() => {
+                      const allSocietyPaid =
+                        currentMonthCollectionCounts.contribDueCount === 0 &&
+                        currentMonthCollectionCounts.loanDueCount === 0 &&
+                        (currentMonthCollectionCounts.contribPaidCount > 0 || currentMonthCollectionCounts.loanPaidCount > 0);
+                      const hasSocietyPending = !allSocietyPaid && (
+                        contributions.some(c => c.month === currentMonth && c.year === currentYear && c.status === 'pending') ||
+                        loanPayments.some(p => p.month === currentMonth && p.year === currentYear && p.status === 'pending')
+                      );
+                      const isSocietyLate = !allSocietyPaid && !hasSocietyPending && new Date().getDate() > DUE_DAY;
+
+                      if (allSocietyPaid) {
+                        return (
+                          <span className="inline-flex items-center gap-1 font-bold text-emerald-600 whitespace-nowrap">
+                            <CheckCircle2 className="w-3 h-3" /> {t('paid')}
+                          </span>
+                        );
+                      }
+                      if (hasSocietyPending) {
+                        return (
+                          <span className="inline-flex items-center gap-1 font-bold text-amber-600 whitespace-nowrap">
+                            <Clock className="w-3 h-3" /> {t('pending')}
+                          </span>
+                        );
+                      }
+                      if (isSocietyLate) {
+                        return (
+                          <span className="inline-flex items-center gap-1 font-bold text-red-600 whitespace-nowrap">
+                            <AlertCircle className="w-3 h-3" /> {t('overdue')}
+                          </span>
+                        );
+                      }
+                      return (
+                        <span className="inline-flex items-center gap-1 font-bold text-amber-600 whitespace-nowrap">
+                          <Clock className="w-3 h-3" /> {t('pending')}
+                        </span>
+                      );
+                    })()}
                   </div>
                 </div>
               </motion.div>
