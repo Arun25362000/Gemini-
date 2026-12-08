@@ -233,3 +233,77 @@ export function normalizeEmailAddress(email?: string | null): string {
   }
   return trimmed;
 }
+
+/**
+ * Parses a member joinDate string into numeric year, month (1-12), and day (1-31).
+ * Supports YYYY-MM-DD (including ISO timestamps), DD-MM-YYYY, and DD/MM/YYYY.
+ */
+export function parseJoinDateParts(joinDate?: string | null): { year: number; month: number; day: number } | null {
+  if (!joinDate) return null;
+  const trimmed = String(joinDate).trim();
+  if (!trimmed) return null;
+
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (isoMatch) {
+    const year = Number(isoMatch[1]);
+    const month = Number(isoMatch[2]);
+    const day = Number(isoMatch[3]);
+    if (year >= 2000 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return { year, month, day };
+    }
+  }
+
+  const dmyMatch = trimmed.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+  if (dmyMatch) {
+    const first = Number(dmyMatch[1]);
+    const second = Number(dmyMatch[2]);
+    const year = Number(dmyMatch[3]);
+    if (year >= 2000) {
+      if (second >= 1 && second <= 12 && first >= 1 && first <= 31) {
+        return { year, month: second, day: first };
+      }
+      if (first >= 1 && first <= 12 && second >= 1 && second <= 31) {
+        return { year, month: first, day: second };
+      }
+    }
+  }
+
+  const parsed = new Date(trimmed);
+  if (!isNaN(parsed.getTime())) {
+    return {
+      year: parsed.getFullYear(),
+      month: parsed.getMonth() + 1,
+      day: parsed.getDate(),
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Determines the first month & year from which a member's monthly contributions start.
+ * Rule: Members added post Dec 10th (Dec 11–31 of any year) start contributions from Jan of the next year.
+ * Members added between Jan and Dec 10 start contributions from Jan of their joining year.
+ */
+export function getMemberContributionStart(joinDate?: string | null): { startMonth: number; startYear: number } {
+  const parts = parseJoinDateParts(joinDate);
+  if (!parts) {
+    return { startMonth: 1, startYear: 2026 };
+  }
+  if (parts.month === 12 && parts.day > 10) {
+    return { startMonth: 1, startYear: parts.year + 1 };
+  }
+  return { startMonth: 1, startYear: parts.year };
+}
+
+/**
+ * Returns true if a member's monthly contribution obligation is active for (targetMonth, targetYear).
+ */
+export function isContributionDueForMemberInMonth(
+  user: { joinDate?: string | null } | null | undefined,
+  targetMonth: number,
+  targetYear: number
+): boolean {
+  const { startMonth, startYear } = getMemberContributionStart(user?.joinDate);
+  return targetYear > startYear || (targetYear === startYear && targetMonth >= startMonth);
+}

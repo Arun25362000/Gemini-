@@ -172,7 +172,9 @@ import {
   PRANESH_CANONICAL_NAME,
   PRANESH_CANONICAL_UID,
   PRANESH_LEGACY_UID,
-  PRANESH_ADDRESS
+  PRANESH_ADDRESS,
+  getMemberContributionStart,
+  isContributionDueForMemberInMonth
 } from './lib/utils';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -1681,7 +1683,7 @@ export default function App() {
 
     // Check & trigger monthly contribution push reminder (₹1,000 unrecorded on 5th)
     checkAndTriggerMonthlyContributionPushReminder(
-      { ...user, role: profile?.role },
+      { ...user, role: profile?.role, joinDate: profile?.joinDate },
       contributions,
       db,
       createNotification
@@ -1703,7 +1705,7 @@ export default function App() {
         console.log(`[Push Service] ${res.cycle} loan repayment due alert sent to member.`);
       }
     });
-  }, [user, loading, isUserAdminExempt, profile?.role, contributions.length, loans.length, loanPayments.length]);
+  }, [user, loading, isUserAdminExempt, profile?.role, profile?.joinDate, contributions.length, loans.length, loanPayments.length]);
 
   const notify = (
     type: 'success' | 'error' | 'info', 
@@ -1768,12 +1770,18 @@ export default function App() {
     return paidContributionsCurrentMonth + totalCollectionCurrentMonth;
   }, [contributions, loanPayments, currentMonth, currentYear]);
 
+  const isCurrentMonthDueForProfile = useMemo(() => {
+    if (isSystemAdmin) return true;
+    return isContributionDueForMemberInMonth(profile, currentMonth, currentYear);
+  }, [isSystemAdmin, profile, currentMonth, currentYear]);
+
   const hasPaidCurrent = useMemo(() => {
     if (isSystemAdmin) {
       const nonAdminUsers = allUsers.filter(u => u.email?.toLowerCase() !== SYSTEM_ADMIN_EMAIL.toLowerCase());
-      if (nonAdminUsers.length === 0) return true;
+      const dueMembers = nonAdminUsers.filter(u => isContributionDueForMemberInMonth(u, currentMonth, currentYear));
+      if (dueMembers.length === 0) return true;
 
-      const allMembersPaidContrib = nonAdminUsers.every(u => 
+      const allMembersPaidContrib = dueMembers.every(u => 
         contributions.some(c => 
           ((u.uid && c.userId === u.uid) || (u.email && c.userEmail?.toLowerCase() === u.email.toLowerCase())) &&
           c.month === currentMonth && c.year === currentYear && c.status === 'paid'
@@ -1832,7 +1840,7 @@ export default function App() {
       c.status === 'pending'
     );
   }, [user, isSystemAdmin, hasPaidCurrent, allUsers, contributions, loans, loanPayments, currentMonth, currentYear]);
-  const isLate = !hasPaidCurrent && !hasPendingCurrent && new Date().getDate() > DUE_DAY;
+  const isLate = !hasPaidCurrent && !hasPendingCurrent && isCurrentMonthDueForProfile && new Date().getDate() > DUE_DAY;
 
   // Advance Contributions Summary for Admin
   const membersAdvanceList = useMemo(() => {
@@ -2094,6 +2102,10 @@ export default function App() {
       const name = (u.displayName || '').toLowerCase().trim();
       // Exclude only the system administrator robot account (unnati.finance2026@gmail.com)
       if (email === SYSTEM_ADMIN_EMAIL.toLowerCase() || email.includes('unnati.finance2026') || name === 'unnati') {
+        return false;
+      }
+      // Exclude members whose contributions start in a later month/year (e.g. added post Dec 10th)
+      if (!isContributionDueForMemberInMonth(u, currentMonth, currentYear)) {
         return false;
       }
       const userContribs = contributions.filter(c => 
@@ -4062,8 +4074,12 @@ export default function App() {
 
   // Available unpaid months for quick presets
   const availableUnpaidMultiMonths = useMemo(() => {
-    return upcomingMultiMonths.filter(m => !isTargetMonthSettled(m.month, m.year) && !isTargetMonthPending(m.month, m.year));
-  }, [upcomingMultiMonths, isTargetMonthSettled, isTargetMonthPending]);
+    return upcomingMultiMonths.filter(m =>
+      (!contribModalTargetUser || isContributionDueForMemberInMonth(contribModalTargetUser, m.month, m.year)) &&
+      !isTargetMonthSettled(m.month, m.year) &&
+      !isTargetMonthPending(m.month, m.year)
+    );
+  }, [upcomingMultiMonths, contribModalTargetUser, isTargetMonthSettled, isTargetMonthPending]);
 
   // Sorted selected multi-months
   const sortedMultiMonths = useMemo(() => {
@@ -9475,7 +9491,17 @@ ${scheduleHighlights}
         (c.status === 'paid' || !c.status)
       );
     }).length;
-    const contribDueCount = Math.max(0, eligibleSocietyMembers.length - contribPaidCount);
+    const contribDueCount = eligibleSocietyMembers.filter(u => {
+      if (!isContributionDueForMemberInMonth(u, targetMonth, targetYear)) return false;
+      const email = (u.email || '').toLowerCase().trim();
+      const isPaid = contributions.some(c =>
+        ((u.uid && c.userId === u.uid) || (email && c.userEmail?.toLowerCase().trim() === email)) &&
+        c.month === targetMonth &&
+        c.year === targetYear &&
+        (c.status === 'paid' || !c.status)
+      );
+      return !isPaid;
+    }).length;
 
     // 2. Loan real-time Paid and Due member counts for targetMonth/targetYear
     const now = new Date();
@@ -10079,6 +10105,13 @@ ${scheduleHighlights}
                     <div className="flex items-center gap-1.5 text-amber-600 font-bold text-sm sm:text-base">
                       <Clock className="w-4 h-4" /> {isKn ? 'ಪರಿಶೀಲನೆಯಲ್ಲಿದೆ' : 'Verification'}
                     </div>
+                  ) : !isCurrentMonthDueForProfile ? (
+                    <div className="flex items-center gap-1.5 text-sky-600 font-bold text-sm sm:text-base">
+                      <Calendar className="w-4 h-4" /> {(() => {
+                        const { startMonth, startYear } = getMemberContributionStart(profile?.joinDate);
+                        return `Starts ${format(new Date(startYear, startMonth - 1, 1), 'MMM yyyy')}`;
+                      })()}
+                    </div>
                   ) : isLate ? (
                     <div className="flex items-center gap-1.5 text-red-600 font-bold text-sm sm:text-base">
                       <AlertCircle className="w-4 h-4" /> {t('overdue')}
@@ -10440,7 +10473,7 @@ ${scheduleHighlights}
                   </button>
                   <button
                     onClick={() => {
-                      if (hasPaidCurrent || hasPendingCurrent) {
+                      if (hasPaidCurrent || hasPendingCurrent || !isCurrentMonthDueForProfile) {
                         setContribPayMode('multi');
                       } else {
                         setContribPayMode('single');
@@ -10449,13 +10482,13 @@ ${scheduleHighlights}
                     }}
                     className={cn(
                       "flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 rounded-xl font-bold transition-all shadow-xs active:scale-95 cursor-pointer text-white text-xs sm:text-sm whitespace-nowrap shrink-0",
-                      (hasPaidCurrent || hasPendingCurrent)
+                      (hasPaidCurrent || hasPendingCurrent || !isCurrentMonthDueForProfile)
                         ? "bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800"
                         : "bg-indigo-600 hover:bg-indigo-700"
                     )}
-                    title={(hasPaidCurrent || hasPendingCurrent) ? "Pay upcoming months in advance" : "Pay regular contribution"}
+                    title={(hasPaidCurrent || hasPendingCurrent || !isCurrentMonthDueForProfile) ? "Pay upcoming months in advance" : "Pay regular contribution"}
                   >
-                    {(hasPaidCurrent || hasPendingCurrent) ? (
+                    {(hasPaidCurrent || hasPendingCurrent || !isCurrentMonthDueForProfile) ? (
                       <>
                         <Sparkles className="w-4 h-4 text-indigo-200" /> {t('payAdvance')}
                       </>
@@ -11244,9 +11277,15 @@ ${scheduleHighlights}
                       );
                       const totalPaid = userContribs.reduce((acc, c) => acc + c.amount, 0);
                       const paidThisMonth = userContribs.some(c => c.month === currentMonth && c.year === currentYear);
-                      // Check if any month from Jan to current month is pending
+                      const isDueThisMonth = isContributionDueForMemberInMonth(u, currentMonth, currentYear);
+                      const contribStart = getMemberContributionStart(u.joinDate);
+                      const contribStartLabel = format(new Date(contribStart.startYear, contribStart.startMonth - 1, 1), 'MMM yyyy');
+                      // Check if any due month from Jan to current month is pending
                       const hasPendingThisYear = Array.from({ length: currentMonth }, (_, i) => i + 1)
-                        .some(m => !userContribs.some(c => c.month === m && c.year === currentYear && c.status === 'paid'));
+                        .some(m =>
+                          isContributionDueForMemberInMonth(u, m, currentYear) &&
+                          !userContribs.some(c => c.month === m && c.year === currentYear && c.status === 'paid')
+                        );
                       const hasActiveLoan = Boolean(
                         (u.uid && activeLoanUserIdentifiers.has(u.uid)) ||
                         (u.email && activeLoanUserIdentifiers.has(u.email.toLowerCase().trim())) ||
@@ -11317,13 +11356,15 @@ ${scheduleHighlights}
                                 "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold border shadow-2xs transition-all select-none",
                                 paidThisMonth 
                                   ? "bg-emerald-50 text-emerald-800 border-emerald-300 ring-1 ring-emerald-500/20 dark:bg-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600" 
+                                  : !isDueThisMonth
+                                  ? "bg-sky-50 text-sky-800 border-sky-300 ring-1 ring-sky-500/20 dark:bg-sky-950/80 dark:text-sky-200 dark:border-sky-600"
                                   : "bg-amber-50 text-amber-800 border-amber-300 ring-1 ring-amber-500/20 dark:bg-amber-950/80 dark:text-amber-200 dark:border-amber-600"
                               )}>
-                                <span className={cn("w-1.5 h-1.5 rounded-full shrink-0", paidThisMonth ? "bg-emerald-500 animate-pulse" : "bg-amber-500")} />
-                                <span>{paidThisMonth ? "Paid" : "Pending"}</span>
+                                <span className={cn("w-1.5 h-1.5 rounded-full shrink-0", paidThisMonth ? "bg-emerald-500 animate-pulse" : !isDueThisMonth ? "bg-sky-500" : "bg-amber-500")} />
+                                <span>{paidThisMonth ? "Paid" : !isDueThisMonth ? `Starts ${format(new Date(contribStart.startYear, contribStart.startMonth - 1, 1), 'MMM')}` : "Pending"}</span>
                               </span>
                               <span className="text-[9.5px] font-medium text-slate-400 dark:text-slate-400 pl-0.5 whitespace-nowrap">
-                                {paidThisMonth ? "This month" : "Due this mo"}
+                                {paidThisMonth ? "This month" : !isDueThisMonth ? `From ${contribStartLabel}` : "Due this mo"}
                               </span>
                             </div>
                           </td>
@@ -11343,7 +11384,10 @@ ${scheduleHighlights}
                                         const userId = u.uid || u.email;
                                         setSelectedUserId(userId);
                                         const firstMissing = Array.from({ length: currentMonth }, (_, i) => i + 1)
-                                          .find(m => !userContribs.some(c => c.month === m && c.year === currentYear && c.status === 'paid'));
+                                          .find(m =>
+                                            isContributionDueForMemberInMonth(u, m, currentYear) &&
+                                            !userContribs.some(c => c.month === m && c.year === currentYear && c.status === 'paid')
+                                          );
                                         if (firstMissing) setSelectedMonth(firstMissing);
                                         setSelectedYear(currentYear);
                                         setContribPayMode('single');
@@ -11356,13 +11400,20 @@ ${scheduleHighlights}
                                           ? "bg-slate-100 text-slate-400 border border-slate-200 cursor-default opacity-70" 
                                           : "bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 text-white shadow-indigo-200/60 hover:shadow-xs active:scale-95 cursor-pointer"
                                       )}
-                                      title={!hasPendingThisYear ? "All contributions for this year are paid" : "Record Pending Contribution"}
+                                      title={!hasPendingThisYear ? (!paidThisMonth && !isDueThisMonth ? `Contributions start from ${contribStartLabel}` : "All contributions for this year are paid") : "Record Pending Contribution"}
                                     >
                                       {!hasPendingThisYear ? (
-                                        <>
-                                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                                          <span className="text-slate-600">Paid</span>
-                                        </>
+                                        !paidThisMonth && !isDueThisMonth ? (
+                                          <>
+                                            <Calendar className="w-3.5 h-3.5 text-sky-600" />
+                                            <span className="text-slate-600">{contribStartLabel}</span>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                            <span className="text-slate-600">Paid</span>
+                                          </>
+                                        )
                                       ) : (
                                         <>
                                           <Plus className="w-3.5 h-3.5 text-white" />
@@ -11692,8 +11743,14 @@ ${scheduleHighlights}
                 );
                 const totalPaid = userContribs.reduce((acc, c) => acc + c.amount, 0);
                 const paidThisMonth = userContribs.some(c => c.month === currentMonth && c.year === currentYear);
+                const isDueThisMonth = isContributionDueForMemberInMonth(u, currentMonth, currentYear);
+                const contribStart = getMemberContributionStart(u.joinDate);
+                const contribStartLabel = format(new Date(contribStart.startYear, contribStart.startMonth - 1, 1), 'MMM yyyy');
                 const hasPendingThisYear = Array.from({ length: currentMonth }, (_, i) => i + 1)
-                  .some(m => !userContribs.some(c => c.month === m && c.year === currentYear && c.status === 'paid'));
+                  .some(m =>
+                    isContributionDueForMemberInMonth(u, m, currentYear) &&
+                    !userContribs.some(c => c.month === m && c.year === currentYear && c.status === 'paid')
+                  );
                 const hasActiveLoan = Boolean(
                   (u.uid && activeLoanUserIdentifiers.has(u.uid)) ||
                   (u.email && activeLoanUserIdentifiers.has(u.email.toLowerCase().trim())) ||
@@ -11737,6 +11794,8 @@ ${scheduleHighlights}
                           "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-black tracking-wide border shadow-2xs select-none",
                           paidThisMonth 
                             ? "bg-gradient-to-r from-emerald-50 via-emerald-100/60 to-emerald-50 text-emerald-800 border-emerald-300 ring-1 ring-emerald-500/20 dark:from-emerald-950/80 dark:via-emerald-900/60 dark:to-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600" 
+                            : !isDueThisMonth
+                            ? "bg-gradient-to-r from-sky-50 via-sky-100/60 to-sky-50 text-sky-800 border-sky-300 ring-1 ring-sky-500/20 dark:from-sky-950/80 dark:via-sky-900/60 dark:to-sky-950/80 dark:text-sky-200 dark:border-sky-600"
                             : "bg-gradient-to-r from-amber-50 via-amber-100/60 to-amber-50 text-amber-800 border-amber-300 ring-1 ring-amber-500/20 dark:from-amber-950/80 dark:via-amber-900/60 dark:to-amber-950/80 dark:text-amber-200 dark:border-amber-600"
                         )}>
                           {paidThisMonth ? (
@@ -11747,6 +11806,14 @@ ${scheduleHighlights}
                               </span>
                               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                               <span>Paid</span>
+                            </>
+                          ) : !isDueThisMonth ? (
+                            <>
+                              <span className="relative flex h-2 w-2 shrink-0">
+                                <span className="relative inline-flex rounded-full h-2 w-2 bg-sky-500"></span>
+                              </span>
+                              <Calendar className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                              <span>Starts {format(new Date(contribStart.startYear, contribStart.startMonth - 1, 1), 'MMM')}</span>
                             </>
                           ) : (
                             <>
@@ -11761,6 +11828,8 @@ ${scheduleHighlights}
                         <span className="text-[10px] font-semibold">
                           {paidThisMonth ? (
                             <span className="text-emerald-700 dark:text-emerald-300 font-bold">Paid this month</span>
+                          ) : !isDueThisMonth ? (
+                            <span className="text-sky-700 dark:text-sky-300 font-bold">From {contribStartLabel}</span>
                           ) : (
                             <span className="text-amber-700 dark:text-amber-300 font-bold">Unpaid this month</span>
                           )}
@@ -11894,7 +11963,10 @@ ${scheduleHighlights}
                             const userId = u.uid || u.email;
                             setSelectedUserId(userId);
                             const firstMissing = Array.from({ length: currentMonth }, (_, i) => i + 1)
-                              .find(m => !userContribs.some(c => c.month === m && c.year === currentYear && c.status === 'paid'));
+                              .find(m =>
+                                isContributionDueForMemberInMonth(u, m, currentYear) &&
+                                !userContribs.some(c => c.month === m && c.year === currentYear && c.status === 'paid')
+                              );
                             if (firstMissing) setSelectedMonth(firstMissing);
                             setSelectedYear(currentYear);
                             setContribPayMode('single');
@@ -11907,13 +11979,20 @@ ${scheduleHighlights}
                               ? "bg-slate-100 text-slate-400 border border-slate-200 cursor-default opacity-70" 
                               : "bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 text-white shadow-indigo-200/60 active:scale-95 cursor-pointer"
                           )}
-                          title={!hasPendingThisYear ? "All contributions for this year are paid" : "Record Pending Contribution"}
+                          title={!hasPendingThisYear ? (!paidThisMonth && !isDueThisMonth ? `Contributions start from ${contribStartLabel}` : "All contributions for this year are paid") : "Record Pending Contribution"}
                         >
                           {!hasPendingThisYear ? (
-                            <>
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                              <span className="text-slate-600">Paid</span>
-                            </>
+                            !paidThisMonth && !isDueThisMonth ? (
+                              <>
+                                <Calendar className="w-3.5 h-3.5 text-sky-600" />
+                                <span className="text-slate-600">Starts {contribStartLabel}</span>
+                              </>
+                            ) : (
+                              <>
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                <span className="text-slate-600">Paid</span>
+                              </>
+                            )
                           ) : (
                             <>
                               <Plus className="w-3.5 h-3.5 text-white" />
@@ -16797,11 +16876,78 @@ ${scheduleHighlights}
           return (
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-xs w-full max-w-full overflow-hidden">
               {isDesktopDirectory ? (
-                /* Desktop: Unified Sidebar Directory (with Pattern A Level-2 expansion) + Workspace */
-                <div className="grid grid-cols-[248px_1fr] xl:grid-cols-[264px_1fr] min-h-[560px]">
+                /* Desktop: Unified Sidebar Directory (Tinted Icon Tiles + Crisp Active Cards) + Workspace */
+                (() => {
+                  const mainTabThemes: Record<MainTabId, {
+                    iconIdle: string;
+                    iconActive: string;
+                    activeCard: string;
+                    activeChevron: string;
+                    subActive: string;
+                  }> = {
+                    financialInsights: {
+                      iconIdle: 'bg-amber-50 text-amber-600 border-amber-200/80 dark:bg-amber-950/50 dark:text-amber-400 dark:border-amber-800/60',
+                      iconActive: 'bg-amber-600 text-white border-amber-600 shadow-xs shadow-amber-500/20',
+                      activeCard: 'bg-white dark:bg-slate-800 border-amber-200/90 dark:border-amber-700/70 ring-1 ring-amber-500/15 shadow-xs',
+                      activeChevron: 'text-amber-600 dark:text-amber-400',
+                      subActive: 'bg-amber-50/90 text-amber-800 border-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/60',
+                    },
+                    contributions: {
+                      iconIdle: 'bg-emerald-50 text-emerald-600 border-emerald-200/80 dark:bg-emerald-950/50 dark:text-emerald-400 dark:border-emerald-800/60',
+                      iconActive: 'bg-emerald-600 text-white border-emerald-600 shadow-xs shadow-emerald-500/20',
+                      activeCard: 'bg-white dark:bg-slate-800 border-emerald-200/90 dark:border-emerald-700/70 ring-1 ring-emerald-500/15 shadow-xs',
+                      activeChevron: 'text-emerald-600 dark:text-emerald-400',
+                      subActive: 'bg-emerald-50/90 text-emerald-800 border-emerald-200/80 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/60',
+                    },
+                    members: {
+                      iconIdle: 'bg-sky-50 text-sky-600 border-sky-200/80 dark:bg-sky-950/50 dark:text-sky-400 dark:border-sky-800/60',
+                      iconActive: 'bg-sky-600 text-white border-sky-600 shadow-xs shadow-sky-500/20',
+                      activeCard: 'bg-white dark:bg-slate-800 border-sky-200/90 dark:border-sky-700/70 ring-1 ring-sky-500/15 shadow-xs',
+                      activeChevron: 'text-sky-600 dark:text-sky-400',
+                      subActive: 'bg-sky-50/90 text-sky-800 border-sky-200/80 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800/60',
+                    },
+                    loans: {
+                      iconIdle: 'bg-indigo-50 text-indigo-600 border-indigo-200/80 dark:bg-indigo-950/50 dark:text-indigo-400 dark:border-indigo-800/60',
+                      iconActive: 'bg-indigo-600 text-white border-indigo-600 shadow-xs shadow-indigo-500/20',
+                      activeCard: 'bg-white dark:bg-slate-800 border-indigo-200/90 dark:border-indigo-700/70 ring-1 ring-indigo-500/15 shadow-xs',
+                      activeChevron: 'text-indigo-600 dark:text-indigo-400',
+                      subActive: 'bg-indigo-50/90 text-indigo-800 border-indigo-200/80 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800/60',
+                    },
+                    notices: {
+                      iconIdle: 'bg-orange-50 text-orange-600 border-orange-200/80 dark:bg-orange-950/50 dark:text-orange-400 dark:border-orange-800/60',
+                      iconActive: 'bg-orange-600 text-white border-orange-600 shadow-xs shadow-orange-500/20',
+                      activeCard: 'bg-white dark:bg-slate-800 border-orange-200/90 dark:border-orange-700/70 ring-1 ring-orange-500/15 shadow-xs',
+                      activeChevron: 'text-orange-600 dark:text-orange-400',
+                      subActive: 'bg-orange-50/90 text-orange-800 border-orange-200/80 dark:bg-orange-950/50 dark:text-orange-300 dark:border-orange-800/60',
+                    },
+                    monthlyCollection: {
+                      iconIdle: 'bg-cyan-50 text-cyan-600 border-cyan-200/80 dark:bg-cyan-950/50 dark:text-cyan-400 dark:border-cyan-800/60',
+                      iconActive: 'bg-cyan-600 text-white border-cyan-600 shadow-xs shadow-cyan-500/20',
+                      activeCard: 'bg-white dark:bg-slate-800 border-cyan-200/90 dark:border-cyan-700/70 ring-1 ring-cyan-500/15 shadow-xs',
+                      activeChevron: 'text-cyan-600 dark:text-cyan-400',
+                      subActive: 'bg-cyan-50/90 text-cyan-800 border-cyan-200/80 dark:bg-cyan-950/50 dark:text-cyan-300 dark:border-cyan-800/60',
+                    },
+                    graphs: {
+                      iconIdle: 'bg-blue-50 text-blue-600 border-blue-200/80 dark:bg-blue-950/50 dark:text-blue-400 dark:border-blue-800/60',
+                      iconActive: 'bg-blue-600 text-white border-blue-600 shadow-xs shadow-blue-500/20',
+                      activeCard: 'bg-white dark:bg-slate-800 border-blue-200/90 dark:border-blue-700/70 ring-1 ring-blue-500/15 shadow-xs',
+                      activeChevron: 'text-blue-600 dark:text-blue-400',
+                      subActive: 'bg-blue-50/90 text-blue-800 border-blue-200/80 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800/60',
+                    },
+                    reports: {
+                      iconIdle: 'bg-violet-50 text-violet-600 border-violet-200/80 dark:bg-violet-950/50 dark:text-violet-400 dark:border-violet-800/60',
+                      iconActive: 'bg-violet-600 text-white border-violet-600 shadow-xs shadow-violet-500/20',
+                      activeCard: 'bg-white dark:bg-slate-800 border-violet-200/90 dark:border-violet-700/70 ring-1 ring-violet-500/15 shadow-xs',
+                      activeChevron: 'text-violet-600 dark:text-violet-400',
+                      subActive: 'bg-violet-50/90 text-violet-800 border-violet-200/80 dark:bg-violet-950/50 dark:text-violet-300 dark:border-violet-800/60',
+                    },
+                  };
+
+                  return (
+                <div className="grid grid-cols-[256px_1fr] xl:grid-cols-[272px_1fr] min-h-[560px]">
                   <nav
                     aria-label={isAdmin ? 'Admin Navigation Directory' : 'Member Navigation Directory'}
-                    className="border-r border-slate-200 dark:border-slate-700/80 p-3 space-y-5 bg-slate-50/60 dark:bg-slate-900/40"
+                    className="border-r border-slate-200/90 dark:border-slate-700/80 p-3.5 space-y-5 bg-slate-50/80 dark:bg-slate-900/60"
                   >
                     {mainGroups.map((group) => {
                       const groupTabs = visibleMainTabs.filter(t => t.group === group);
@@ -16809,17 +16955,25 @@ ${scheduleHighlights}
                       return (
                         <div key={group}>
                           {group !== 'Overview' && (
-                            <div className="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-400">
-                              {groupDisplayNames[group]}
+                            <div className="px-2 pb-2 flex items-center gap-2">
+                              <span className="text-[11px] font-bold tracking-wide text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                {groupDisplayNames[group]}
+                              </span>
+                              <span className="h-px flex-1 bg-slate-200/80 dark:bg-slate-700/70" aria-hidden="true" />
                             </div>
                           )}
-                          <div className={cn("space-y-0.5", group === 'Overview' && "pb-3 border-b border-slate-200/80 dark:border-slate-700/80")}>
+                          <div className={cn("space-y-1.5", group === 'Overview' && "pb-3.5 border-b border-slate-200/80 dark:border-slate-700/80")}>
                             {groupTabs.map((tab) => {
                               const Icon = tab.icon;
+                              const theme = mainTabThemes[tab.id];
                               const isSelected = activeTab === tab.id;
                               const showLoanTree = isAdmin && tab.id === 'loans' && isSelected && isLoansSidebarExpanded;
                               const showReportsTree = isAdmin && tab.id === 'reports' && isSelected && isReportsSidebarExpanded;
                               const hasSidebarTree = isAdmin && (tab.id === 'loans' || tab.id === 'reports');
+                              const hasPendingAlert =
+                                isAdmin &&
+                                ((tab.id === 'contributions' && pendingContribCount > 0) ||
+                                  (tab.id === 'loans' && pendingLoansCount > 0));
 
                               return (
                                 <div key={tab.id}>
@@ -16847,27 +17001,29 @@ ${scheduleHighlights}
                                     aria-current={isSelected ? 'page' : undefined}
                                     aria-expanded={hasSidebarTree ? (tab.id === 'loans' ? showLoanTree : showReportsTree) : undefined}
                                     className={cn(
-                                      'w-full px-2.5 py-2.5 rounded-lg flex items-center gap-3 text-left transition-colors cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500',
+                                      'w-full px-2.5 py-2 rounded-xl flex items-center gap-3 text-left transition-all duration-150 cursor-pointer group border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500',
                                       isSelected
-                                        ? 'bg-indigo-600 text-white shadow-2xs'
-                                        : 'text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                                        ? theme.activeCard
+                                        : 'border-transparent hover:bg-white dark:hover:bg-slate-800/80 hover:border-slate-200/80 dark:hover:border-slate-700/80 hover:shadow-2xs'
                                     )}
                                   >
-                                    <Icon
+                                    <div
                                       className={cn(
-                                        'w-4 h-4 shrink-0 transition-colors',
+                                        'w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 transition-all duration-150',
                                         isSelected
-                                          ? 'text-white'
-                                          : 'text-slate-400 dark:text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200'
+                                          ? theme.iconActive
+                                          : cn(theme.iconIdle, 'group-hover:scale-105')
                                       )}
-                                    />
+                                    >
+                                      <Icon className="w-4 h-4 shrink-0" />
+                                    </div>
                                     <div className="min-w-0 flex-1">
                                       <div
                                         className={cn(
-                                          'text-sm font-semibold truncate',
+                                          'text-sm truncate transition-colors',
                                           isSelected
-                                            ? 'text-white'
-                                            : 'text-slate-900 dark:text-slate-100'
+                                            ? 'font-bold text-slate-900 dark:text-white'
+                                            : 'font-semibold text-slate-800 dark:text-slate-100 group-hover:text-slate-950 dark:group-hover:text-white'
                                         )}
                                       >
                                         {tab.label}
@@ -16875,9 +17031,11 @@ ${scheduleHighlights}
                                       <div
                                         className={cn(
                                           'text-[11px] truncate font-mono tabular-nums',
-                                          isSelected
-                                            ? 'text-indigo-100'
-                                            : 'text-slate-500 dark:text-slate-400'
+                                          hasPendingAlert
+                                            ? 'font-semibold text-amber-700 dark:text-amber-400'
+                                            : isSelected
+                                              ? 'text-slate-600 dark:text-slate-300'
+                                              : 'text-slate-500 dark:text-slate-400'
                                         )}
                                       >
                                         {tab.sidebarMeta}
@@ -16885,16 +17043,16 @@ ${scheduleHighlights}
                                     </div>
                                     <ChevronRight
                                       className={cn(
-                                        'w-4 h-4 shrink-0 transition-all',
+                                        'w-4 h-4 shrink-0 transition-transform duration-150',
                                         isSelected
-                                          ? 'text-white opacity-100' + ((showLoanTree || showReportsTree) ? ' rotate-90' : '')
-                                          : 'text-slate-400 opacity-0 group-hover:opacity-60'
+                                          ? cn(theme.activeChevron, 'opacity-100', (showLoanTree || showReportsTree) && 'rotate-90')
+                                          : 'text-slate-400 opacity-0 group-hover:opacity-70'
                                       )}
                                     />
                                   </button>
 
                                   {showLoanTree && (
-                                    <div className="mt-1 ml-3.5 pl-2.5 border-l border-slate-200 dark:border-slate-700/80 space-y-0.5">
+                                    <div className="mt-1.5 ml-4 pl-2.5 border-l border-indigo-200/80 dark:border-indigo-800/60 space-y-1">
                                       {loansLevel2Items.map((sub) => {
                                         const SubIcon = sub.icon;
                                         const isSubSelected = loanSubTab === sub.id;
@@ -16905,17 +17063,20 @@ ${scheduleHighlights}
                                             onClick={() => setLoanSubTab(sub.id)}
                                             aria-current={isSubSelected ? 'page' : undefined}
                                             className={cn(
-                                              'w-full px-2.5 py-2 rounded-lg flex items-center justify-between gap-2 text-left text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap',
+                                              'w-full px-2.5 py-2 rounded-lg border flex items-center justify-between gap-2 text-left text-xs font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap',
                                               isSubSelected
-                                                ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
-                                                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                                                ? cn(theme.subActive, 'shadow-2xs')
+                                                : 'border-transparent text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 hover:border-slate-200/70 dark:hover:border-slate-700/70 hover:text-slate-900 dark:hover:text-white'
                                             )}
                                           >
                                             <span className="flex items-center gap-2 min-w-0">
-                                              <SubIcon className="w-3.5 h-3.5 shrink-0" />
+                                              <SubIcon className={cn('w-3.5 h-3.5 shrink-0', isSubSelected ? 'text-indigo-600 dark:text-indigo-300' : 'text-slate-400')} />
                                               <span className="truncate">{sub.label}</span>
                                             </span>
-                                            <span className="text-[10.5px] font-mono tabular-nums text-slate-400 dark:text-slate-400 shrink-0">
+                                            <span className={cn(
+                                              'text-[11px] font-mono tabular-nums shrink-0',
+                                              isSubSelected ? 'text-indigo-700 dark:text-indigo-300 font-bold' : 'text-slate-400 dark:text-slate-400'
+                                            )}>
                                               {sub.meta}
                                             </span>
                                           </button>
@@ -16925,7 +17086,7 @@ ${scheduleHighlights}
                                   )}
 
                                   {showReportsTree && (
-                                    <div className="mt-1 ml-3.5 pl-2.5 border-l border-slate-200 dark:border-slate-700/80 space-y-0.5">
+                                    <div className="mt-1.5 ml-4 pl-2.5 border-l border-violet-200/80 dark:border-violet-800/60 space-y-1">
                                       {reportsLevel2Items.map((rep) => {
                                         const RepIcon = rep.icon;
                                         const isRepSelected = selectedReportId === rep.id;
@@ -16936,13 +17097,13 @@ ${scheduleHighlights}
                                             onClick={() => setSelectedReportId(rep.id)}
                                             aria-current={isRepSelected ? 'page' : undefined}
                                             className={cn(
-                                              'w-full px-2.5 py-2 rounded-lg flex items-center gap-2 text-left text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap',
+                                              'w-full px-2.5 py-2 rounded-lg border flex items-center gap-2 text-left text-xs font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap',
                                               isRepSelected
-                                                ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
-                                                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                                                ? cn(theme.subActive, 'shadow-2xs')
+                                                : 'border-transparent text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 hover:border-slate-200/70 dark:hover:border-slate-700/70 hover:text-slate-900 dark:hover:text-white'
                                             )}
                                           >
-                                            <RepIcon className="w-3.5 h-3.5 shrink-0" />
+                                            <RepIcon className={cn('w-3.5 h-3.5 shrink-0', isRepSelected ? 'text-violet-600 dark:text-violet-300' : 'text-slate-400')} />
                                             <span className="truncate">{rep.label}</span>
                                           </button>
                                         );
@@ -16961,7 +17122,10 @@ ${scheduleHighlights}
                   <section aria-label={activeMainMeta.workspaceTitle} className="min-w-0 flex flex-col">
                     <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700/80 flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0">
+                        <div className={cn(
+                          'w-9 h-9 rounded-xl border flex items-center justify-center shrink-0',
+                          mainTabThemes[activeMainMeta.id]?.iconIdle || 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                        )}>
                           <activeMainMeta.icon className="w-4 h-4" />
                         </div>
                         <div className="min-w-0">
@@ -16988,6 +17152,8 @@ ${scheduleHighlights}
                     </div>
                   </section>
                 </div>
+                  );
+                })()
               ) : (
                 /* Mobile & Tablet: Compact Expandable Utility List */
                 <div>
@@ -17006,6 +17172,17 @@ ${scheduleHighlights}
                     {visibleMainTabs.map((tab) => {
                       const Icon = tab.icon;
                       const isExpanded = mobileMainExpandedId === tab.id;
+                      const mobileThemes: Record<MainTabId, { idle: string; active: string }> = {
+                        financialInsights: { idle: 'bg-amber-50 text-amber-600 border-amber-200/80 dark:bg-amber-950/50 dark:text-amber-400 dark:border-amber-800/60', active: 'bg-amber-600 text-white border-amber-600' },
+                        contributions: { idle: 'bg-emerald-50 text-emerald-600 border-emerald-200/80 dark:bg-emerald-950/50 dark:text-emerald-400 dark:border-emerald-800/60', active: 'bg-emerald-600 text-white border-emerald-600' },
+                        members: { idle: 'bg-sky-50 text-sky-600 border-sky-200/80 dark:bg-sky-950/50 dark:text-sky-400 dark:border-sky-800/60', active: 'bg-sky-600 text-white border-sky-600' },
+                        loans: { idle: 'bg-indigo-50 text-indigo-600 border-indigo-200/80 dark:bg-indigo-950/50 dark:text-indigo-400 dark:border-indigo-800/60', active: 'bg-indigo-600 text-white border-indigo-600' },
+                        notices: { idle: 'bg-orange-50 text-orange-600 border-orange-200/80 dark:bg-orange-950/50 dark:text-orange-400 dark:border-orange-800/60', active: 'bg-orange-600 text-white border-orange-600' },
+                        monthlyCollection: { idle: 'bg-cyan-50 text-cyan-600 border-cyan-200/80 dark:bg-cyan-950/50 dark:text-cyan-400 dark:border-cyan-800/60', active: 'bg-cyan-600 text-white border-cyan-600' },
+                        graphs: { idle: 'bg-blue-50 text-blue-600 border-blue-200/80 dark:bg-blue-950/50 dark:text-blue-400 dark:border-blue-800/60', active: 'bg-blue-600 text-white border-blue-600' },
+                        reports: { idle: 'bg-violet-50 text-violet-600 border-violet-200/80 dark:bg-violet-950/50 dark:text-violet-400 dark:border-violet-800/60', active: 'bg-violet-600 text-white border-violet-600' },
+                      };
+                      const mobileTheme = mobileThemes[tab.id];
                       return (
                         <div key={tab.id}>
                           <button
@@ -17029,10 +17206,10 @@ ${scheduleHighlights}
                             <div className="flex items-center gap-3 min-w-0">
                               <div
                                 className={cn(
-                                  'w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border',
+                                  'w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border transition-colors',
                                   isExpanded
-                                    ? 'bg-indigo-600 text-white border-indigo-600'
-                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                    ? mobileTheme.active
+                                    : mobileTheme.idle
                                 )}
                               >
                                 <Icon className="w-4 h-4" />
@@ -20943,7 +21120,7 @@ ${scheduleHighlights}
 
                       {(() => {
                         const selectedMemberObj = eligibleSocietyMembers.find(u => (u.uid === selectedUserId || u.email === selectedUserId));
-                        const getMemberMonthContribStatus = (u: UserProfile | { uid?: string; email?: string }): { label: string; code: 'paid' | 'due' } => {
+                        const getMemberMonthContribStatus = (u: UserProfile | { uid?: string; email?: string; joinDate?: string }): { label: string; code: 'paid' | 'due' | 'future' } => {
                           const m = selectedMonth || (new Date().getMonth() + 1);
                           const y = selectedYear || (new Date().getFullYear());
                           const uid = u.uid;
@@ -20954,7 +21131,13 @@ ${scheduleHighlights}
                             c.year === y &&
                             (c.status === 'paid' || !c.status)
                           );
-                          return isPaid ? { label: 'Paid', code: 'paid' } : { label: 'Due', code: 'due' };
+                          if (isPaid) return { label: 'Paid', code: 'paid' };
+                          if (!isContributionDueForMemberInMonth(u, m, y)) {
+                            const { startMonth, startYear } = getMemberContributionStart(u.joinDate);
+                            const startsLabel = format(new Date(startYear, startMonth - 1, 1), "MMM ''yy");
+                            return { label: `Starts ${startsLabel}`, code: 'future' };
+                          }
+                          return { label: 'Due', code: 'due' };
                         };
 
                         const selectedStatus = selectedMemberObj ? getMemberMonthContribStatus(selectedMemberObj) : null;
@@ -21059,8 +21242,16 @@ ${scheduleHighlights}
                                                 ((u.uid && c.userId === u.uid) || (u.email && c.userEmail?.toLowerCase() === u.email.toLowerCase())) &&
                                                 c.year === curYear && c.status === 'paid'
                                               );
-                                              const firstMissing = Array.from({ length: curMo }, (_, i) => i + 1).find(m => !uContribs.some(c => c.month === m));
-                                              if (firstMissing) setSelectedMonth(firstMissing);
+                                              const firstMissing = Array.from({ length: curMo }, (_, i) => i + 1).find(
+                                                m => isContributionDueForMemberInMonth(u, m, curYear) && !uContribs.some(c => c.month === m)
+                                              );
+                                              if (firstMissing) {
+                                                setSelectedMonth(firstMissing);
+                                              } else if (!isContributionDueForMemberInMonth(u, selectedMonth, curYear)) {
+                                                const { startMonth, startYear } = getMemberContributionStart(u.joinDate);
+                                                setSelectedMonth(startMonth);
+                                                setSelectedYear(startYear);
+                                              }
                                             }}
                                             className={cn(
                                               "w-full flex items-center justify-between gap-3 px-3 py-2 text-left rounded-xl transition-all cursor-pointer group",
@@ -21291,8 +21482,9 @@ ${scheduleHighlights}
                         {upcomingMultiMonths.map((m) => {
                           const settled = isTargetMonthSettled(m.month, m.year);
                           const pending = isTargetMonthPending(m.month, m.year);
+                          const notStarted = Boolean(contribModalTargetUser && !isContributionDueForMemberInMonth(contribModalTargetUser, m.month, m.year));
                           const isSelected = selectedMultiMonthKeys.includes(m.key);
-                          const disabled = settled || pending;
+                          const disabled = settled || pending || notStarted;
 
                           return (
                             <button
@@ -21321,7 +21513,7 @@ ${scheduleHighlights}
                                   "text-[10px] font-semibold block leading-tight mt-0.5",
                                   isSelected ? "text-indigo-100" : "text-slate-400"
                                 )}>
-                                  {settled ? "Paid ✅" : pending ? "Pending ⏳" : m.isFuture ? "₹1,000 · Advance" : "₹1,000"}
+                                  {settled ? "Paid ✅" : pending ? "Pending ⏳" : notStarted ? "Not Started" : m.isFuture ? "₹1,000 · Advance" : "₹1,000"}
                                 </span>
                               </div>
 

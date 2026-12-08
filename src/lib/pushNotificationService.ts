@@ -4,6 +4,7 @@ import { Capacitor } from '@capacitor/core';
 import { AppLauncher } from '@capacitor/app-launcher';
 import { Browser } from '@capacitor/browser';
 import { Loan, LoanPayment, UserProfile, AppNotification, Contribution } from '../types';
+import { isContributionDueForMemberInMonth } from './utils';
 
 export const isPushSupported = (): boolean => {
   return typeof window !== 'undefined' && 'Notification' in window;
@@ -290,7 +291,7 @@ export const isExemptAdministrator = (
  * Administrators (unnati) are strictly exempt and never receive reminders.
  */
 export const checkAndTriggerMonthlyContributionPushReminder = async (
-  currentUser: { uid: string; email?: string | null; displayName?: string | null; role?: string },
+  currentUser: { uid: string; email?: string | null; displayName?: string | null; role?: string; joinDate?: string | null },
   contributions: Contribution[],
   db: Firestore,
   createInAppNotification: (userId: string, title: string, message: string, type: AppNotification['type'], link?: string) => Promise<void>
@@ -305,6 +306,10 @@ export const checkAndTriggerMonthlyContributionPushReminder = async (
   const currentMonth = now.getMonth() + 1;
   const currentYear = now.getFullYear();
   const monthName = format(now, 'MMMM');
+
+  if (!isContributionDueForMemberInMonth(currentUser, currentMonth, currentYear)) {
+    return { triggered: false, reason: 'Member contribution starts in a future month' };
+  }
 
   // Must happen strictly between dates 1st to 10th, specifically on the 5th
   if (dayOfMonth !== 5) {
