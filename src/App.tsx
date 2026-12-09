@@ -9998,10 +9998,10 @@ ${scheduleHighlights}
             className="min-h-screen bg-slate-50 text-slate-900 font-sans overflow-x-hidden"
           >
             <div className="flex flex-col min-h-screen">
-              <header className="bg-white border-b border-slate-200 sticky top-0 z-50 pt-[env(safe-area-inset-top,0px)]">
-        <div className={cn("max-w-7xl mx-auto px-4 sm:px-6 h-20 flex items-center justify-between", isMobileVisual && "px-2.5")}>
-          <div className="flex items-center gap-3">
-            <div className="w-16 h-16 flex items-center justify-center overflow-hidden">
+              <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-50 pt-[env(safe-area-inset-top,0px)]">
+        <div className={cn("max-w-7xl mx-auto px-2.5 sm:px-6 h-14 lg:h-20 flex items-center justify-between gap-2", isMobileVisual && "px-2.5")}>
+          <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 shrink-0">
+            <div className="w-9 h-9 sm:w-14 sm:h-14 lg:w-16 lg:h-16 flex items-center justify-center overflow-hidden shrink-0">
               <img 
                 src={LOGO_SRC} 
                 alt="Unnati Logo" 
@@ -10012,22 +10012,22 @@ ${scheduleHighlights}
                 }}
               />
             </div>
-            <span className="text-xl font-black tracking-tighter text-indigo-600">UNNATI</span>
+            <span className="text-base sm:text-xl font-black tracking-tighter text-indigo-600">UNNATI</span>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
-            {/* Desktop/Tablet Accessibility (A-/A+, Language) */}
-            <div className="hidden sm:flex items-center">
+          <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
+            {/* Desktop Accessibility (A-/A+, Language) */}
+            <div className="hidden lg:flex items-center">
               <DisplayControls />
             </div>
 
             {/* Theme Switcher: Light Theme & Dark Theme Icons */}
-            <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl border border-slate-200/90 dark:border-slate-700 shadow-2xs">
+            <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl border border-slate-200/90 dark:border-slate-700 shadow-2xs shrink-0">
               <button
                 type="button"
                 onClick={() => setTheme('light')}
                 className={cn(
-                  "p-1.5 sm:px-2 sm:py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer",
+                  "p-1 sm:p-1.5 lg:px-2 lg:py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer",
                   theme === 'light'
                     ? "bg-white dark:bg-slate-700 text-amber-600 dark:text-amber-400 shadow-xs border border-amber-200 dark:border-amber-500/50"
                     : "text-slate-400 hover:text-slate-600 dark:text-slate-400 dark:hover:text-slate-200"
@@ -10035,14 +10035,14 @@ ${scheduleHighlights}
                 title="Switch to Light Theme"
                 aria-label="Switch to Light Theme"
               >
-                <Sun className={cn("w-4 h-4", theme === 'light' ? "text-amber-500 fill-amber-500/20" : "text-slate-400")} />
-                <span className="hidden md:inline text-[11px] font-black">{t('light')}</span>
+                <Sun className={cn("w-3.5 h-3.5 sm:w-4 sm:h-4", theme === 'light' ? "text-amber-500 fill-amber-500/20" : "text-slate-400")} />
+                <span className="hidden xl:inline text-[11px] font-black">{t('light')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setTheme('dark')}
                 className={cn(
-                  "p-1.5 sm:px-2 sm:py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer",
+                  "p-1 sm:p-1.5 lg:px-2 lg:py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer",
                   theme === 'dark'
                     ? "bg-slate-900 dark:bg-slate-950 text-indigo-400 shadow-xs border border-indigo-500/50"
                     : "text-slate-400 hover:text-slate-600 dark:text-slate-400 dark:hover:text-slate-200"
@@ -10050,71 +10050,95 @@ ${scheduleHighlights}
                 title="Switch to Dark Theme"
                 aria-label="Switch to Dark Theme"
               >
-                <Moon className={cn("w-4 h-4", theme === 'dark' ? "text-indigo-400 fill-indigo-400/20" : "text-slate-400")} />
-                <span className="hidden md:inline text-[11px] font-black">{t('dark')}</span>
+                <Moon className={cn("w-3.5 h-3.5 sm:w-4 sm:h-4", theme === 'dark' ? "text-indigo-400 fill-indigo-400/20" : "text-slate-400")} />
+                <span className="hidden xl:inline text-[11px] font-black">{t('dark')}</span>
               </button>
             </div>
 
             {/* Notification Bell */}
-            <div className="relative">
+            <div className="relative shrink-0">
               <button 
                 onClick={() => setShowNoticeBoard(true)}
-                className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-all relative"
+                className="p-1.5 sm:p-2 text-slate-500 dark:text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-slate-800 rounded-xl transition-all relative cursor-pointer"
+                title="Notifications"
+                aria-label="Notifications"
               >
-                <Bell className="w-5 h-5 sm:w-6 sm:h-6" />
+                <Bell className="w-4 h-4 sm:w-5 sm:h-5 lg:w-6 lg:h-6" />
                 {(visibleNotifications.some(n => !n.read) || notices.length > 0) && (
-                  <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 bg-red-500 border-2 border-white rounded-full"></span>
+                  <span className="absolute top-1 right-1 w-2 h-2 sm:w-2.5 sm:h-2.5 bg-red-500 border-2 border-white dark:border-slate-900 rounded-full"></span>
                 )}
               </button>
             </div>
 
-            <div className="flex flex-col items-end">
-              <span className="text-sm font-bold text-slate-900">
+            {/* Desktop User Identity (moved to compact header sub-bar on mobile/tablet so Signout stays visible) */}
+            <div className="hidden lg:flex flex-col items-end">
+              <span className="text-sm font-bold text-slate-900 dark:text-white">
                 {profile?.displayName || user?.displayName || 'User'}
               </span>
-              <span className="text-[10px] sm:text-xs text-slate-500 flex items-center gap-1 font-medium uppercase tracking-wider">
+              <span className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1 font-medium uppercase tracking-wider">
                 {isAdmin ? <Shield className="w-3 h-3 text-indigo-600" /> : <UserIcon className="w-3 h-3" />}
                 {isAdmin ? t('administrator') : t('member')}
               </span>
             </div>
-            <div className="flex items-center gap-2">
+
+            <div className="flex items-center gap-1 sm:gap-2 shrink-0">
               {showInstallButton && (
                 <button 
                   onClick={handleInstallClick}
-                  className="flex items-center gap-2 px-2.5 py-1.5 bg-indigo-50 text-indigo-600 rounded-xl text-[10px] sm:text-xs font-bold hover:bg-indigo-100 transition-all border border-indigo-100"
+                  className="flex items-center gap-1.5 p-1.5 sm:px-2.5 sm:py-1.5 bg-indigo-50 text-indigo-600 rounded-xl text-[10px] sm:text-xs font-bold hover:bg-indigo-100 transition-all border border-indigo-100 shrink-0 cursor-pointer"
+                  title={t('install')}
+                  aria-label={t('install')}
                 >
-                  <Download className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> <span className="hidden xs:inline">{t('install')}</span>
+                  <Download className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> <span className="hidden sm:inline">{t('install')}</span>
                 </button>
               )}
               {isIOS && !isStandalone && (
                 <button 
                   type="button"
                   onClick={() => setShowIOSInstallModal(true)}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 bg-indigo-50 text-indigo-700 rounded-xl text-[10px] sm:text-xs font-bold hover:bg-indigo-100 transition-all border border-indigo-200/80 cursor-pointer shadow-xs"
+                  className="flex items-center gap-1.5 p-1.5 sm:px-2.5 sm:py-1.5 bg-indigo-50 text-indigo-700 rounded-xl text-[10px] sm:text-xs font-bold hover:bg-indigo-100 transition-all border border-indigo-200/80 cursor-pointer shadow-xs shrink-0"
                   title={t('addToIphone')}
+                  aria-label={t('addToIphone')}
                 >
-                  <Share2 className="w-3.5 h-3.5 text-indigo-600" /> <span className="hidden xs:inline">{t('addToIphoneShort')}</span>
+                  <Share2 className="w-3.5 h-3.5 text-indigo-600" /> <span className="hidden sm:inline">{t('addToIphoneShort')}</span>
                 </button>
               )}
               <button 
                 onClick={handleForceRefresh}
-                className="p-2.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-all border border-transparent hover:border-indigo-100"
+                className="p-1.5 sm:p-2 lg:p-2.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-slate-800 rounded-xl transition-all border border-transparent hover:border-indigo-100 shrink-0 cursor-pointer"
                 title={t('refreshCache')}
+                aria-label={t('refreshCache')}
               >
-                <HistoryIcon className="w-5 h-5" />
+                <HistoryIcon className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
               <button 
                 onClick={handleLogout}
-                className="p-2.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-all border border-transparent hover:border-red-100"
+                className="flex items-center gap-1 p-1.5 sm:p-2 lg:p-2.5 bg-red-50/90 lg:bg-transparent text-red-600 lg:text-slate-400 hover:text-red-600 hover:bg-red-50 dark:bg-red-950/50 dark:lg:bg-transparent dark:text-red-400 dark:lg:text-slate-400 rounded-xl transition-all border border-red-200/80 lg:border-transparent hover:border-red-100 shrink-0 cursor-pointer"
                 title={t('logout')}
+                aria-label={t('logout')}
               >
-                <LogOut className="w-5 h-5" />
+                <LogOut className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
             </div>
           </div>
         </div>
-        <div className="sm:hidden border-t border-slate-100 dark:border-slate-800 px-3 py-1.5 bg-slate-50/70 dark:bg-slate-900/50">
-          <DisplayControls compact />
+        <div className="lg:hidden border-t border-slate-100 dark:border-slate-800 px-2.5 sm:px-6 py-1.5 bg-slate-50/80 dark:bg-slate-900/60">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <div className="w-6 h-6 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-100 dark:border-indigo-800/60 flex items-center justify-center shrink-0">
+                {isAdmin ? <Shield className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" /> : <UserIcon className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />}
+              </div>
+              <div className="flex items-baseline gap-1.5 min-w-0">
+                <span className="text-xs font-bold text-slate-900 dark:text-white truncate max-w-[135px] sm:max-w-[240px]">
+                  {profile?.displayName || user?.displayName || 'User'}
+                </span>
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0">
+                  · {isAdmin ? t('administrator') : t('member')}
+                </span>
+              </div>
+            </div>
+            <DisplayControls compact />
+          </div>
         </div>
       </header>
 
