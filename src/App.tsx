@@ -3801,11 +3801,24 @@ export default function App() {
     setIsTriggeringReminders(true);
     setShowReminderConfirm(false);
     try {
+      const recipients = unpaidMembersForBatch
+        .filter(u => Boolean(u.email && u.email.trim()))
+        .map(u => ({
+          email: u.email.trim(),
+          name: u.displayName || 'Member',
+          role: u.role,
+          joinDate: u.joinDate || null,
+        }));
       const response = await fetch(`${API_BASE_URL}/api/admin/trigger-reminders`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
-        }
+        },
+        body: JSON.stringify({
+          recipients,
+          monthLabel: format(new Date(), 'MMMM'),
+          year: new Date().getFullYear(),
+        })
       });
       const data = await response.json();
       const message = data.message || data.error || (response.ok ? "Reminders triggered successfully!" : "Failed to trigger reminders");
@@ -5067,11 +5080,34 @@ export default function App() {
     }
   };
 
-  const sendEmailReminder = (u: UserProfile) => {
-    const subject = `Payment Reminder: Unnati Contribution - ${format(new Date(), 'MMMM yyyy')}`;
-    const body = `Hi ${u.displayName || 'Member'},\n\nThis is a reminder for your monthly Unnati contribution of ₹1,000 for ${format(new Date(), 'MMMM yyyy')}. Please record your payment on the app.\n\nThanks!`;
-    const mailtoUrl = `mailto:${u.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-    window.location.href = mailtoUrl;
+  const sendEmailReminder = async (u: UserProfile) => {
+    if (!u.email) {
+      notify('error', "No email address found for this member.");
+      return;
+    }
+    const targetName = u.displayName || u.email;
+    const monthLabel = format(new Date(), 'MMMM yyyy');
+    notify('info', `Sending payment reminder email to ${targetName}...`);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/admin/send-individual-reminder`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: u.email,
+          name: u.displayName || 'Member',
+          type: 'contribution',
+          amount: 1000,
+          month: monthLabel,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data?.message || 'Failed to send payment reminder email.');
+      }
+      notify('success', `Payment reminder email sent to ${targetName}!`);
+    } catch (err: any) {
+      notify('error', err?.message || `Failed to send reminder email to ${targetName}.`);
+    }
   };
   
   const sendLoanWhatsAppReminder = (
@@ -5111,11 +5147,33 @@ export default function App() {
     launchWhatsApp(formattedPhone, message);
   };
 
-  const sendLoanEmailReminder = (u: UserProfile, amount: number, month: string) => {
-    const subject = `Loan Repayment Reminder: Unnati - ${month}`;
-    const body = `Hi ${u.displayName || 'Member'},\n\nThis is a reminder for your Unnati loan repayment of ₹${amount.toLocaleString('en-IN')} for ${month}. Please ensure the payment is made before the 10th.\n\nThanks!`;
-    const mailtoUrl = `mailto:${u.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-    window.location.href = mailtoUrl;
+  const sendLoanEmailReminder = async (u: UserProfile, amount: number, month: string) => {
+    if (!u.email) {
+      notify('error', "No email address found for this member.");
+      return;
+    }
+    const targetName = u.displayName || u.email;
+    notify('info', `Sending loan repayment reminder email to ${targetName}...`);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/admin/send-individual-reminder`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: u.email,
+          name: u.displayName || 'Member',
+          type: 'loan',
+          amount,
+          month,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data?.message || 'Failed to send loan reminder email.');
+      }
+      notify('success', `Loan repayment reminder email sent to ${targetName}!`);
+    } catch (err: any) {
+      notify('error', err?.message || `Failed to send loan reminder email to ${targetName}.`);
+    }
   };
 
   const updateContribution = async () => {
@@ -18762,7 +18820,28 @@ ${scheduleHighlights}
         )}
 
         <footer className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-12 text-center">
-          <FaqFooterSection />
+          <FaqFooterSection
+            senderName={profile?.displayName || user?.displayName || undefined}
+            senderEmail={profile?.email || user?.email || undefined}
+            onNotifyContactTeam={async (feedbackText) => {
+              const contactEmails = ['arun2102000@gmail.com', 'jpvenu2000@gmail.com'];
+              const senderLabel = profile?.displayName || user?.displayName || profile?.email || user?.email || 'Member';
+              const senderEmailLabel = profile?.email || user?.email || '';
+              const notifMsg = `Feedback from ${senderLabel}${senderEmailLabel ? ` (${senderEmailLabel})` : ''}: ${feedbackText}`;
+              let savedCount = 0;
+              for (const contactEmail of contactEmails) {
+                const target = allUsers.find(
+                  (u) => u.email && u.email.toLowerCase().trim() === contactEmail
+                );
+                const targetId = target?.uid || target?.id;
+                if (targetId) {
+                  await createNotification(targetId, 'User Feedback Received', notifMsg, 'system', '/');
+                  savedCount++;
+                }
+              }
+              return savedCount > 0;
+            }}
+          />
           <p className="text-sm text-slate-400">
             {t('footerRule')}
           </p>
@@ -21675,11 +21754,25 @@ ${scheduleHighlights}
                     Cancel
                   </button>
 
-                  {contribPayMode === 'single' ? (
-                    paymentMethod === 'online' ? (
+                  {contribPayMode === 'single' ? (() => {
+                    const m = selectedMonth || (new Date().getMonth() + 1);
+                    const y = selectedYear || new Date().getFullYear();
+                    const isSingleMonthAlreadyPaid = Boolean(
+                      contribModalTargetUser &&
+                      contributions.some(c =>
+                        isContribMatchUser(c, contribModalTargetUser) &&
+                        c.month === m &&
+                        c.year === y &&
+                        (c.status === 'paid' || !c.status)
+                      )
+                    );
+
+                    return paymentMethod === 'online' ? (
                       <button 
                         type="button"
+                        disabled={isSingleMonthAlreadyPaid}
                         onClick={() => {
+                          if (isSingleMonthAlreadyPaid) return;
                           const finalAmt = MONTHLY_AMOUNT + (isLatePaymentDate ? customFine : 0);
                           if (isAdmin && selectedUserId) {
                              addContribution(selectedMonth, selectedYear, selectedUserId, 'paid', paymentDate, finalAmt, 'online');
@@ -21687,23 +21780,25 @@ ${scheduleHighlights}
                              handleUPIPayment(selectedMonth, selectedYear, finalAmt);
                           }
                         }}
-                        className="flex-2 py-3.5 bg-indigo-600 text-white rounded-2xl font-bold hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100 active:scale-95 flex items-center justify-center gap-2 cursor-pointer text-xs sm:text-sm"
+                        className="flex-2 py-3.5 bg-indigo-600 text-white rounded-2xl font-bold hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 transition-all shadow-lg shadow-indigo-100 active:scale-95 flex items-center justify-center gap-2 cursor-pointer text-xs sm:text-sm"
                       >
                         <Zap className="w-4 h-4 fill-white" /> Pay via UPI
                       </button>
                     ) : (
                       <button 
                         type="button"
+                        disabled={isSingleMonthAlreadyPaid}
                         onClick={() => {
+                          if (isSingleMonthAlreadyPaid) return;
                           const finalAmt = MONTHLY_AMOUNT + (isLatePaymentDate ? customFine : 0);
                           addContribution(selectedMonth, selectedYear, selectedUserId || undefined, isAdmin ? 'paid' : 'pending', paymentDate, finalAmt, 'cash');
                         }}
-                        className="flex-2 py-3.5 bg-amber-600 text-white rounded-2xl font-bold hover:bg-amber-700 transition-all shadow-lg shadow-amber-100 active:scale-95 flex items-center justify-center gap-2 cursor-pointer text-xs sm:text-sm"
+                        className="flex-2 py-3.5 bg-amber-600 text-white rounded-2xl font-bold hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 transition-all shadow-lg shadow-amber-100 active:scale-95 flex items-center justify-center gap-2 cursor-pointer text-xs sm:text-sm"
                       >
                         <Banknote className="w-4 h-4" /> Pay Cash
                       </button>
-                    )
-                  ) : (
+                    );
+                  })() : (
                     // MULTI-MONTH SUBMISSION
                     paymentMethod === 'online' ? (
                       <button 

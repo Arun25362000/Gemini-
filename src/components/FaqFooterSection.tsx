@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Send, Mail, ExternalLink, Copy, Check, AlertCircle } from 'lucide-react';
 import { useAppPreferences } from '../lib/i18n';
 
 type FaqCategory = 'all' | 'subscriptions' | 'loans' | 'membership';
@@ -230,16 +230,146 @@ const TERMS_CONTENT = {
   footerNoteKn: 'ಹೆಚ್ಚಿನ ವಿವರಗಳಿಗಾಗಿ: ದಯವಿಟ್ಟು ಸಂಪರ್ಕಿಸಿ ಮತ್ತು ವಿಚಾರಿಸಿ.',
 };
 
-export const FaqFooterSection: React.FC = () => {
+interface FaqFooterSectionProps {
+  senderName?: string;
+  senderEmail?: string;
+  onNotifyContactTeam?: (message: string) => Promise<boolean>;
+}
+
+const CONTACT_RECIPIENT_EMAILS = DEVELOPERS.map((d) => d.email);
+
+const getFeedbackApiBaseUrl = () => {
+  if (typeof window !== 'undefined' && window.location.origin.includes('capacitor')) {
+    return 'https://ais-pre-b3p2r2pdo3w65e5qjebwlf-552793991303.asia-southeast1.run.app';
+  }
+  return '';
+};
+
+export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
+  senderName,
+  senderEmail,
+  onNotifyContactTeam,
+}) => {
   const { isKn } = useAppPreferences();
-  const [activeFooterSection, setActiveFooterSection] = useState<'faq' | 'about' | 'developers' | 'terms' | null>(null);
+  const [activeFooterSection, setActiveFooterSection] = useState<'faq' | 'about' | 'developers' | 'terms' | 'feedback' | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<FaqCategory>('all');
   const [openIds, setOpenIds] = useState<Record<string, boolean>>({});
+  const [feedbackMessage, setFeedbackMessage] = useState('');
+  const [isSendingFeedback, setIsSendingFeedback] = useState(false);
+  const [feedbackStatus, setFeedbackStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [fallbackContext, setFallbackContext] = useState<{
+    message: string;
+    isAuthError: boolean;
+    notifiedInApp: boolean;
+  } | null>(null);
+  const [copiedFallback, setCopiedFallback] = useState(false);
 
   const isFaqSectionOpen = activeFooterSection === 'faq';
   const isAboutSectionOpen = activeFooterSection === 'about';
   const isDevelopersSectionOpen = activeFooterSection === 'developers';
   const isTermsSectionOpen = activeFooterSection === 'terms';
+  const isFeedbackSectionOpen = activeFooterSection === 'feedback';
+
+  const buildEmailLinks = (msg: string) => {
+    const to = CONTACT_RECIPIENT_EMAILS.join(',');
+    const subject = `Unnati App Feedback${senderName ? ` from ${senderName}` : ''}`;
+    const bodyLines = [
+      senderName || senderEmail
+        ? `From: ${senderName || 'Member'}${senderEmail ? ` (${senderEmail})` : ''}`
+        : 'From: Unnati App User',
+      '',
+      'Feedback Message:',
+      msg,
+    ];
+    const body = bodyLines.join('\n');
+    const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    const mailtoUrl = `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    return { gmailUrl, mailtoUrl, fullCopyText: `To: ${to}\nSubject: ${subject}\n\n${body}` };
+  };
+
+  const handleCopyFallback = async () => {
+    if (!fallbackContext) return;
+    const { fullCopyText } = buildEmailLinks(fallbackContext.message);
+    try {
+      await navigator.clipboard.writeText(fullCopyText);
+      setCopiedFallback(true);
+      setTimeout(() => setCopiedFallback(false), 2500);
+    } catch {
+      setCopiedFallback(false);
+    }
+  };
+
+  const handleSubmitFeedback = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = feedbackMessage.trim();
+    if (!trimmed) {
+      setFeedbackStatus({
+        type: 'error',
+        text: isKn ? 'ದಯವಿಟ್ಟು ನಿಮ್ಮ ಪ್ರತಿಕ್ರಿಯೆಯನ್ನು ನಮೂದಿಸಿ.' : 'Please enter your feedback before submitting.',
+      });
+      return;
+    }
+
+    setIsSendingFeedback(true);
+    setFeedbackStatus(null);
+    setFallbackContext(null);
+    setCopiedFallback(false);
+    try {
+      const response = await fetch(`${getFeedbackApiBaseUrl()}/api/send-feedback`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: trimmed,
+          senderName,
+          senderEmail,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const err = new Error(data?.message || 'Failed to send feedback.') as Error & { errorCode?: string };
+        err.errorCode = data?.errorCode;
+        throw err;
+      }
+      setFeedbackMessage('');
+      setFallbackContext(null);
+      setFeedbackStatus({
+        type: 'success',
+        text: isKn
+          ? 'ಧನ್ಯವಾದಗಳು! ನಿಮ್ಮ ಪ್ರತಿಕ್ರಿಯೆಯನ್ನು ಸಂಪರ್ಕ ತಂಡಕ್ಕೆ ಇಮೇಲ್ ಮಾಡಲಾಗಿದೆ.'
+          : 'Thank you! Your feedback has been emailed to our contact team.',
+      });
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      const isAuthError =
+        err?.errorCode === 'SMTP_AUTH_FAILED' ||
+        /535|BadCredentials|Invalid login|Username and Password not accepted/i.test(msg);
+
+      let notifiedInApp = false;
+      if (onNotifyContactTeam) {
+        try {
+          notifiedInApp = await onNotifyContactTeam(trimmed);
+        } catch {
+          notifiedInApp = false;
+        }
+      }
+
+      setFallbackContext({
+        message: trimmed,
+        isAuthError,
+        notifiedInApp,
+      });
+      setFeedbackStatus({
+        type: 'error',
+        text: isAuthError
+          ? isKn
+            ? 'ಸರ್ವರ್ ಇಮೇಲ್ ಲಾಗಿನ್ ವಿಫಲವಾಗಿದೆ (535 Gmail App Password ಅಗತ್ಯವಿದೆ). ಕೆಳಗಿನ Gmail ಅಥವಾ Email ಬಟನ್ ಮೂಲಕ ತಕ್ಷಣ ಕಳುಹಿಸಿ.'
+            : 'Automatic server email could not authenticate with Gmail (requires a valid 16-digit Gmail App Password in Settings > Secrets). Use a quick send option below so your message reaches the team immediately:'
+          : msg || (isKn ? 'ಸರ್ವರ್ ಮೂಲಕ ಇಮೇಲ್ ಕಳುಹಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಕೆಳಗಿನ ಆಯ್ಕೆಯ ಮೂಲಕ ಕಳುಹಿಸಿ.' : 'Automatic server email failed. Please send your message directly using an option below:'),
+      });
+    } finally {
+      setIsSendingFeedback(false);
+    }
+  };
 
   const filteredItems =
     selectedCategory === 'all'
@@ -349,7 +479,178 @@ export const FaqFooterSection: React.FC = () => {
             }`}
           />
         </button>
+
+        <span aria-hidden="true" className="text-slate-300 dark:text-slate-600 select-none">
+          ·
+        </span>
+
+        <button
+          type="button"
+          aria-expanded={isFeedbackSectionOpen}
+          aria-controls="unnati-feedback-panel"
+          onClick={() => {
+            setFeedbackStatus(null);
+            setActiveFooterSection((prev) => (prev === 'feedback' ? null : 'feedback'));
+          }}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-sm font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 underline underline-offset-4 decoration-indigo-300 dark:decoration-indigo-500/60 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        >
+          <span>{isKn ? 'ಪ್ರತಿಕ್ರಿಯೆ' : 'Feedback'}</span>
+          <ChevronDown
+            className={`w-3.5 h-3.5 transition-transform duration-150 ${
+              isFeedbackSectionOpen ? 'rotate-180' : ''
+            }`}
+          />
+        </button>
       </div>
+
+      {isFeedbackSectionOpen && (
+        <section
+          id="unnati-feedback-panel"
+          aria-labelledby="unnati-feedback-heading"
+          className="text-left mt-4 mb-6 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-xs overflow-hidden max-w-2xl mx-auto"
+        >
+          <div className="px-5 py-4 sm:px-6 sm:py-4 border-b border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <h2
+                id="unnati-feedback-heading"
+                className="text-base sm:text-lg font-bold text-slate-900 dark:text-white tracking-tight"
+              >
+                {isKn ? 'ಪ್ರತಿಕ್ರಿಯೆ' : 'Feedback'}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+                {isKn
+                  ? 'ನಿಮ್ಮ ಸಲಹೆ ಅಥವಾ ಪ್ರತಿಕ್ರಿಯೆಯನ್ನು ಹಂಚಿಕೊಳ್ಳಿ — ಸಂಪರ್ಕ ತಂಡಕ್ಕೆ ಇಮೇಲ್ ಮಾಡಲಾಗುತ್ತದೆ'
+                  : 'Share your feedback — it will be emailed directly to our contact team'}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setActiveFooterSection(null)}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            >
+              {isKn ? 'ಮುಚ್ಚಿ' : 'Close'}
+            </button>
+          </div>
+
+          <form onSubmit={handleSubmitFeedback} className="p-5 sm:p-6 space-y-4">
+            <div>
+              <label
+                htmlFor="unnati-feedback-input"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+              >
+                {isKn ? 'ನಿಮ್ಮ ಸಂದೇಶ' : 'Your Feedback'}
+              </label>
+              <textarea
+                id="unnati-feedback-input"
+                rows={4}
+                maxLength={5000}
+                value={feedbackMessage}
+                onChange={(e) => {
+                  setFeedbackMessage(e.target.value);
+                  if (feedbackStatus) setFeedbackStatus(null);
+                  if (fallbackContext) setFallbackContext(null);
+                }}
+                placeholder={
+                  isKn
+                    ? 'ನಿಮ್ಮ ಪ್ರತಿಕ್ರಿಯೆ ಅಥವಾ ಸಲಹೆಯನ್ನು ಇಲ್ಲಿ ಬರೆಯಿರಿ...'
+                    : 'Enter your feedback or message here...'
+                }
+                disabled={isSendingFeedback}
+                className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all resize-y disabled:opacity-60"
+              />
+            </div>
+
+            {feedbackStatus && (
+              <div
+                role="status"
+                className={`px-3.5 py-3 rounded-xl text-xs sm:text-sm font-medium border space-y-3 ${
+                  feedbackStatus.type === 'success'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700/70'
+                    : 'bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 border-amber-200 dark:border-amber-700/70'
+                }`}
+              >
+                <div className="flex items-start gap-2">
+                  {feedbackStatus.type === 'error' && (
+                    <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  )}
+                  <div className="space-y-1">
+                    <p>{feedbackStatus.text}</p>
+                    {fallbackContext?.notifiedInApp && (
+                      <p className="text-xs text-emerald-700 dark:text-emerald-300 font-semibold">
+                        {isKn
+                          ? 'ಸೂಚನೆ: ನಿಮ್ಮ ಪ್ರತಿಕ್ರಿಯೆಯನ್ನು ಆ್ಯಪ್‌ನ ಒಳಗಿನ ಸಂಪರ್ಕ ತಂಡದ ಅಧಿಸೂಚನೆಗಳಿಗೂ ಉಳಿಸಲಾಗಿದೆ.'
+                          : 'Note: Your feedback has also been saved to the contact team’s in-app notifications.'}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {fallbackContext && (() => {
+                  const { gmailUrl, mailtoUrl } = buildEmailLinks(fallbackContext.message);
+                  return (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <a
+                        href={gmailUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition-colors"
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        <span>{isKn ? 'Gmail ಮೂಲಕ ಕಳುಹಿಸಿ' : 'Send via Gmail'}</span>
+                        <ExternalLink className="w-3 h-3 opacity-80" />
+                      </a>
+                      <a
+                        href={mailtoUrl}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-600 text-xs font-semibold transition-colors"
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        <span>{isKn ? 'Email ಆ್ಯಪ್ ತೆರೆಯಿರಿ' : 'Open Email App'}</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={handleCopyFallback}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/80 dark:bg-slate-800/80 hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-600 text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        {copiedFallback ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>{isKn ? 'ನಕಲಿಸಲಾಗಿದೆ' : 'Copied'}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>{isKn ? 'ಸಂದೇಶ ನಕಲಿಸಿ' : 'Copy Message'}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end">
+              <button
+                type="submit"
+                disabled={isSendingFeedback || !feedbackMessage.trim()}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-bold shadow-xs transition-all cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>
+                  {isSendingFeedback
+                    ? isKn
+                      ? 'ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ...'
+                      : 'Sending...'
+                    : isKn
+                      ? 'ಸಲ್ಲಿಸಿ'
+                      : 'Submit'}
+                </span>
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
 
       {isTermsSectionOpen && (
         <section
