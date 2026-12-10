@@ -2,13 +2,14 @@ import React, { useState, useMemo } from 'react';
 import { 
   Calendar, ChevronDown, ChevronRight, User, HandCoins, CheckCircle2, Clock, 
   Search, Layers, ArrowUpRight, ShieldCheck, Wallet, X, ArrowUp, ArrowDown, ArrowUpDown,
-  BarChart2
+  BarChart2, FileDown, Printer, FileSpreadsheet
 } from 'lucide-react';
 import { Loan, LoanPayment, UserProfile } from '../types';
 import { cn } from '../lib/utils';
 import { MobileQuickSort, MobileSortOption } from './MobileQuickSort';
 import { LoanPrincipalInterestChart } from './LoanPrincipalInterestChart';
 import { useAppPreferences } from '../lib/i18n';
+import { CompactDropdownMenu } from './CompactDropdownMenu';
 
 export interface MonthLoanItem {
   loan: Loan;
@@ -34,6 +35,9 @@ interface MonthWiseLoanBreakdownProps {
   allUsers: UserProfile[];
   isAndroid?: boolean;
   searchQuery?: string;
+  onExportPdf?: (printDirectly: boolean) => void | Promise<void>;
+  onExportExcel?: () => void | Promise<void>;
+  isExporting?: boolean;
 }
 
 const MONTH_NAMES = [
@@ -46,7 +50,10 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
   loanPayments,
   allUsers,
   isAndroid = false,
-  searchQuery
+  searchQuery,
+  onExportPdf,
+  onExportExcel,
+  isExporting = false
 }) => {
   const { knText, knName } = useAppPreferences();
   const [searchTerm, setSearchTerm] = useState(searchQuery || '');
@@ -643,8 +650,54 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
                   </div>
                 </div>
 
-                <div className="text-xs sm:text-sm font-bold text-indigo-700 dark:text-indigo-300 font-mono tabular-nums whitespace-nowrap">
-                  {knText('Disbursed')}: ₹{activeMonthGroup.totalDisbursed.toLocaleString('en-IN')}
+                <div className="flex items-center gap-2.5 flex-wrap shrink-0">
+                  <div className="text-xs sm:text-sm font-bold text-indigo-700 dark:text-indigo-300 font-mono tabular-nums whitespace-nowrap">
+                    {knText('Disbursed')}: ₹{activeMonthGroup.totalDisbursed.toLocaleString('en-IN')}
+                  </div>
+                  {(onExportPdf || onExportExcel) && (
+                    <CompactDropdownMenu
+                      label={knText('Export')}
+                      icon={<FileDown className="w-3.5 h-3.5" />}
+                      variant="blue"
+                      size="xs"
+                      loading={isExporting}
+                      title={knText('Export Loan Summary')}
+                      items={[
+                        ...(onExportPdf
+                          ? [
+                              {
+                                id: 'breakdown-print',
+                                label: knText('Quick Print'),
+                                sublabel: 'PDF',
+                                icon: <Printer className="w-3.5 h-3.5" />,
+                                tone: 'blue' as const,
+                                onClick: () => onExportPdf(true),
+                              },
+                              {
+                                id: 'breakdown-pdf',
+                                label: knText('Download PDF'),
+                                sublabel: '.pdf',
+                                icon: <FileDown className="w-3.5 h-3.5" />,
+                                tone: 'indigo' as const,
+                                onClick: () => onExportPdf(false),
+                              },
+                            ]
+                          : []),
+                        ...(onExportExcel
+                          ? [
+                              {
+                                id: 'breakdown-excel',
+                                label: knText('Download Excel'),
+                                sublabel: '.xlsx',
+                                icon: <FileSpreadsheet className="w-3.5 h-3.5" />,
+                                tone: 'emerald' as const,
+                                onClick: () => onExportExcel(),
+                              },
+                            ]
+                          : []),
+                      ]}
+                    />
+                  )}
                 </div>
               </div>
 
@@ -845,6 +898,50 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
                   {totalAllLoans} {knText('loans')} · ₹{totalAllDisbursed.toLocaleString('en-IN')} {knText('disbursed')}
                 </p>
               </div>
+              {(onExportPdf || onExportExcel) && (
+                <CompactDropdownMenu
+                  label={knText('Export')}
+                  icon={<FileDown className="w-3.5 h-3.5" />}
+                  variant="blue"
+                  size="xs"
+                  loading={isExporting}
+                  title={knText('Export Loan Summary')}
+                  items={[
+                    ...(onExportPdf
+                      ? [
+                          {
+                            id: 'breakdown-mob-print',
+                            label: knText('Quick Print'),
+                            sublabel: 'PDF',
+                            icon: <Printer className="w-3.5 h-3.5" />,
+                            tone: 'blue' as const,
+                            onClick: () => onExportPdf(true),
+                          },
+                          {
+                            id: 'breakdown-mob-pdf',
+                            label: knText('Download PDF'),
+                            sublabel: '.pdf',
+                            icon: <FileDown className="w-3.5 h-3.5" />,
+                            tone: 'indigo' as const,
+                            onClick: () => onExportPdf(false),
+                          },
+                        ]
+                      : []),
+                    ...(onExportExcel
+                      ? [
+                          {
+                            id: 'breakdown-mob-excel',
+                            label: knText('Download Excel'),
+                            sublabel: '.xlsx',
+                            icon: <FileSpreadsheet className="w-3.5 h-3.5" />,
+                            tone: 'emerald' as const,
+                            onClick: () => onExportExcel(),
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
+              )}
             </div>
 
             <div className="divide-y divide-slate-200 dark:divide-slate-700/80">

@@ -151,6 +151,8 @@ import { MonthWiseLoanBreakdown } from './components/MonthWiseLoanBreakdown';
 import { MobileQuickSort } from './components/MobileQuickSort';
 import { FaqFooterSection } from './components/FaqFooterSection';
 import { DisplayControls } from './components/DisplayControls';
+import { CompactDropdownMenu } from './components/CompactDropdownMenu';
+import { UnifiedToastStack, type UnifiedToastItem } from './components/ToastStack';
 import { useAppPreferences } from './lib/i18n';
 import { format } from 'date-fns';
 import { 
@@ -726,6 +728,7 @@ export default function App() {
   const [addMemberTab, setAddMemberTab] = useState<'individual' | 'bulk'>('individual');
   const [isBulkAdding, setIsBulkAdding] = useState(false);
   const [showAddMemberDropdown, setShowAddMemberDropdown] = useState(false);
+  const [showMemberRemindersDropdown, setShowMemberRemindersDropdown] = useState(false);
   const [editingUser, setEditingUser] = useState<UserProfile | null>(null);
   const [originalEditingEmail, setOriginalEditingEmail] = useState<string | null>(null);
   const [editingContribution, setEditingContribution] = useState<Contribution | null>(null);
@@ -743,7 +746,6 @@ export default function App() {
   const [isPayingLoan, setIsPayingLoan] = useState(false);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
-  const [showNotifications, setShowNotifications] = useState(false);
   const [isAddingNotice, setIsAddingNotice] = useState(false);
   const [newNotice, setNewNotice] = useState({ title: '', content: '', priority: 'normal' as 'normal' | 'high' });
   const [approvedLoanPopup, setApprovedLoanPopup] = useState<Loan | null>(null);
@@ -758,7 +760,6 @@ export default function App() {
   const [selectedMultiMonthKeys, setSelectedMultiMonthKeys] = useState<string[]>([]);
   const [loanRepaymentMethod, setLoanRepaymentMethod] = useState<'cash' | 'online'>('online');
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [pendingNotification, setPendingNotification] = useState<string | null>(null);
   const [newMember, setNewMember] = useState({ name: '', email: '', phoneNumber: '', address: '', joinDate: format(new Date(), 'yyyy-MM-dd') });
   const [isSubmittingMember, setIsSubmittingMember] = useState(false);
   const [loginMethod, setLoginMethod] = useState<'google' | 'password'>('google');
@@ -825,7 +826,6 @@ export default function App() {
   }, [theme]);
   const [searchQuery, setSearchQuery] = useState('');
   const [paymentMethodFilter, setPaymentMethodFilter] = useState<'all' | 'cash' | 'online' | 'advance'>('all');
-  const [isMemberActionsCollapsed, setIsMemberActionsCollapsed] = useState<boolean>(false);
   const [isMemberDetailsCollapsed, setIsMemberDetailsCollapsed] = useState<boolean>(false);
   const [showAdvanceSummaryModal, setShowAdvanceSummaryModal] = useState<boolean>(false);
   const [showMyAdvanceModal, setShowMyAdvanceModal] = useState<boolean>(false);
@@ -1166,6 +1166,10 @@ export default function App() {
         setShowAddMemberDropdown(false);
         return;
       }
+      if (showMemberRemindersDropdown) {
+        setShowMemberRemindersDropdown(false);
+        return;
+      }
       if (isBulkAdding) {
         setIsBulkAdding(false);
         return;
@@ -1234,10 +1238,6 @@ export default function App() {
         setShowPhonePrompt(false);
         return;
       }
-      if (showNotifications) {
-        setShowNotifications(false);
-        return;
-      }
       if (showNoticeBoard) {
         setShowNoticeBoard(false);
         return;
@@ -1260,6 +1260,7 @@ export default function App() {
     paymentModal,
     adminManualRepayment,
     showAddMemberDropdown,
+    showMemberRemindersDropdown,
     isBulkAdding,
     isAdding,
     isAddingMember,
@@ -1275,7 +1276,6 @@ export default function App() {
     settlingLoanId,
     approvingLoanForPaymentMode,
     showPhonePrompt,
-    showNotifications,
     showNoticeBoard,
     activeTab
   ]);
@@ -1527,15 +1527,13 @@ export default function App() {
   const [decliningLoanId, setDecliningLoanId] = useState<string | null>(null);
   const [loanActionComment, setLoanActionComment] = useState('');
   const [showReminderConfirm, setShowReminderConfirm] = useState(false);
-  const [notification, setNotification] = useState<{ 
-    type: 'success' | 'error' | 'info'; 
-    message: string;
-    action?: {
-      label: string;
-      url?: string;
-      onClick?: () => void;
-    };
-  } | null>(null);
+  const [showLoanEmailReminderConfirm, setShowLoanEmailReminderConfirm] = useState(false);
+  const [isSendingBatchLoanEmails, setIsSendingBatchLoanEmails] = useState(false);
+  const [isExportingLoanExcel, setIsExportingLoanExcel] = useState(false);
+  const [toasts, setToasts] = useState<UnifiedToastItem[]>([]);
+  const toastTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const [lastSeenBellNoticeId, setLastSeenBellNoticeId] = useState<string | null>(null);
+  const prevPendingApprovalsRef = useRef<number>(0);
 
   const [pushPermission, setPushPermission] = useState<NotificationPermission>(getPushPermissionState());
   const [pendingWhatsAppModal, setPendingWhatsAppModal] = useState<{
@@ -1601,10 +1599,121 @@ export default function App() {
     });
   }, [notifications, isUserAdminExempt]);
 
-  const [activeNoticeToast, setActiveNoticeToast] = useState<Notice | null>(null);
-  const [activeNotificationToast, setActiveNotificationToast] = useState<AppNotification | null>(null);
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [showInstallButton, setShowInstallButton] = useState(false);
+
+  const pendingContribList = useMemo(
+    () => (isAdmin ? contributions.filter((c) => c.status === 'pending') : []),
+    [isAdmin, contributions]
+  );
+  const pendingLoanAppsList = useMemo(
+    () => (isAdmin ? loans.filter((l) => l.status === 'pending') : []),
+    [isAdmin, loans]
+  );
+  const pendingLoanRepayList = useMemo(
+    () => (isAdmin ? loanPayments.filter((p) => p.status === 'pending') : []),
+    [isAdmin, loanPayments]
+  );
+  const totalPendingApprovalsCount =
+    pendingContribList.length + pendingLoanAppsList.length + pendingLoanRepayList.length;
+  const unreadNotificationsCount = useMemo(
+    () => visibleNotifications.filter((n) => !n.read).length,
+    [visibleNotifications]
+  );
+  const hasUnseenBellNotice = Boolean(
+    notices.length > 0 && notices[0]?.id && notices[0].id !== lastSeenBellNoticeId
+  );
+  const bellBadgeCount = unreadNotificationsCount + totalPendingApprovalsCount;
+
+  useEffect(() => {
+    if (user?.uid) {
+      setLastSeenBellNoticeId(localStorage.getItem(`bell_seen_notice_${user.uid}`));
+    } else {
+      setLastSeenBellNoticeId(null);
+    }
+  }, [user?.uid]);
+
+  const markBellNoticesSeen = useCallback(() => {
+    if (user?.uid && notices.length > 0 && notices[0]?.id) {
+      const latestId = notices[0].id;
+      setLastSeenBellNoticeId(latestId);
+      localStorage.setItem(`bell_seen_notice_${user.uid}`, latestId);
+    }
+  }, [user?.uid, notices]);
+
+  const dismissToast = useCallback((id: string) => {
+    if (toastTimersRef.current[id]) {
+      clearTimeout(toastTimersRef.current[id]);
+      delete toastTimersRef.current[id];
+    }
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const pushToast = useCallback(
+    (input: Omit<UnifiedToastItem, 'id' | 'durationMs'> & { id?: string; durationMs?: number }) => {
+      const id = input.id || `toast-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const durationMs = input.durationMs ?? (input.action ? 8000 : 5000);
+      const nextToast: UnifiedToastItem = {
+        ...input,
+        id,
+        durationMs,
+      };
+
+      if (toastTimersRef.current[id]) {
+        clearTimeout(toastTimersRef.current[id]);
+      }
+
+      setToasts((prev) => {
+        const filtered = prev.filter((t) => t.id !== id);
+        const updated = [...filtered, nextToast];
+        if (updated.length > 3) {
+          const evicted = updated.slice(0, updated.length - 3);
+          evicted.forEach((item) => {
+            if (toastTimersRef.current[item.id]) {
+              clearTimeout(toastTimersRef.current[item.id]);
+              delete toastTimersRef.current[item.id];
+            }
+          });
+          return updated.slice(-3);
+        }
+        return updated;
+      });
+
+      toastTimersRef.current[id] = setTimeout(() => {
+        delete toastTimersRef.current[id];
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, durationMs);
+    },
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      Object.values(toastTimersRef.current).forEach(clearTimeout);
+    };
+  }, []);
+
+  const navigateNotificationLink = useCallback(
+    (link?: string | null) => {
+      const normalized = (link || '').replace(/^\//, '').trim();
+      if (normalized === 'loans') {
+        setActiveTab('loans');
+        setShowNoticeBoard(false);
+      } else if (normalized === 'contributions') {
+        setActiveTab('contributions');
+        setShowNoticeBoard(false);
+      } else if (normalized === 'notices') {
+        setActiveTab('notices');
+        setShowNoticeBoard(false);
+      } else if (normalized === 'members') {
+        setActiveTab('members');
+        setShowNoticeBoard(false);
+      } else {
+        setShowNoticeBoard(true);
+      }
+    },
+    []
+  );
 
   // PWA Install Prompt Handler
   useEffect(() => {
@@ -1627,22 +1736,35 @@ export default function App() {
     }
   };
 
-  // Notice Toast Trigger (with localStorage to show on login/refresh)
+  // Notice Toast Trigger via Unified Toast Stack (with localStorage to show once per new notice)
   useEffect(() => {
     if (notices.length > 0 && user) {
       const latest = notices[0];
       const lastSeenId = localStorage.getItem(`last_seen_notice_${user.uid}`);
-      
+
       if (latest.id !== lastSeenId) {
-        setActiveNoticeToast(latest);
         localStorage.setItem(`last_seen_notice_${user.uid}`, latest.id!);
-        const timer = setTimeout(() => setActiveNoticeToast(null), 30000);
-        return () => clearTimeout(timer);
+        pushToast({
+          id: `notice-${latest.id}`,
+          variant: latest.priority === 'high' ? 'error' : 'notice',
+          title: latest.title,
+          message: latest.content,
+          meta: `${latest.authorName} • ${latest.createdAt?.toDate ? format(latest.createdAt.toDate(), 'HH:mm') : 'Just now'}`,
+          durationMs: 12000,
+          action: {
+            label: 'View Board',
+            icon: 'view',
+            onClick: () => {
+              markBellNoticesSeen();
+              setShowNoticeBoard(true);
+            },
+          },
+        });
       }
     }
-  }, [notices, user]);
+  }, [notices, user, pushToast, markBellNoticesSeen]);
 
-  // Notification Toast & Browser Push Trigger (strictly suppressing reminders for administrator unnati)
+  // Notification Toast & Browser Push Trigger via Unified Toast Stack (strictly suppressing reminders for administrator unnati)
   useEffect(() => {
     if (notifications.length > 0 && user) {
       const latest = notifications[0];
@@ -1657,9 +1779,8 @@ export default function App() {
       if (isUserAdminExempt && isReminder) {
         return;
       }
-      
+
       if (latest.id !== lastSeenId && !latest.read) {
-        setActiveNotificationToast(latest);
         localStorage.setItem(`last_seen_notification_${user.uid}`, latest.id!);
         // Send browser push notification if permission granted
         sendBrowserPush(latest.title, {
@@ -1667,16 +1788,30 @@ export default function App() {
           tag: latest.id || 'unnati-notification',
           link: latest.link || '/'
         });
-        const timer = setTimeout(() => setActiveNotificationToast(null), 15000);
-        return () => clearTimeout(timer);
+        pushToast({
+          id: `notif-${latest.id}`,
+          variant: 'alert',
+          title: latest.title,
+          message: latest.message,
+          meta: latest.createdAt?.toDate ? format(latest.createdAt.toDate(), 'HH:mm') : 'Just now',
+          durationMs: 10000,
+          action: {
+            label: 'View Details',
+            icon: 'view',
+            onClick: () => {
+              if (latest.id) markNotificationAsRead(latest.id);
+              navigateNotificationLink(latest.link);
+            },
+          },
+        });
       }
     }
-  }, [notifications, user, isUserAdminExempt]);
+  }, [notifications, user, isUserAdminExempt, pushToast, navigateNotificationLink]);
 
   // Automated Push Notification Service for members:
   // Strictly between dates 1st to 10th of every month:
   // 1. Monthly contribution (₹1,000) check ONLY on 5th of current month
-  // 2. Loan repayment due alerts ONLY on 5th and 9th of every month for active loans
+  // 2. Loan repayment due alerts ONLY on 5th and 9th of each month for active loans
   // Administrator unnati is strictly excluded and never receives reminders.
   useEffect(() => {
     if (!user || loading || isUserAdminExempt) return;
@@ -1707,18 +1842,34 @@ export default function App() {
     });
   }, [user, loading, isUserAdminExempt, profile?.role, profile?.joinDate, contributions.length, loans.length, loanPayments.length]);
 
-  const notify = (
-    type: 'success' | 'error' | 'info', 
-    message: string,
-    action?: {
-      label: string;
-      url?: string;
-      onClick?: () => void;
-    }
-  ) => {
-    setNotification({ type, message, action });
-    setTimeout(() => setNotification(null), action ? 8000 : 5000);
-  };
+  const notify = useCallback(
+    (
+      type: 'success' | 'error' | 'info',
+      message: string,
+      action?: {
+        label: string;
+        url?: string;
+        onClick?: () => void;
+      }
+    ) => {
+      pushToast({
+        variant: type,
+        message,
+        durationMs: action ? 8000 : 5000,
+        action: action
+          ? {
+              ...action,
+              icon:
+                action.url?.includes('whatsapp') ||
+                action.label.toLowerCase().includes('whatsapp')
+                  ? 'whatsapp'
+                  : 'view',
+            }
+          : undefined,
+      });
+    },
+    [pushToast]
+  );
 
   // Safety timeout for loading state
   useEffect(() => {
@@ -2842,15 +2993,65 @@ export default function App() {
   }, [loans, loanPayments, currentMonth, currentYear]);
 
   useEffect(() => {
-    if (isAdmin) {
-      const pending = contributions.filter(c => c.status === 'pending');
-      if (pending.length > 0) {
-        setPendingNotification(`${pending.length} payment(s) awaiting your approval.`);
-      } else {
-        setPendingNotification(null);
-      }
+    if (!isAdmin) {
+      prevPendingApprovalsRef.current = 0;
+      return;
     }
-  }, [contributions, isAdmin]);
+    if (totalPendingApprovalsCount > prevPendingApprovalsRef.current) {
+      const onlyContribs =
+        pendingContribList.length > 0 &&
+        pendingLoanAppsList.length === 0 &&
+        pendingLoanRepayList.length === 0;
+      const onlyLoanApps =
+        pendingLoanAppsList.length > 0 &&
+        pendingContribList.length === 0 &&
+        pendingLoanRepayList.length === 0;
+      const onlyLoanRepays =
+        pendingLoanRepayList.length > 0 &&
+        pendingContribList.length === 0 &&
+        pendingLoanAppsList.length === 0;
+
+      pushToast({
+        id: 'admin-pending-approvals',
+        variant: 'warning',
+        title: 'Pending Approvals',
+        message: `${totalPendingApprovalsCount} ${
+          totalPendingApprovalsCount === 1 ? 'item' : 'items'
+        } awaiting your review.`,
+        durationMs: 9000,
+        action: {
+          label: 'Review',
+          icon: 'view',
+          onClick: () => {
+            if (onlyContribs) {
+              setActiveTab('contributions');
+            } else if (onlyLoanApps) {
+              setActiveTab('loans');
+              setLoanSubTab('applications');
+            } else if (onlyLoanRepays) {
+              setActiveTab('loans');
+              setLoanSubTab('repayments');
+            } else {
+              markBellNoticesSeen();
+              setShowNoticeBoard(true);
+            }
+          },
+        },
+      });
+    } else if (totalPendingApprovalsCount === 0) {
+      dismissToast('admin-pending-approvals');
+    }
+    prevPendingApprovalsRef.current = totalPendingApprovalsCount;
+  }, [
+    isAdmin,
+    totalPendingApprovalsCount,
+    pendingContribList.length,
+    pendingLoanAppsList.length,
+    pendingLoanRepayList.length,
+    pushToast,
+    dismissToast,
+    markBellNoticesSeen,
+  ]);
 
   // --- Auth & Profile ---
   useEffect(() => {
@@ -5176,6 +5377,62 @@ export default function App() {
     }
   };
 
+  const unpaidLoanEmailItems = useMemo(() => {
+    return unpaidLoansForBatch.filter(
+      (item) => Boolean(item.borrowerEmail && item.borrowerEmail.includes('@') && !isExemptAdministrator(item.targetUser || { email: item.borrowerEmail }))
+    );
+  }, [unpaidLoansForBatch]);
+
+  const sendBatchLoanEmailReminders = async () => {
+    if (!isSmtpConfigured) {
+      notify('error', "SMTP is not configured. Please set SMTP_USER and SMTP_PASS in your environment variables.");
+      setShowLoanEmailReminderConfirm(false);
+      return;
+    }
+    if (unpaidLoanEmailItems.length === 0) {
+      notify('info', 'No pending loan borrowers with email addresses for this cycle.');
+      setShowLoanEmailReminderConfirm(false);
+      return;
+    }
+
+    setIsSendingBatchLoanEmails(true);
+    setShowLoanEmailReminderConfirm(false);
+    let sentCount = 0;
+    let failedCount = 0;
+
+    try {
+      for (const item of unpaidLoanEmailItems) {
+        try {
+          const response = await fetch(`${API_BASE_URL}/api/admin/send-individual-reminder`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: item.borrowerEmail.trim(),
+              name: item.borrowerName || 'Member',
+              type: 'loan',
+              amount: item.totalDue,
+              month: item.monthName,
+            }),
+          });
+          if (response.ok) {
+            sentCount++;
+          } else {
+            failedCount++;
+          }
+        } catch {
+          failedCount++;
+        }
+      }
+      if (sentCount > 0) {
+        notify('success', `Loan email reminders sent to ${sentCount} borrower(s)${failedCount > 0 ? ` (${failedCount} failed)` : ''}.`);
+      } else {
+        notify('error', `Failed to send loan email reminders (${failedCount} failed).`);
+      }
+    } finally {
+      setIsSendingBatchLoanEmails(false);
+    }
+  };
+
   const updateContribution = async () => {
     if (profile?.role !== 'admin' || !editingContribution) return;
     try {
@@ -5415,6 +5672,20 @@ export default function App() {
       await updateDoc(doc(db, 'notifications', id), { read: true });
     } catch (err) {
       console.error("Failed to mark notification as read:", err);
+    }
+  };
+
+  const markAllNotificationsAsRead = async () => {
+    const unread = visibleNotifications.filter((n) => !n.read && n.id);
+    if (unread.length === 0) return;
+    try {
+      const batch = writeBatch(db);
+      unread.forEach((n) => {
+        batch.update(doc(db, 'notifications', n.id!), { read: true });
+      });
+      await batch.commit();
+    } catch (err) {
+      console.error("Failed to mark all notifications as read:", err);
     }
   };
 
@@ -8735,6 +9006,124 @@ ${scheduleHighlights}
     }
   };
 
+  const exportLoansExcel = async (scope: 'all' | 'active' | 'settled' | 'applications' = 'all') => {
+    try {
+      setIsExportingLoanExcel(true);
+      const sourceLoans = sortedLoans.length > 0 ? sortedLoans : loans;
+      const filteredLoans =
+        scope === 'active'
+          ? sourceLoans.filter((l) => l.status === 'approved')
+          : scope === 'settled'
+          ? sourceLoans.filter((l) => l.status === 'paid')
+          : scope === 'applications'
+          ? sourceLoans
+          : sourceLoans.filter((l) => l.status === 'approved' || l.status === 'paid');
+
+      const rows = filteredLoans.map((l, idx) => {
+        const targetUser = allUsers.find(
+          (u) =>
+            isLoanMatchUser(l, u) ||
+            (l.userId && u.uid === l.userId) ||
+            (l.userEmail && u.email.toLowerCase() === l.userEmail.toLowerCase())
+        );
+        const payments = loanPayments.filter((p) => p.loanId === l.id && p.status === 'paid');
+        const principalPaid = payments.reduce((sum, p) => sum + (p.amount || 0), 0);
+        const interestPaid = payments.reduce((sum, p) => sum + (p.interest || 0), 0);
+        const approvedAmt = l.approvedAmount || l.amount || 0;
+        const remainingPrincipal = Math.max(0, approvedAmt - principalPaid);
+        const seq = getMemberLoanSequenceInfo(l, loans, allUsers);
+        const sanctionDate = getLoanSanctionDate(l);
+
+        return {
+          'S.No': idx + 1,
+          'Member': getSafeMemberDisplayName(targetUser, l.phoneNumber, l.userEmail) || targetUser?.displayName || l.userName || l.userEmail || 'Member',
+          'Phone / Email': targetUser?.phoneNumber || l.userEmail || '-',
+          'Loan': seq.label,
+          'Sanctioned / Applied (₹)': approvedAmt,
+          'Principal Paid (₹)': principalPaid,
+          'Interest Paid (₹)': interestPaid,
+          'Remaining Principal (₹)': remainingPrincipal,
+          'Tenure (Mos)': l.installments || 10,
+          'Status': l.status === 'paid' ? 'Settled' : l.status === 'approved' ? 'Active' : l.status === 'pending' ? 'Pending' : 'Declined',
+          'Date': format(sanctionDate, 'dd MMM yyyy'),
+          'Mode': l.paymentMode || getInferredPaymentMode(l) || '-',
+        };
+      });
+
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.json_to_sheet(
+        rows.length > 0 ? rows : [{ Message: 'No loan records available for the selected filter.' }]
+      );
+      ws['!cols'] = [
+        { wch: 6 },
+        { wch: 24 },
+        { wch: 24 },
+        { wch: 10 },
+        { wch: 20 },
+        { wch: 18 },
+        { wch: 18 },
+        { wch: 20 },
+        { wch: 12 },
+        { wch: 12 },
+        { wch: 14 },
+        { wch: 12 },
+      ];
+      XLSX.utils.book_append_sheet(wb, ws, 'Loans');
+      const fileName = `Unnati_Loans_${scope}_${format(new Date(), 'yyyyMMdd')}.xlsx`;
+      if (isMobileApp) {
+        const base64Data = XLSX.write(wb, { bookType: 'xlsx', type: 'base64' });
+        const res = await downloadFileMobile(fileName, base64Data);
+        if (res.success) {
+          notify('success', `Loans Excel saved: ${fileName}`);
+        } else {
+          XLSX.writeFile(wb, fileName);
+          notify('success', `Loans Excel downloaded: ${fileName}`);
+        }
+      } else {
+        XLSX.writeFile(wb, fileName);
+        notify('success', `Exported ${fileName} successfully!`);
+      }
+    } catch (err: any) {
+      console.error('Failed to export Loans Excel:', err);
+      notify('error', `Failed to export Loans Excel: ${err?.message || 'Unknown error'}`);
+    } finally {
+      setIsExportingLoanExcel(false);
+    }
+  };
+
+  const exportLoanProjectionExcel = async () => {
+    try {
+      const rows = loanProjection.schedule.map((row) => ({
+        'Month': `Month ${row.month}`,
+        'Principal (₹)': row.principalPayment,
+        'Interest 0.5% (₹)': row.interestPayment,
+        'Monthly Due (₹)': row.totalPayment,
+        'Closing Balance (₹)': row.closingBalance,
+      }));
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.json_to_sheet(rows);
+      ws['!cols'] = [{ wch: 14 }, { wch: 16 }, { wch: 18 }, { wch: 18 }, { wch: 20 }];
+      XLSX.utils.book_append_sheet(wb, ws, 'Loan_Projection');
+      const fileName = `Unnati_Loan_Projection_${loanProjection.principal}_${format(new Date(), 'yyyyMMdd')}.xlsx`;
+      if (isMobileApp) {
+        const base64Data = XLSX.write(wb, { bookType: 'xlsx', type: 'base64' });
+        const res = await downloadFileMobile(fileName, base64Data);
+        if (res.success) {
+          notify('success', `Projection Excel saved: ${fileName}`);
+        } else {
+          XLSX.writeFile(wb, fileName);
+          notify('success', `Projection Excel downloaded: ${fileName}`);
+        }
+      } else {
+        XLSX.writeFile(wb, fileName);
+        notify('success', `Exported ${fileName} successfully!`);
+      }
+    } catch (err: any) {
+      console.error('Failed to export Loan Projection Excel:', err);
+      notify('error', `Failed to export Projection Excel: ${err?.message || 'Unknown error'}`);
+    }
+  };
+
   const printSingleLoanApplication = (loan: Loan) => {
     try {
       const { doc, fileName } = generateSingleLoanApplicationPdfDoc({
@@ -10015,11 +10404,9 @@ ${scheduleHighlights}
             <span className="text-base sm:text-xl font-black tracking-tighter text-indigo-600">UNNATI</span>
           </div>
 
-          <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
-            {/* Desktop Accessibility (A-/A+, Language) */}
-            <div className="hidden lg:flex items-center">
-              <DisplayControls />
-            </div>
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            {/* Compact Preferences (Language & Text Size) */}
+            <DisplayControls compact />
 
             {/* Theme Switcher: Light Theme & Dark Theme Icons */}
             <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl border border-slate-200/90 dark:border-slate-700 shadow-2xs shrink-0">
@@ -10055,18 +10442,25 @@ ${scheduleHighlights}
               </button>
             </div>
 
-            {/* Notification Bell */}
+            {/* Notification Bell Inbox */}
             <div className="relative shrink-0">
               <button 
-                onClick={() => setShowNoticeBoard(true)}
+                onClick={() => {
+                  markBellNoticesSeen();
+                  setShowNoticeBoard(true);
+                }}
                 className="p-1.5 sm:p-2 text-slate-500 dark:text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-slate-800 rounded-xl transition-all relative cursor-pointer"
-                title="Notifications"
-                aria-label="Notifications"
+                title="Inbox & Alerts"
+                aria-label="Inbox & Alerts"
               >
                 <Bell className="w-4 h-4 sm:w-5 sm:h-5 lg:w-6 lg:h-6" />
-                {(visibleNotifications.some(n => !n.read) || notices.length > 0) && (
+                {bellBadgeCount > 0 ? (
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 bg-red-600 text-white text-[10px] font-black rounded-full border-2 border-white dark:border-slate-900 flex items-center justify-center leading-none shadow-2xs">
+                    {bellBadgeCount > 99 ? '99+' : bellBadgeCount}
+                  </span>
+                ) : hasUnseenBellNotice ? (
                   <span className="absolute top-1 right-1 w-2 h-2 sm:w-2.5 sm:h-2.5 bg-red-500 border-2 border-white dark:border-slate-900 rounded-full"></span>
-                )}
+                ) : null}
               </button>
             </div>
 
@@ -10128,8 +10522,8 @@ ${scheduleHighlights}
               <div className="w-6 h-6 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-100 dark:border-indigo-800/60 flex items-center justify-center shrink-0">
                 {isAdmin ? <Shield className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" /> : <UserIcon className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />}
               </div>
-              <div className="flex items-baseline gap-1.5 min-w-0">
-                <span className="text-xs font-bold text-slate-900 dark:text-white truncate max-w-[135px] sm:max-w-[240px]">
+            <div className="flex items-baseline gap-1.5 min-w-0">
+                <span className="text-xs font-bold text-slate-900 dark:text-white truncate max-w-[175px] sm:max-w-[280px]">
                   {profile?.displayName || user?.displayName || 'User'}
                 </span>
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0">
@@ -10137,17 +10531,15 @@ ${scheduleHighlights}
                 </span>
               </div>
             </div>
-            <DisplayControls compact />
           </div>
         </div>
       </header>
 
       <main className={cn("max-w-7xl mx-auto px-4 sm:px-6 py-8", isMobileVisual && "px-2 py-4")}>
-        <div className={cn("mb-8", isMobileVisual && "mb-6")}>
+        <div className={cn("mb-6", isMobileVisual && "mb-5")}>
           <h1 className={cn("text-3xl font-black text-slate-900 tracking-tight", isMobileVisual && "text-2xl")}>
             {t('welcomeBack')} {profile?.displayName?.split(' ')[0] || user?.displayName?.split(' ')[0] || 'User'}!
           </h1>
-          <p className={cn("text-slate-500 font-medium mt-1", isMobileVisual && "text-sm")}>{t('welcomeSubtitle')}</p>
         </div>
 
         {!isAdmin && (
@@ -10519,30 +10911,63 @@ ${scheduleHighlights}
                 </div>
               )}
               {isAdmin && tabId !== 'graphs' && tabId !== 'reports' && tabId !== 'financialInsights' && (
-                <form
-                  onSubmit={(e) => e.preventDefault()}
-                  className="relative w-full sm:w-64 lg:w-72 group"
-                >
-                  <div className="relative flex items-center bg-slate-50/70 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 focus-within:border-indigo-600 focus-within:ring-2 focus-within:ring-indigo-100 rounded-xl transition-all">
-                    <Search className="w-4 h-4 text-indigo-600 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      placeholder={t('searchPlaceholder')}
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      className="w-full pl-9 pr-8 py-2 bg-transparent border-0 rounded-xl text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-0"
-                    />
-                    {searchQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setSearchQuery('')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-indigo-600 rounded-full transition-all cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </form>
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                  <form
+                    onSubmit={(e) => e.preventDefault()}
+                    className="relative flex-1 min-w-[180px] sm:w-64 lg:w-72 group"
+                  >
+                    <div className="relative flex items-center bg-slate-50/70 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 focus-within:border-indigo-600 focus-within:ring-2 focus-within:ring-indigo-100 rounded-xl transition-all">
+                      <Search className="w-4 h-4 text-indigo-600 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        placeholder={t('searchPlaceholder')}
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        className="w-full pl-9 pr-8 py-2 bg-transparent border-0 rounded-xl text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-0"
+                      />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-indigo-600 rounded-full transition-all cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </form>
+
+                  {tabId === 'members' && (
+                    <button
+                      type="button"
+                      onClick={() => handleSortMembers('activeLoan')}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap border select-none shrink-0",
+                        memberSortConfig.field === 'activeLoan'
+                          ? "bg-amber-500 hover:bg-amber-600 text-white border-amber-600 shadow-xs ring-2 ring-amber-200 dark:ring-amber-900"
+                          : "bg-amber-50/80 hover:bg-amber-100 text-amber-900 border-amber-200/90 dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-800"
+                      )}
+                      title="Sort member details table so that all members with loans appear at the top"
+                      aria-label="Active Loans"
+                    >
+                      <Banknote className={cn("w-3.5 h-3.5", memberSortConfig.field === 'activeLoan' ? "text-white" : "text-amber-600 dark:text-amber-400")} />
+                      <span>Active Loans</span>
+                      <span className={cn(
+                        "px-1.5 py-0.5 rounded-full text-[10px] font-black border leading-none",
+                        memberSortConfig.field === 'activeLoan'
+                          ? "bg-amber-600 text-white border-amber-400"
+                          : "bg-amber-200/80 text-amber-900 border-amber-300 dark:bg-amber-900 dark:text-amber-100 dark:border-amber-700"
+                      )}>
+                        {activeLoanMembersCount}
+                      </span>
+                      {memberSortConfig.field === 'activeLoan' && (
+                        memberSortConfig.direction === 'desc'
+                          ? <ArrowDown className="w-3 h-3 text-white" />
+                          : <ArrowUp className="w-3 h-3 text-white" />
+                      )}
+                    </button>
+                  )}
+                </div>
               )}
               {!isAdmin && tabId === 'contributions' && (
                 <div className="flex items-center gap-2 flex-wrap">
@@ -11053,245 +11478,233 @@ ${scheduleHighlights}
           <div className="space-y-6">
             {/* Section 1: Member Management Actions (Admin only) */}
             {isAdmin && (
-              <div className="space-y-3">
-                <div 
-                  onClick={() => setIsMemberActionsCollapsed(!isMemberActionsCollapsed)}
-                  className="flex items-center justify-between p-4 bg-gradient-to-r from-indigo-50/90 via-slate-50 to-white hover:from-indigo-100 hover:to-indigo-50/60 border-2 border-indigo-200/90 rounded-2xl cursor-pointer select-none group transition-all shadow-xs"
-                  title={isMemberActionsCollapsed ? "Click to expand" : "Click to collapse"}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold shadow-xs shrink-0 group-hover:scale-105 transition-transform">
-                      <UserPlus className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h4 className="font-bold text-slate-900 text-sm sm:text-base group-hover:text-indigo-600 transition-colors flex items-center gap-2">
-                          Member Management Actions
-                          <ChevronDown className={cn("w-4 h-4 text-indigo-500 group-hover:text-indigo-600 transition-transform duration-200", isMemberActionsCollapsed && "-rotate-90")} />
-                        </h4>
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-300/80">
-                          Admin
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-500 font-medium mt-0.5">
-                        Add members, reminders &amp; backups
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {!isMemberActionsCollapsed && (
-                  <div className="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200/90 relative z-30">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      {/* Add Member Dropdown */}
-                      <div className="relative z-30">
-                        <button 
-                          type="button"
+              <div className="bg-white dark:bg-slate-900/60 rounded-2xl px-3.5 py-2.5 shadow-2xs border border-slate-200/90 dark:border-slate-700/80 relative z-30">
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Add Member Dropdown */}
+                  <div className="relative z-30">
+                    <button 
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setShowMemberRemindersDropdown(false);
+                        setShowAddMemberDropdown(prev => !prev);
+                      }}
+                      className="flex items-center justify-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs active:scale-95 cursor-pointer whitespace-nowrap"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>Add Member</span>
+                      <ChevronDown className={cn("w-3.5 h-3.5 transition-transform duration-200", showAddMemberDropdown && "rotate-180")} />
+                    </button>
+                    
+                    {showAddMemberDropdown && (
+                      <>
+                        <div 
+                          className="fixed inset-0 z-40" 
                           onClick={(e) => {
                             e.stopPropagation();
-                            setShowAddMemberDropdown(prev => !prev);
+                            setShowAddMemberDropdown(false);
                           }}
-                          className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs active:scale-95 cursor-pointer whitespace-nowrap"
-                        >
-                          <UserPlus className="w-3.5 h-3.5" />
-                          <span>Add Member</span>
-                          <ChevronDown className={cn("w-3.5 h-3.5 transition-transform duration-200", showAddMemberDropdown && "rotate-180")} />
-                        </button>
-                        
-                        {showAddMemberDropdown && (
-                          <>
-                            <div 
-                              className="fixed inset-0 z-40" 
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setShowAddMemberDropdown(false);
-                              }}
-                            />
-                            <div className="absolute left-0 top-full mt-1.5 w-60 bg-white rounded-2xl shadow-xl border border-slate-200/90 py-1.5 z-50 divide-y divide-slate-100 animate-in fade-in zoom-in-95 duration-150">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setAddMemberTab('individual');
-                                  setIsAddingMember(true);
-                                  setIsBulkAdding(false);
-                                  setShowAddMemberDropdown(false);
-                                }}
-                                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-600 transition-colors text-left group cursor-pointer"
-                              >
-                                <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 group-hover:bg-indigo-600 group-hover:text-white transition-colors flex items-center justify-center shrink-0">
-                                  <UserPlus className="w-3.5 h-3.5" />
-                                </div>
-                                <div className="flex flex-col min-w-0">
-                                  <span className="font-bold text-slate-900 group-hover:text-indigo-600 transition-colors">Add Individual</span>
-                                  <span className="text-[10px] text-slate-400 font-normal">Add a single member manually with address</span>
-                                </div>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setAddMemberTab('bulk');
-                                  setIsAddingMember(true);
-                                  setIsBulkAdding(false);
-                                  setShowAddMemberDropdown(false);
-                                }}
-                                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-emerald-50 hover:text-emerald-600 transition-colors text-left group cursor-pointer"
-                              >
-                                <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white transition-colors flex items-center justify-center shrink-0">
-                                  <FileSpreadsheet className="w-3.5 h-3.5" />
-                                </div>
-                                <div className="flex flex-col min-w-0">
-                                  <span className="font-bold text-slate-900 group-hover:text-emerald-600 transition-colors">Bulk Upload (Excel)</span>
-                                  <span className="text-[10px] text-slate-400 font-normal">Import multiple members via Excel</span>
-                                </div>
-                              </button>
+                        />
+                        <div className="absolute left-0 top-full mt-1.5 w-60 bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200/90 dark:border-slate-700 py-1.5 z-50 divide-y divide-slate-100 dark:divide-slate-800 animate-in fade-in zoom-in-95 duration-150">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setAddMemberTab('individual');
+                              setIsAddingMember(true);
+                              setIsBulkAdding(false);
+                              setShowAddMemberDropdown(false);
+                            }}
+                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 transition-colors text-left group cursor-pointer"
+                          >
+                            <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 group-hover:bg-indigo-600 group-hover:text-white transition-colors flex items-center justify-center shrink-0">
+                              <UserPlus className="w-3.5 h-3.5" />
                             </div>
-                          </>
-                        )}
-                      </div>
-
-                      {/* Direct 1-Click Batch WhatsApp Reminder Button */}
-                      <button 
-                        type="button"
-                        onClick={openBatchReminder}
-                        className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs active:scale-95 cursor-pointer whitespace-nowrap"
-                        title="Send WhatsApp reminders to multiple unpaid members simultaneously in one click"
-                      >
-                        <MessageSquare className="w-3.5 h-3.5" />
-                        <span>Batch Reminder</span>
-                        <span className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-700 text-emerald-100 border border-emerald-500/50">
-                          {unpaidMembersForBatch.length}
-                        </span>
-                      </button>
-
-                      {/* Send Email Reminders Button */}
-                      <button 
-                        onClick={() => setShowReminderConfirm(true)}
-                        disabled={isTriggeringReminders || isSendingReport}
-                        className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-all shadow-xs active:scale-95 disabled:opacity-50 whitespace-nowrap cursor-pointer"
-                        title="Send monthly reminders to members who haven't paid"
-                      >
-                        {isTriggeringReminders ? (
-                          <div className="w-3.5 h-3.5 border-2 border-slate-400 border-t-slate-700 rounded-full animate-spin" />
-                        ) : (
-                          <Mail className="w-3.5 h-3.5 text-slate-600" />
-                        )}
-                        <span>{isTriggeringReminders ? 'Sending...' : 'Email Reminders'}</span>
-                      </button>
-
-                      {/* Clickable Active Loans Label */}
-                      <button 
-                        type="button"
-                        onClick={() => handleSortMembers('activeLoan')}
-                        className={cn(
-                          "flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all shadow-xs active:scale-95 cursor-pointer whitespace-nowrap border select-none",
-                          memberSortConfig.field === 'activeLoan'
-                            ? "bg-amber-500 hover:bg-amber-600 text-white border-amber-600 shadow-amber-200 ring-2 ring-amber-300"
-                            : "bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300"
-                        )}
-                        title="Sort member details table so that all members with loans appear at the top"
-                        aria-label="Aative Loans"
-                      >
-                        <Banknote className={cn("w-3.5 h-3.5", memberSortConfig.field === 'activeLoan' ? "text-white" : "text-amber-600")} />
-                        <span className="sr-only">Aative Loans</span>
-                        <span>Active Loans</span>
-                        <span className={cn(
-                          "ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-black border",
-                          memberSortConfig.field === 'activeLoan'
-                            ? "bg-amber-600 text-white border-amber-400"
-                            : "bg-amber-200/80 text-amber-900 border-amber-300"
-                        )}>
-                          {activeLoanMembersCount}
-                        </span>
-                        {memberSortConfig.field === 'activeLoan' && (
-                          memberSortConfig.direction === 'desc' 
-                            ? <ArrowDown className="w-3 h-3 text-white" /> 
-                            : <ArrowUp className="w-3 h-3 text-white" />
-                        )}
-                      </button>
-
-                      {/* Advance Payments Registry for Admin */}
-                      <button 
-                        type="button"
-                        onClick={() => {
-                          setAdvanceSummarySearch('');
-                          setShowAdvanceSummaryModal(true);
-                        }}
-                        className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-gradient-to-r from-purple-50 via-indigo-50 to-purple-50 hover:from-purple-100 hover:to-indigo-100 text-purple-900 border border-purple-200/90 rounded-xl text-xs font-bold transition-all shadow-xs active:scale-95 whitespace-nowrap cursor-pointer select-none"
-                        title="View members who have paid contributions in advance"
-                      >
-                        <Sparkles className="w-3.5 h-3.5 text-purple-600" />
-                        <span>Advance Payments</span>
-                        <span className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-black bg-purple-600 text-white shadow-2xs">
-                          {membersAdvanceList.length}
-                        </span>
-                      </button>
-                    </div>
+                            <div className="flex flex-col min-w-0">
+                              <span className="font-bold text-slate-900 dark:text-white group-hover:text-indigo-600 transition-colors">Add Individual</span>
+                              <span className="text-[10px] text-slate-400 font-normal">Add a single member manually with address</span>
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setAddMemberTab('bulk');
+                              setIsAddingMember(true);
+                              setIsBulkAdding(false);
+                              setShowAddMemberDropdown(false);
+                            }}
+                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 hover:text-emerald-600 transition-colors text-left group cursor-pointer"
+                          >
+                            <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white transition-colors flex items-center justify-center shrink-0">
+                              <FileSpreadsheet className="w-3.5 h-3.5" />
+                            </div>
+                            <div className="flex flex-col min-w-0">
+                              <span className="font-bold text-slate-900 dark:text-white group-hover:text-emerald-600 transition-colors">Bulk Upload (Excel)</span>
+                              <span className="text-[10px] text-slate-400 font-normal">Import multiple members via Excel</span>
+                            </div>
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
-                )}
+
+                  {/* Unified Reminders Dropdown (WhatsApp Batch & Email Reminders) */}
+                  <div className="relative z-30">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setShowAddMemberDropdown(false);
+                        setShowMemberRemindersDropdown(prev => !prev);
+                      }}
+                      className="flex items-center justify-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs active:scale-95 cursor-pointer whitespace-nowrap"
+                      title="Send WhatsApp or Email reminders to unpaid members"
+                    >
+                      {isTriggeringReminders ? (
+                        <div className="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                      ) : (
+                        <Bell className="w-3.5 h-3.5" />
+                      )}
+                      <span>{isTriggeringReminders ? 'Sending...' : 'Reminders'}</span>
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-700 text-emerald-100 border border-emerald-500/50 leading-none">
+                        {unpaidMembersForBatch.length}
+                      </span>
+                      <ChevronDown className={cn("w-3.5 h-3.5 transition-transform duration-200", showMemberRemindersDropdown && "rotate-180")} />
+                    </button>
+
+                    {showMemberRemindersDropdown && (
+                      <>
+                        <div
+                          className="fixed inset-0 z-40"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setShowMemberRemindersDropdown(false);
+                          }}
+                        />
+                        <div className="absolute left-0 top-full mt-1.5 w-64 bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200/90 dark:border-slate-700 py-1.5 z-50 divide-y divide-slate-100 dark:divide-slate-800 animate-in fade-in zoom-in-95 duration-150">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setShowMemberRemindersDropdown(false);
+                              openBatchReminder();
+                            }}
+                            className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 hover:text-emerald-700 transition-colors text-left group cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white transition-colors flex items-center justify-center shrink-0">
+                                <MessageSquare className="w-3.5 h-3.5" />
+                              </div>
+                              <div className="flex flex-col min-w-0">
+                                <span className="font-bold text-slate-900 dark:text-white group-hover:text-emerald-700 transition-colors">Batch WhatsApp</span>
+                                <span className="text-[10px] text-slate-400 font-normal">Send WhatsApp reminders</span>
+                              </div>
+                            </div>
+                            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
+                              {unpaidMembersForBatch.length}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isTriggeringReminders || isSendingReport}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setShowMemberRemindersDropdown(false);
+                              setShowReminderConfirm(true);
+                            }}
+                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-blue-950/60 hover:text-blue-700 transition-colors text-left group cursor-pointer disabled:opacity-50"
+                          >
+                            <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 group-hover:bg-blue-600 group-hover:text-white transition-colors flex items-center justify-center shrink-0">
+                              {isTriggeringReminders ? (
+                                <div className="w-3.5 h-3.5 border-2 border-blue-300 border-t-blue-600 rounded-full animate-spin" />
+                              ) : (
+                                <Mail className="w-3.5 h-3.5" />
+                              )}
+                            </div>
+                            <div className="flex flex-col min-w-0">
+                              <span className="font-bold text-slate-900 dark:text-white group-hover:text-blue-700 transition-colors">
+                                {isTriggeringReminders ? 'Sending Emails...' : 'Email Reminders'}
+                              </span>
+                              <span className="text-[10px] text-slate-400 font-normal">Email members who haven&apos;t paid</span>
+                            </div>
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Advance Payments Registry for Admin */}
+                  <button 
+                    type="button"
+                    onClick={() => {
+                      setAdvanceSummarySearch('');
+                      setShowAdvanceSummaryModal(true);
+                    }}
+                    className="flex items-center justify-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-purple-50 via-indigo-50 to-purple-50 hover:from-purple-100 hover:to-indigo-100 text-purple-900 border border-purple-200/90 rounded-xl text-xs font-bold transition-all shadow-2xs active:scale-95 whitespace-nowrap cursor-pointer select-none"
+                    title="View members who have paid contributions in advance"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-purple-600" />
+                    <span>Advance Payments</span>
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-purple-600 text-white shadow-2xs leading-none">
+                      {membersAdvanceList.length}
+                    </span>
+                  </button>
+                </div>
               </div>
             )}
-
-            {/* Quick Print & PDF Export Bar (Export Member Details) */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gradient-to-r from-blue-50/70 via-slate-50 to-white p-3.5 sm:p-4 rounded-2xl border-2 border-blue-200/80 shadow-2xs">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                  <Printer className="w-4 h-4" />
-                </div>
-                <div>
-                  <h4 className="font-bold text-xs sm:text-sm text-slate-900">Export Member Details</h4>
-                  <p className="text-[11px] text-slate-500 font-medium">Member directory PDF</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 self-end sm:self-center">
-                <button
-                  type="button"
-                  onClick={() => exportMemberDetailsPdf(true)}
-                  disabled={isExportingMemberPdf}
-                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-xs rounded-xl transition-all shadow-xs flex items-center justify-center cursor-pointer disabled:opacity-50"
-                  title="Quick print member details list"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => exportMemberDetailsPdf(false)}
-                  disabled={isExportingMemberPdf}
-                  className="px-3 py-1.5 bg-sky-100 hover:bg-sky-200 active:scale-95 text-sky-700 border border-sky-300 font-bold text-xs rounded-xl transition-all shadow-xs flex items-center justify-center cursor-pointer disabled:opacity-50"
-                  title="Download member details PDF"
-                >
-                  <FileDown className="w-3.5 h-3.5 stroke-[2.2]" />
-                </button>
-              </div>
-            </div>
 
             {/* Section 2: Member Details */}
             <div className="space-y-4">
               <div 
                 onClick={() => setIsMemberDetailsCollapsed(!isMemberDetailsCollapsed)}
-                className="flex items-center justify-between p-4 bg-gradient-to-r from-slate-50/90 via-indigo-50/40 to-white hover:from-indigo-100 hover:to-indigo-50/60 border-2 border-indigo-200/90 rounded-2xl cursor-pointer select-none group transition-all shadow-xs"
+                className="flex items-center justify-between gap-3 p-4 bg-gradient-to-r from-slate-50/90 via-indigo-50/40 to-white hover:from-indigo-100 hover:to-indigo-50/60 border-2 border-indigo-200/90 rounded-2xl cursor-pointer select-none group transition-all shadow-xs"
                 title={isMemberDetailsCollapsed ? "Click to expand" : "Click to collapse"}
               >
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold shadow-xs shrink-0 group-hover:scale-105 transition-transform">
                     <Users className="w-5 h-5" />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <h4 className="font-bold text-slate-900 text-sm sm:text-base group-hover:text-indigo-600 transition-colors flex items-center gap-2">
                       Member Details
                       <ChevronDown className={cn("w-4 h-4 text-indigo-500 group-hover:text-indigo-600 transition-transform duration-200", isMemberDetailsCollapsed && "-rotate-90")} />
                     </h4>
-                    <p className="text-xs text-slate-500 font-medium mt-0.5">
-                      Member directory &amp; status
-                    </p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="px-3.5 py-1.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl text-xs sm:text-sm font-bold shadow-2xs">
+                <div className="flex items-center gap-2 flex-wrap shrink-0">
+                  <span className="px-3 py-1.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl text-xs sm:text-sm font-bold shadow-2xs">
                     {sortedMembers.length} Members
                   </span>
+                  <CompactDropdownMenu
+                    label="Export"
+                    icon={<FileDown className="w-3.5 h-3.5" />}
+                    variant="blue"
+                    size="xs"
+                    stopPropagation
+                    loading={isExportingMemberPdf}
+                    title="Export member details list"
+                    items={[
+                      {
+                        id: 'member-details-print',
+                        label: 'Quick Print',
+                        sublabel: 'PDF',
+                        icon: <Printer className="w-3.5 h-3.5" />,
+                        tone: 'blue',
+                        onClick: () => exportMemberDetailsPdf(true),
+                      },
+                      {
+                        id: 'member-details-pdf',
+                        label: 'Download PDF',
+                        sublabel: '.pdf',
+                        icon: <FileDown className="w-3.5 h-3.5" />,
+                        tone: 'indigo',
+                        onClick: () => exportMemberDetailsPdf(false),
+                      },
+                    ]}
+                  />
                 </div>
               </div>
 
@@ -11370,7 +11783,7 @@ ${scheduleHighlights}
                           )}
                         </div>
                       </th>
-                      <th className="px-3 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider text-right w-44 whitespace-nowrap">Actions</th>
+                      <th className="px-3 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider text-center w-28 whitespace-nowrap">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -11455,78 +11868,56 @@ ${scheduleHighlights}
                           </td>
                           <td className="px-2.5 py-3 border-r border-slate-200/60 w-28 whitespace-nowrap">
                             <div className="flex flex-col items-start gap-0.5">
-                              <span className={cn(
-                                "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold border shadow-2xs transition-all select-none",
-                                paidThisMonth 
-                                  ? "bg-emerald-50 text-emerald-800 border-emerald-300 ring-1 ring-emerald-500/20 dark:bg-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600" 
-                                  : !isDueThisMonth
-                                  ? "bg-sky-50 text-sky-800 border-sky-300 ring-1 ring-sky-500/20 dark:bg-sky-950/80 dark:text-sky-200 dark:border-sky-600"
-                                  : "bg-amber-50 text-amber-800 border-amber-300 ring-1 ring-amber-500/20 dark:bg-amber-950/80 dark:text-amber-200 dark:border-amber-600"
-                              )}>
-                                <span className={cn("w-1.5 h-1.5 rounded-full shrink-0", paidThisMonth ? "bg-emerald-500 animate-pulse" : !isDueThisMonth ? "bg-sky-500" : "bg-amber-500")} />
-                                <span>{paidThisMonth ? "Paid" : !isDueThisMonth ? `Starts ${format(new Date(contribStart.startYear, contribStart.startMonth - 1, 1), 'MMM')}` : "Pending"}</span>
-                              </span>
+                              {isAdmin && !paidThisMonth && isDueThisMonth ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    const userId = u.uid || u.email;
+                                    setSelectedUserId(userId);
+                                    const firstMissing = Array.from({ length: currentMonth }, (_, i) => i + 1)
+                                      .find(m =>
+                                        isContributionDueForMemberInMonth(u, m, currentYear) &&
+                                        !userContribs.some(c => c.month === m && c.year === currentYear && c.status === 'paid')
+                                      );
+                                    if (firstMissing) setSelectedMonth(firstMissing);
+                                    setSelectedYear(currentYear);
+                                    setContribPayMode('single');
+                                    setIsAdding(true);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold border shadow-2xs transition-all select-none bg-amber-50 text-amber-800 border-amber-300 ring-1 ring-amber-500/20 hover:bg-amber-100 hover:border-amber-400 active:scale-95 cursor-pointer dark:bg-amber-950/80 dark:text-amber-200 dark:border-amber-600 dark:hover:bg-amber-900/80"
+                                  title="Click to record due contribution"
+                                >
+                                  <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-amber-500" />
+                                  <span>Due</span>
+                                  <Plus className="w-3 h-3 text-amber-700 dark:text-amber-300 shrink-0" />
+                                </button>
+                              ) : (
+                                <span className={cn(
+                                  "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold border shadow-2xs transition-all select-none",
+                                  paidThisMonth 
+                                    ? "bg-emerald-50 text-emerald-800 border-emerald-300 ring-1 ring-emerald-500/20 dark:bg-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600" 
+                                    : !isDueThisMonth
+                                    ? "bg-sky-50 text-sky-800 border-sky-300 ring-1 ring-sky-500/20 dark:bg-sky-950/80 dark:text-sky-200 dark:border-sky-600"
+                                    : "bg-amber-50 text-amber-800 border-amber-300 ring-1 ring-amber-500/20 dark:bg-amber-950/80 dark:text-amber-200 dark:border-amber-600"
+                                )}>
+                                  <span className={cn("w-1.5 h-1.5 rounded-full shrink-0", paidThisMonth ? "bg-emerald-500 animate-pulse" : !isDueThisMonth ? "bg-sky-500" : "bg-amber-500")} />
+                                  <span>{paidThisMonth ? "Paid" : !isDueThisMonth ? `Starts ${format(new Date(contribStart.startYear, contribStart.startMonth - 1, 1), 'MMM')}` : "Due"}</span>
+                                </span>
+                              )}
                               <span className="text-[9.5px] font-medium text-slate-400 dark:text-slate-400 pl-0.5 whitespace-nowrap">
                                 {paidThisMonth ? "This month" : !isDueThisMonth ? `From ${contribStartLabel}` : "Due this mo"}
                               </span>
                             </div>
                           </td>
-                          <td className="px-3 py-3 text-right w-44 whitespace-nowrap">
+                          <td className="px-3 py-3 text-center w-28 whitespace-nowrap">
                             {(() => {
                               const memberKey = u.uid || u.email || `mem-${idx}`;
                               const isMenuOpen = memberActionMenu?.memberKey === memberKey;
 
                               return (
-                                <div className="flex items-center justify-end gap-1.5 relative">
-                                  {/* Quick Contribution Record Button */}
-                                  {isAdmin && (
-                                    <button 
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        const userId = u.uid || u.email;
-                                        setSelectedUserId(userId);
-                                        const firstMissing = Array.from({ length: currentMonth }, (_, i) => i + 1)
-                                          .find(m =>
-                                            isContributionDueForMemberInMonth(u, m, currentYear) &&
-                                            !userContribs.some(c => c.month === m && c.year === currentYear && c.status === 'paid')
-                                          );
-                                        if (firstMissing) setSelectedMonth(firstMissing);
-                                        setSelectedYear(currentYear);
-                                        setContribPayMode('single');
-                                        setIsAdding(true);
-                                      }}
-                                      disabled={!hasPendingThisYear}
-                                      className={cn(
-                                        "px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1 shadow-2xs select-none shrink-0",
-                                        !hasPendingThisYear 
-                                          ? "bg-slate-100 text-slate-400 border border-slate-200 cursor-default opacity-70" 
-                                          : "bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 text-white shadow-indigo-200/60 hover:shadow-xs active:scale-95 cursor-pointer"
-                                      )}
-                                      title={!hasPendingThisYear ? (!paidThisMonth && !isDueThisMonth ? `Contributions start from ${contribStartLabel}` : "All contributions for this year are paid") : "Record Pending Contribution"}
-                                    >
-                                      {!hasPendingThisYear ? (
-                                        !paidThisMonth && !isDueThisMonth ? (
-                                          <>
-                                            <Calendar className="w-3.5 h-3.5 text-sky-600" />
-                                            <span className="text-slate-600">{contribStartLabel}</span>
-                                          </>
-                                        ) : (
-                                          <>
-                                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                                            <span className="text-slate-600">Paid</span>
-                                          </>
-                                        )
-                                      ) : (
-                                        <>
-                                          <Plus className="w-3.5 h-3.5 text-white" />
-                                          <span>Record</span>
-                                        </>
-                                      )}
-                                    </button>
-                                  )}
-
-                                  {/* 3. Actions Popover Dropdown Toggle */}
+                                <div className="flex items-center justify-center relative">
+                                  {/* Actions Popover Dropdown Toggle */}
                                   <div className="relative text-left shrink-0">
                                     <button
                                       type="button"
@@ -11552,7 +11943,7 @@ ${scheduleHighlights}
                                         "px-2.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border border-slate-200 rounded-xl text-xs font-bold flex items-center gap-1 shadow-2xs active:scale-95 transition-all cursor-pointer select-none",
                                         isMenuOpen && "bg-indigo-50/80 border-indigo-300 text-indigo-700 ring-2 ring-indigo-100"
                                       )}
-                                      title="More Member Actions"
+                                      title="Member Actions"
                                     >
                                       <MoreHorizontal className="w-3.5 h-3.5 text-slate-500" />
                                       <span>Actions</span>
@@ -11599,48 +11990,46 @@ ${scheduleHighlights}
                 onTouchStart={(e) => e.stopPropagation()}
                 onTouchMove={(e) => e.stopPropagation()}
               >
-                  {/* Statement Group - PDF & WhatsApp Statement */}
+                  {/* Statement Group - Unified PDF & Optional WhatsApp Share */}
                   <div className="px-1.5 py-1 space-y-0.5">
                     <div className="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-slate-400">
                       Statement
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const targetUser = memberActionMenu.member;
-                        setMemberActionMenu(null);
-                        generateMemberStatement(targetUser);
-                      }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-rose-50 hover:text-rose-700 rounded-xl transition-colors cursor-pointer"
-                    >
-                      <div className="w-6 h-6 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0 border border-rose-200/70">
-                        <FileText className="w-3.5 h-3.5" />
-                      </div>
-                      <div className="flex flex-col text-left min-w-0">
-                        <span className="font-bold text-slate-900 leading-tight">Export PDF</span>
-                        <span className="text-[10px] text-slate-400 font-normal">Download statement</span>
-                      </div>
-                    </button>
-                    {isAdmin && (
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => {
                           const targetUser = memberActionMenu.member;
                           setMemberActionMenu(null);
-                          sendMemberStatementViaWhatsApp(targetUser);
+                          generateMemberStatement(targetUser);
                         }}
-                        className="w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 rounded-xl transition-colors cursor-pointer"
-                        title="Send Statement with PDF attachment via WhatsApp"
+                        className="flex-1 flex items-center gap-2.5 px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-rose-50 hover:text-rose-700 rounded-xl transition-colors cursor-pointer min-w-0"
+                        title="Download PDF statement"
                       >
-                        <div className="w-6 h-6 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 border border-emerald-200/70">
-                          <MessageSquare className="w-3.5 h-3.5 text-emerald-600" />
+                        <div className="w-6 h-6 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0 border border-rose-200/70">
+                          <FileText className="w-3.5 h-3.5" />
                         </div>
                         <div className="flex flex-col text-left min-w-0">
-                          <span className="font-bold text-slate-900 leading-tight">Send Statement</span>
-                          <span className="text-[10px] text-slate-400 font-normal">WhatsApp with PDF attachment</span>
+                          <span className="font-bold text-slate-900 leading-tight truncate">Statement</span>
+                          <span className="text-[10px] text-slate-400 font-normal truncate">Download PDF</span>
                         </div>
                       </button>
-                    )}
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const targetUser = memberActionMenu.member;
+                            setMemberActionMenu(null);
+                            sendMemberStatementViaWhatsApp(targetUser);
+                          }}
+                          className="p-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 rounded-xl transition-colors cursor-pointer shrink-0 active:scale-95"
+                          title="Send Statement with PDF attachment via WhatsApp"
+                          aria-label="Send Statement via WhatsApp"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {/* Communication Group */}
@@ -11690,6 +12079,55 @@ ${scheduleHighlights}
                       <div className="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-slate-400">
                         Manage
                       </div>
+                      {(() => {
+                        const targetUser = memberActionMenu.member;
+                        const targetContribs = contributions.filter(c =>
+                          isContribMatchUser(c, targetUser) && c.year >= 2026
+                        );
+                        const firstMissing = Array.from({ length: currentMonth }, (_, i) => i + 1)
+                          .find(m =>
+                            isContributionDueForMemberInMonth(targetUser, m, currentYear) &&
+                            !targetContribs.some(c => c.month === m && c.year === currentYear && c.status === 'paid')
+                          );
+                        const pendingLabel = firstMissing
+                          ? format(new Date(currentYear, firstMissing - 1, 1), 'MMM yyyy')
+                          : null;
+                        return (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setMemberActionMenu(null);
+                              setSelectedUserId(targetUser.uid || targetUser.email);
+                              if (firstMissing) {
+                                setSelectedMonth(firstMissing);
+                                setSelectedYear(currentYear);
+                                setContribPayMode('single');
+                              } else {
+                                setContribPayMode('multi');
+                              }
+                              setIsAdding(true);
+                            }}
+                            onMouseDown={(e) => e.stopPropagation()}
+                            className="w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 rounded-xl transition-colors cursor-pointer"
+                          >
+                            <div className={cn(
+                              "w-6 h-6 rounded-lg flex items-center justify-center shrink-0 border",
+                              firstMissing
+                                ? "bg-indigo-600 text-white border-indigo-700"
+                                : "bg-indigo-50 text-indigo-600 border-indigo-200/70"
+                            )}>
+                              {firstMissing ? <Plus className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
+                            </div>
+                            <div className="flex flex-col text-left min-w-0">
+                              <span className="font-bold text-slate-900 leading-tight">Record Payment</span>
+                              <span className={cn("text-[10px] font-medium", firstMissing ? "text-amber-600" : "text-slate-400 font-normal")}>
+                                {pendingLabel ? `Pending: ${pendingLabel} (or advance)` : 'Single or multi-month advance'}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })()}
                       <button
                         type="button"
                         onClick={(e) => {
@@ -11706,27 +12144,6 @@ ${scheduleHighlights}
                         <div className="flex flex-col text-left min-w-0">
                           <span className="font-bold text-slate-900 leading-tight">Add Loan</span>
                           <span className="text-[10px] text-slate-400 font-normal">Sanction loan for member</span>
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          const targetUser = memberActionMenu.member;
-                          setMemberActionMenu(null);
-                          setSelectedUserId(targetUser.uid || targetUser.email);
-                          setContribPayMode('multi');
-                          setIsAdding(true);
-                        }}
-                        onMouseDown={(e) => e.stopPropagation()}
-                        className="w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 rounded-xl transition-colors cursor-pointer"
-                      >
-                        <div className="w-6 h-6 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 border border-indigo-200/70">
-                          <Sparkles className="w-3.5 h-3.5" />
-                        </div>
-                        <div className="flex flex-col text-left min-w-0">
-                          <span className="font-bold text-slate-900 leading-tight">Record Advance Payment</span>
-                          <span className="text-[10px] text-slate-400 font-normal">Multi-month split contribution</span>
                         </div>
                       </button>
                       {(() => {
@@ -11893,41 +12310,69 @@ ${scheduleHighlights}
                         </div>
                       </div>
                       <div className="flex flex-col items-end gap-1 shrink-0">
-                        <span className={cn(
-                          "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-black tracking-wide border shadow-2xs select-none",
-                          paidThisMonth 
-                            ? "bg-gradient-to-r from-emerald-50 via-emerald-100/60 to-emerald-50 text-emerald-800 border-emerald-300 ring-1 ring-emerald-500/20 dark:from-emerald-950/80 dark:via-emerald-900/60 dark:to-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600" 
-                            : !isDueThisMonth
-                            ? "bg-gradient-to-r from-sky-50 via-sky-100/60 to-sky-50 text-sky-800 border-sky-300 ring-1 ring-sky-500/20 dark:from-sky-950/80 dark:via-sky-900/60 dark:to-sky-950/80 dark:text-sky-200 dark:border-sky-600"
-                            : "bg-gradient-to-r from-amber-50 via-amber-100/60 to-amber-50 text-amber-800 border-amber-300 ring-1 ring-amber-500/20 dark:from-amber-950/80 dark:via-amber-900/60 dark:to-amber-950/80 dark:text-amber-200 dark:border-amber-600"
-                        )}>
-                          {paidThisMonth ? (
-                            <>
-                              <span className="relative flex h-2 w-2 shrink-0">
-                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                              </span>
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                              <span>Paid</span>
-                            </>
-                          ) : !isDueThisMonth ? (
-                            <>
-                              <span className="relative flex h-2 w-2 shrink-0">
-                                <span className="relative inline-flex rounded-full h-2 w-2 bg-sky-500"></span>
-                              </span>
-                              <Calendar className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                              <span>Starts {format(new Date(contribStart.startYear, contribStart.startMonth - 1, 1), 'MMM')}</span>
-                            </>
-                          ) : (
-                            <>
-                              <span className="relative flex h-2 w-2 shrink-0">
-                                <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
-                              </span>
-                              <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                              <span>Pending</span>
-                            </>
-                          )}
-                        </span>
+                        {isAdmin && !paidThisMonth && isDueThisMonth ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const userId = u.uid || u.email;
+                              setSelectedUserId(userId);
+                              const firstMissing = Array.from({ length: currentMonth }, (_, i) => i + 1)
+                                .find(m =>
+                                  isContributionDueForMemberInMonth(u, m, currentYear) &&
+                                  !userContribs.some(c => c.month === m && c.year === currentYear && c.status === 'paid')
+                                );
+                              if (firstMissing) setSelectedMonth(firstMissing);
+                              setSelectedYear(currentYear);
+                              setContribPayMode('single');
+                              setIsAdding(true);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-black tracking-wide border shadow-2xs select-none bg-gradient-to-r from-amber-50 via-amber-100/60 to-amber-50 text-amber-800 border-amber-300 ring-1 ring-amber-500/20 hover:bg-amber-100 active:scale-95 transition-all cursor-pointer dark:from-amber-950/80 dark:via-amber-900/60 dark:to-amber-950/80 dark:text-amber-200 dark:border-amber-600"
+                            title="Click to record due contribution"
+                          >
+                            <span className="relative flex h-2 w-2 shrink-0">
+                              <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
+                            </span>
+                            <span>Due</span>
+                            <Plus className="w-3.5 h-3.5 text-amber-700 dark:text-amber-300 shrink-0" />
+                          </button>
+                        ) : (
+                          <span className={cn(
+                            "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-black tracking-wide border shadow-2xs select-none",
+                            paidThisMonth 
+                              ? "bg-gradient-to-r from-emerald-50 via-emerald-100/60 to-emerald-50 text-emerald-800 border-emerald-300 ring-1 ring-emerald-500/20 dark:from-emerald-950/80 dark:via-emerald-900/60 dark:to-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600" 
+                              : !isDueThisMonth
+                              ? "bg-gradient-to-r from-sky-50 via-sky-100/60 to-sky-50 text-sky-800 border-sky-300 ring-1 ring-sky-500/20 dark:from-sky-950/80 dark:via-sky-900/60 dark:to-sky-950/80 dark:text-sky-200 dark:border-sky-600"
+                              : "bg-gradient-to-r from-amber-50 via-amber-100/60 to-amber-50 text-amber-800 border-amber-300 ring-1 ring-amber-500/20 dark:from-amber-950/80 dark:via-amber-900/60 dark:to-amber-950/80 dark:text-amber-200 dark:border-amber-600"
+                          )}>
+                            {paidThisMonth ? (
+                              <>
+                                <span className="relative flex h-2 w-2 shrink-0">
+                                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                                </span>
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                <span>Paid</span>
+                              </>
+                            ) : !isDueThisMonth ? (
+                              <>
+                                <span className="relative flex h-2 w-2 shrink-0">
+                                  <span className="relative inline-flex rounded-full h-2 w-2 bg-sky-500"></span>
+                                </span>
+                                <Calendar className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                                <span>Starts {format(new Date(contribStart.startYear, contribStart.startMonth - 1, 1), 'MMM')}</span>
+                              </>
+                            ) : (
+                              <>
+                                <span className="relative flex h-2 w-2 shrink-0">
+                                  <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
+                                </span>
+                                <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                                <span>Due</span>
+                              </>
+                            )}
+                          </span>
+                        )}
                         <span className="text-[10px] font-semibold">
                           {paidThisMonth ? (
                             <span className="text-emerald-700 dark:text-emerald-300 font-bold">Paid this month</span>
@@ -12009,101 +12454,44 @@ ${scheduleHighlights}
                       </div>
                     )}
 
-                    <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
                       {/* Member Actions */}
-                      <div className="flex items-center gap-2">
-                        {(() => {
-                          const memberKey = u.uid || u.email || `mem-mob-${idx}`;
-                          const isMenuOpen = memberActionMenu?.memberKey === memberKey;
-                          return (
-                            <button
-                              type="button"
-                              data-member-action-btn={memberKey}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (isMenuOpen) {
-                                  setMemberActionMenu(null);
-                                } else {
-                                  const rect = e.currentTarget.getBoundingClientRect();
-                                  const spaceBelow = window.innerHeight - rect.bottom;
-                                  const openUpwards = spaceBelow < 330 && rect.top > 300;
-                                  setMemberActionMenu({
-                                    memberKey,
-                                    member: u,
-                                    x: Math.max(12, Math.min(window.innerWidth - 250, window.innerWidth - rect.right)),
-                                    y: openUpwards ? rect.top - 6 : rect.bottom + 6,
-                                    openUpwards,
-                                  });
-                                }
-                              }}
-                              className={cn(
-                                "flex-1 py-2.5 px-3 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white border border-slate-200/90 dark:border-slate-700 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-2xs active:scale-95 transition-all cursor-pointer select-none",
-                                isMenuOpen && "bg-indigo-50/80 dark:bg-indigo-950/80 border-indigo-300 dark:border-indigo-600 text-indigo-700 dark:text-indigo-300 ring-2 ring-indigo-100 dark:ring-indigo-900"
-                              )}
-                              title="More Member Actions"
-                            >
-                              <MoreHorizontal className="w-4 h-4 text-slate-500 dark:text-slate-400" />
-                              <span>Actions</span>
-                              <ChevronDown className={cn("w-3.5 h-3.5 text-slate-400 dark:text-slate-400 transition-transform duration-200", isMenuOpen && "rotate-180")} />
-                            </button>
-                          );
-                        })()}
-                        {isAdmin && (
-                          <button 
-                            onClick={() => setDeletingUserId(u.uid || u.email)}
-                            className="p-2.5 bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/60 border border-red-200/90 dark:border-red-800/80 rounded-xl active:scale-95 shadow-2xs transition-all shrink-0 cursor-pointer"
-                            title="Delete Member"
+                      {(() => {
+                        const memberKey = u.uid || u.email || `mem-mob-${idx}`;
+                        const isMenuOpen = memberActionMenu?.memberKey === memberKey;
+                        return (
+                          <button
+                            type="button"
+                            data-member-action-btn={memberKey}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (isMenuOpen) {
+                                setMemberActionMenu(null);
+                              } else {
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                const spaceBelow = window.innerHeight - rect.bottom;
+                                const openUpwards = spaceBelow < 330 && rect.top > 300;
+                                setMemberActionMenu({
+                                  memberKey,
+                                  member: u,
+                                  x: Math.max(12, Math.min(window.innerWidth - 250, window.innerWidth - rect.right)),
+                                  y: openUpwards ? rect.top - 6 : rect.bottom + 6,
+                                  openUpwards,
+                                });
+                              }
+                            }}
+                            className={cn(
+                              "w-full py-2.5 px-3 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white border border-slate-200/90 dark:border-slate-700 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-2xs active:scale-95 transition-all cursor-pointer select-none",
+                              isMenuOpen && "bg-indigo-50/80 dark:bg-indigo-950/80 border-indigo-300 dark:border-indigo-600 text-indigo-700 dark:text-indigo-300 ring-2 ring-indigo-100 dark:ring-indigo-900"
+                            )}
+                            title="Member Actions"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <MoreHorizontal className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+                            <span>Actions</span>
+                            <ChevronDown className={cn("w-3.5 h-3.5 text-slate-400 dark:text-slate-400 transition-transform duration-200", isMenuOpen && "rotate-180")} />
                           </button>
-                        )}
-                      </div>
-
-                      {/* Primary Contribution Action */}
-                      {isAdmin && (
-                        <button 
-                          onClick={() => {
-                            const userId = u.uid || u.email;
-                            setSelectedUserId(userId);
-                            const firstMissing = Array.from({ length: currentMonth }, (_, i) => i + 1)
-                              .find(m =>
-                                isContributionDueForMemberInMonth(u, m, currentYear) &&
-                                !userContribs.some(c => c.month === m && c.year === currentYear && c.status === 'paid')
-                              );
-                            if (firstMissing) setSelectedMonth(firstMissing);
-                            setSelectedYear(currentYear);
-                            setContribPayMode('single');
-                            setIsAdding(true);
-                          }}
-                          disabled={!hasPendingThisYear}
-                          className={cn(
-                            "w-full py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-2xs select-none shrink-0",
-                            !hasPendingThisYear 
-                              ? "bg-slate-100 text-slate-400 border border-slate-200 cursor-default opacity-70" 
-                              : "bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 text-white shadow-indigo-200/60 active:scale-95 cursor-pointer"
-                          )}
-                          title={!hasPendingThisYear ? (!paidThisMonth && !isDueThisMonth ? `Contributions start from ${contribStartLabel}` : "All contributions for this year are paid") : "Record Pending Contribution"}
-                        >
-                          {!hasPendingThisYear ? (
-                            !paidThisMonth && !isDueThisMonth ? (
-                              <>
-                                <Calendar className="w-3.5 h-3.5 text-sky-600" />
-                                <span className="text-slate-600">Starts {contribStartLabel}</span>
-                              </>
-                            ) : (
-                              <>
-                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                                <span className="text-slate-600">Paid</span>
-                              </>
-                            )
-                          ) : (
-                            <>
-                              <Plus className="w-3.5 h-3.5 text-white" />
-                              <span>Record Contribution</span>
-                            </>
-                          )}
-                        </button>
-                      )}
+                        );
+                      })()}
                     </div>
                   </motion.div>
                 );
@@ -12533,18 +12921,6 @@ ${scheduleHighlights}
                                       <span>{l.status === 'declined' ? 'Declined' : ((l.status as any)?.toUpperCase?.() || 'Declined')}</span>
                                     </span>
                                   )}
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      printSingleLoanApplication(l);
-                                    }}
-                                    className="p-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 active:scale-95 text-blue-600 border border-blue-200/90 transition-all shadow-2xs cursor-pointer"
-                                    title="Print Loan Application Record"
-                                    aria-label="Print Loan Application Record"
-                                  >
-                                    <Printer className="w-3.5 h-3.5" />
-                                  </button>
                                 </div>
                               </div>
 
@@ -12588,45 +12964,64 @@ ${scheduleHighlights}
                                       setLoanSubTab('repayments');
                                       setSelectedLoan(l);
                                     }}
-                                    className="w-full flex items-center justify-center gap-1.5 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold rounded-xl transition-all shadow-2xs cursor-pointer"
+                                    className="flex-1 flex items-center justify-center gap-1.5 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold rounded-xl transition-all shadow-2xs cursor-pointer"
                                   >
                                     <IndianRupee className="w-3.5 h-3.5" />
                                     <span>EMIs</span>
                                     <ArrowRight className="w-3.5 h-3.5" />
                                   </button>
                                 ) : (
-                                  <>
-                                    {l.status === 'pending' && (
-                                      <button
-                                        onClick={() => approveLoan(l)}
-                                        className="flex-1 py-2.5 bg-emerald-600 text-white text-xs font-bold rounded-xl hover:bg-emerald-700 transition-all cursor-pointer"
-                                      >
-                                        Approve
-                                      </button>
-                                    )}
-                                    {(l.status === 'pending' || l.status === 'approved') && (
-                                      <button
-                                        onClick={() => {
-                                          setDecliningLoanId(l.id!);
-                                          setLoanActionComment('');
-                                        }}
-                                        className="flex-1 py-2.5 bg-amber-50 text-amber-600 text-xs font-bold rounded-xl hover:bg-amber-100 transition-all cursor-pointer"
-                                      >
-                                        Decline
-                                      </button>
-                                    )}
+                                  l.status === 'pending' && (
                                     <button
-                                      onClick={() => {
+                                      onClick={() => approveLoan(l)}
+                                      className="flex-1 py-2.5 bg-emerald-600 text-white text-xs font-bold rounded-xl hover:bg-emerald-700 transition-all cursor-pointer shadow-2xs"
+                                    >
+                                      Approve
+                                    </button>
+                                  )
+                                )}
+
+                                <CompactDropdownMenu
+                                  label="Actions"
+                                  icon={<MoreHorizontal className="w-3.5 h-3.5" />}
+                                  variant="neutral"
+                                  size="sm"
+                                  className={!(hasRepayments || l.status === 'paid') && l.status !== 'pending' ? 'flex-1 justify-end' : undefined}
+                                  title="Loan application actions"
+                                  items={[
+                                    {
+                                      id: `mob-app-print-${l.id || idx}`,
+                                      label: 'Print Application',
+                                      sublabel: 'PDF Record',
+                                      icon: <Printer className="w-3.5 h-3.5" />,
+                                      tone: 'blue',
+                                      onClick: () => printSingleLoanApplication(l),
+                                    },
+                                    {
+                                      id: `mob-app-decline-${l.id || idx}`,
+                                      label: 'Decline',
+                                      icon: <XCircle className="w-3.5 h-3.5" />,
+                                      tone: 'amber',
+                                      hidden: hasRepayments || l.status === 'paid' || !(l.status === 'pending' || l.status === 'approved'),
+                                      onClick: () => {
+                                        setDecliningLoanId(l.id!);
+                                        setLoanActionComment('');
+                                      },
+                                    },
+                                    {
+                                      id: `mob-app-delete-${l.id || idx}`,
+                                      label: 'Delete Application',
+                                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                                      tone: 'rose',
+                                      dividerBefore: true,
+                                      hidden: hasRepayments || l.status === 'paid',
+                                      onClick: () => {
                                         setDeletingLoanId(l.id!);
                                         setLoanActionComment('');
-                                      }}
-                                      className="p-2.5 bg-red-50 text-red-600 rounded-xl transition-all cursor-pointer"
-                                      title="Delete Application"
-                                    >
-                                      <Trash2 className="w-4 h-4" />
-                                    </button>
-                                  </>
-                                )}
+                                      },
+                                    },
+                                  ]}
+                                />
                               </div>
                             </div>
                           );
@@ -12673,31 +13068,40 @@ ${scheduleHighlights}
                               </nav>
 
                               <div className="flex items-center gap-2 py-2 shrink-0 ml-auto">
-                                <span className="hidden xl:inline text-xs font-medium text-slate-500 dark:text-slate-400 mr-1 whitespace-nowrap">
-                                  Statement PDF
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => exportLoanApplicationsPdf(true)}
-                                  disabled={isExportingLoanApplicationsPdf}
-                                  className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-semibold text-xs rounded-lg transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-                                  title="Quick print loan applications statement"
-                                  aria-label="Quick print loan applications statement"
-                                >
-                                  <Printer className="w-3.5 h-3.5" />
-                                  <span>Print</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => exportLoanApplicationsPdf(false)}
-                                  disabled={isExportingLoanApplicationsPdf}
-                                  className="px-2.5 py-1.5 bg-sky-50 hover:bg-sky-100 active:scale-95 text-sky-700 border border-sky-200/90 font-semibold text-xs rounded-lg transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-                                  title="Download loan applications PDF statement"
-                                  aria-label="Download loan applications PDF statement"
-                                >
-                                  <FileDown className="w-3.5 h-3.5 stroke-[2.2]" />
-                                  <span>PDF</span>
-                                </button>
+                                <CompactDropdownMenu
+                                  label="Export"
+                                  icon={<FileDown className="w-3.5 h-3.5" />}
+                                  variant="blue"
+                                  size="xs"
+                                  loading={isExportingLoanApplicationsPdf || isExportingLoanExcel}
+                                  title="Export loan applications"
+                                  items={[
+                                    {
+                                      id: 'loan-apps-print',
+                                      label: 'Quick Print',
+                                      sublabel: 'PDF',
+                                      icon: <Printer className="w-3.5 h-3.5" />,
+                                      tone: 'blue',
+                                      onClick: () => exportLoanApplicationsPdf(true),
+                                    },
+                                    {
+                                      id: 'loan-apps-pdf',
+                                      label: 'Download PDF',
+                                      sublabel: '.pdf',
+                                      icon: <FileDown className="w-3.5 h-3.5" />,
+                                      tone: 'indigo',
+                                      onClick: () => exportLoanApplicationsPdf(false),
+                                    },
+                                    {
+                                      id: 'loan-apps-excel',
+                                      label: 'Download Excel',
+                                      sublabel: '.xlsx',
+                                      icon: <FileSpreadsheet className="w-3.5 h-3.5" />,
+                                      tone: 'emerald',
+                                      onClick: () => exportLoansExcel('applications'),
+                                    },
+                                  ]}
+                                />
                               </div>
                             </div>
 
@@ -12723,26 +13127,40 @@ ${scheduleHighlights}
                               </div>
 
                               <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-                                <button
-                                  type="button"
-                                  onClick={() => exportLoanApplicationsPdf(true)}
-                                  disabled={isExportingLoanApplicationsPdf}
-                                  className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-semibold text-xs rounded-lg transition-all shadow-2xs flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-                                  title="Quick print loan applications statement"
-                                  aria-label="Quick print loan applications statement"
-                                >
-                                  <Printer className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => exportLoanApplicationsPdf(false)}
-                                  disabled={isExportingLoanApplicationsPdf}
-                                  className="px-2.5 py-1.5 bg-sky-50 hover:bg-sky-100 active:scale-95 text-sky-700 border border-sky-200/90 font-semibold text-xs rounded-lg transition-all shadow-2xs flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-                                  title="Download loan applications PDF statement"
-                                  aria-label="Download loan applications PDF statement"
-                                >
-                                  <FileDown className="w-3.5 h-3.5 stroke-[2.2]" />
-                                </button>
+                                <CompactDropdownMenu
+                                  label="Export"
+                                  icon={<FileDown className="w-3.5 h-3.5" />}
+                                  variant="blue"
+                                  size="xs"
+                                  loading={isExportingLoanApplicationsPdf || isExportingLoanExcel}
+                                  title="Export loan applications"
+                                  items={[
+                                    {
+                                      id: 'loan-apps-mob-print',
+                                      label: 'Quick Print',
+                                      sublabel: 'PDF',
+                                      icon: <Printer className="w-3.5 h-3.5" />,
+                                      tone: 'blue',
+                                      onClick: () => exportLoanApplicationsPdf(true),
+                                    },
+                                    {
+                                      id: 'loan-apps-mob-pdf',
+                                      label: 'Download PDF',
+                                      sublabel: '.pdf',
+                                      icon: <FileDown className="w-3.5 h-3.5" />,
+                                      tone: 'indigo',
+                                      onClick: () => exportLoanApplicationsPdf(false),
+                                    },
+                                    {
+                                      id: 'loan-apps-mob-excel',
+                                      label: 'Download Excel',
+                                      sublabel: '.xlsx',
+                                      icon: <FileSpreadsheet className="w-3.5 h-3.5" />,
+                                      tone: 'emerald',
+                                      onClick: () => exportLoansExcel('applications'),
+                                    },
+                                  ]}
+                                />
                               </div>
                             </div>
                           /* Mobile & Tablet: Compact Expandable Utility List */
@@ -12943,81 +13361,94 @@ ${scheduleHighlights}
                         repaymentTabs.find(t => t.id === loanRepaymentStatusTab) || repaymentTabs[0];
 
                       const renderRepaymentContextActions = (tabId: 'active' | 'settled' | 'overview') => {
-                        const isOverviewTab = tabId === 'overview';
-                        const isSettledTab = tabId === 'settled';
+                        const exportScope: 'all' | 'active' | 'settled' = tabId === 'overview' ? 'all' : tabId;
                         return (
                           <div className="flex items-center gap-2 flex-wrap shrink-0">
-                            {isOverviewTab ? (
-                              <>
-                                <span className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 font-semibold font-mono tabular-nums whitespace-nowrap">
-                                  {allApprovedCount} Active · {allPaidCount} Settled
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => exportLoanListPdf('all', true)}
-                                  disabled={isExportingLoanPdf}
-                                  className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-semibold text-xs rounded-lg transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-                                  title="Quick print all loans statement"
-                                  aria-label="Quick print all loans statement"
-                                >
-                                  <Printer className="w-3.5 h-3.5" />
-                                  <span className="hidden md:inline">Print</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => exportLoanListPdf('all', false)}
-                                  disabled={isExportingLoanPdf}
-                                  className="px-2.5 py-1.5 bg-sky-50 hover:bg-sky-100 active:scale-95 text-sky-700 border border-sky-200/90 font-semibold text-xs rounded-lg transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-                                  title="Download all loans PDF statement"
-                                  aria-label="Download all loans PDF statement"
-                                >
-                                  <FileDown className="w-3.5 h-3.5 stroke-[2.2]" />
-                                  <span className="hidden md:inline">PDF</span>
-                                </button>
-                              </>
-                            ) : (
-                              <>
-                                {isAdmin && !isSettledTab && (
-                                  <button
-                                    type="button"
-                                    onClick={openLoanBatchReminder}
-                                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-semibold text-xs rounded-lg transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-                                    title="Send loan repayment reminders to multiple unpaid borrowers simultaneously in 1 click"
-                                  >
-                                    <MessageSquare className="w-3.5 h-3.5" />
-                                    <span>Batch Reminder</span>
-                                    <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums leading-none bg-emerald-700 text-emerald-100">
-                                      {unpaidLoansForBatch.length}
-                                    </span>
-                                  </button>
-                                )}
-                                <span className="hidden sm:inline text-xs font-medium text-slate-500 dark:text-slate-400 mr-0.5 whitespace-nowrap">
-                                  Statement PDF
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => exportLoanListPdf(tabId, true)}
-                                  disabled={isExportingLoanPdf}
-                                  className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-semibold text-xs rounded-lg transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-                                  title={`Quick print ${isSettledTab ? 'settled' : 'active'} loans statement`}
-                                  aria-label={`Quick print ${isSettledTab ? 'settled' : 'active'} loans statement`}
-                                >
-                                  <Printer className="w-3.5 h-3.5" />
-                                  <span className="hidden md:inline">Print</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => exportLoanListPdf(tabId, false)}
-                                  disabled={isExportingLoanPdf}
-                                  className="px-2.5 py-1.5 bg-sky-50 hover:bg-sky-100 active:scale-95 text-sky-700 border border-sky-200/90 font-semibold text-xs rounded-lg transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-                                  title={`Download ${isSettledTab ? 'settled' : 'active'} loans PDF statement`}
-                                  aria-label={`Download ${isSettledTab ? 'settled' : 'active'} loans PDF statement`}
-                                >
-                                  <FileDown className="w-3.5 h-3.5 stroke-[2.2]" />
-                                  <span className="hidden md:inline">PDF</span>
-                                </button>
-                              </>
+                            {tabId === 'overview' && (
+                              <span className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 font-semibold font-mono tabular-nums whitespace-nowrap">
+                                {allApprovedCount} Active · {allPaidCount} Settled
+                              </span>
                             )}
+
+                            {isAdmin && tabId === 'active' && (
+                              <CompactDropdownMenu
+                                label={isSendingBatchLoanEmails ? 'Sending...' : 'Reminders'}
+                                icon={<Bell className="w-3.5 h-3.5" />}
+                                badge={unpaidLoansForBatch.length}
+                                variant="emerald"
+                                size="xs"
+                                loading={isSendingBatchLoanEmails}
+                                title="Send WhatsApp or Email loan repayment reminders"
+                                items={[
+                                  {
+                                    id: 'loan-rem-whatsapp',
+                                    label: 'Batch WhatsApp',
+                                    sublabel: 'Send due reminders',
+                                    badge: unpaidLoansForBatch.length,
+                                    icon: <MessageSquare className="w-3.5 h-3.5" />,
+                                    tone: 'emerald',
+                                    onClick: openLoanBatchReminder,
+                                  },
+                                  {
+                                    id: 'loan-rem-email',
+                                    label: 'Email Reminders',
+                                    sublabel: 'Email unpaid borrowers',
+                                    badge: unpaidLoanEmailItems.length,
+                                    icon: <Mail className="w-3.5 h-3.5" />,
+                                    tone: 'blue',
+                                    disabled: isSendingBatchLoanEmails,
+                                    onClick: () => setShowLoanEmailReminderConfirm(true),
+                                  },
+                                  {
+                                    id: 'loan-rem-due-alerts',
+                                    label: 'Due Alerts (5th / 9th)',
+                                    sublabel: 'Push & bell cycle',
+                                    icon: <Bell className="w-3.5 h-3.5" />,
+                                    tone: 'indigo',
+                                    dividerBefore: true,
+                                    onClick: () => {
+                                      setReminderModalTab('loanDue');
+                                      setShowReminderConfirm(true);
+                                    },
+                                  },
+                                ]}
+                              />
+                            )}
+
+                            <CompactDropdownMenu
+                              label="Export"
+                              icon={<FileDown className="w-3.5 h-3.5" />}
+                              variant="blue"
+                              size="xs"
+                              loading={isExportingLoanPdf || isExportingLoanExcel}
+                              title="Export loan statement"
+                              items={[
+                                {
+                                  id: `loan-repay-print-${tabId}`,
+                                  label: 'Quick Print',
+                                  sublabel: 'PDF',
+                                  icon: <Printer className="w-3.5 h-3.5" />,
+                                  tone: 'blue',
+                                  onClick: () => exportLoanListPdf(exportScope, true),
+                                },
+                                {
+                                  id: `loan-repay-pdf-${tabId}`,
+                                  label: 'Download PDF',
+                                  sublabel: '.pdf',
+                                  icon: <FileDown className="w-3.5 h-3.5" />,
+                                  tone: 'indigo',
+                                  onClick: () => exportLoanListPdf(exportScope, false),
+                                },
+                                {
+                                  id: `loan-repay-excel-${tabId}`,
+                                  label: 'Download Excel',
+                                  sublabel: '.xlsx',
+                                  icon: <FileSpreadsheet className="w-3.5 h-3.5" />,
+                                  tone: 'emerald',
+                                  onClick: () => exportLoansExcel(exportScope),
+                                },
+                              ]}
+                            />
                           </div>
                         );
                       };
@@ -13245,61 +13676,6 @@ ${scheduleHighlights}
                                           </td>
                                           <td className="px-4 py-3.5 text-right">
                                             <div className="flex items-center justify-end gap-2">
-                                              {l.status !== 'paid' && targetUser && (
-                                                <div className="flex items-center bg-slate-50 border border-slate-200/80 rounded-xl p-1 shadow-xs gap-1">
-                                                  <button 
-                                                    onClick={() => setSettlingLoanId(l.id!)}
-                                                    className="p-1.5 text-amber-600 hover:text-amber-700 hover:bg-amber-100/70 rounded-lg transition-all cursor-pointer"
-                                                    title="Settle Loan Immediately"
-                                                  >
-                                                    <CheckCircle2 className="w-4 h-4" />
-                                                  </button>
-                                                  {!loanStartsFuture && (
-                                                    <>
-                                                      <button 
-                                                        onClick={() => sendLoanWhatsAppReminder(targetUser, currentTotal, format(new Date(repaymentYear, repaymentMonth - 1, 1), 'MMMM yyyy'), l, { principal, interest, balance: remainingPrincipal, loanLabel: loanSeq.label })}
-                                                        className="p-1.5 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-100/70 rounded-lg transition-all cursor-pointer"
-                                                        title="WhatsApp Reminder"
-                                                      >
-                                                        <MessageSquare className="w-4 h-4" />
-                                                      </button>
-                                                      <button 
-                                                        onClick={() => sendLoanEmailReminder(targetUser, currentTotal, format(new Date(), 'MMMM yyyy'))}
-                                                        className="p-1.5 text-indigo-600 hover:text-indigo-700 hover:bg-indigo-100/70 rounded-lg transition-all cursor-pointer"
-                                                        title="Email Reminder"
-                                                      >
-                                                        <Mail className="w-4 h-4" />
-                                                      </button>
-                                                    </>
-                                                  )}
-                                                </div>
-                                              )}
-                                              <button
-                                                type="button"
-                                                onClick={() =>
-                                                  printSingleLoanRepaymentRecord(l, {
-                                                    paidInstallments,
-                                                    totalTenure,
-                                                    remainingTotal,
-                                                    statusLabel: isSettledTab
-                                                      ? 'Closed'
-                                                      : (isPaidThisMonth || isFullyPaid)
-                                                        ? 'PAID'
-                                                        : isPendingThisMonth
-                                                          ? 'AWAITING APPROVAL'
-                                                          : loanStartsFuture
-                                                            ? `STARTS ${startsMonthLabel}`
-                                                            : isLate
-                                                              ? 'OVERDUE'
-                                                              : 'PENDING'
-                                                  })
-                                                }
-                                                className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 active:scale-95 text-blue-600 border border-blue-200/90 transition-all shadow-2xs cursor-pointer"
-                                                title="Print Loan Repayment Record"
-                                                aria-label="Print Loan Repayment Record"
-                                              >
-                                                <Printer className="w-3.5 h-3.5" />
-                                              </button>
                                               <button 
                                                 onClick={() => setSelectedLoan(selectedLoan?.id === l.id ? null : l)}
                                                 className={cn(
@@ -13322,6 +13698,73 @@ ${scheduleHighlights}
                                                   </>
                                                 )}
                                               </button>
+
+                                              <CompactDropdownMenu
+                                                label="Actions"
+                                                icon={<MoreHorizontal className="w-3.5 h-3.5" />}
+                                                variant="neutral"
+                                                size="xs"
+                                                title="Loan repayment actions"
+                                                items={[
+                                                  {
+                                                    id: `desk-repay-print-${l.id || idx}`,
+                                                    label: 'Print Record',
+                                                    sublabel: 'PDF Statement',
+                                                    icon: <Printer className="w-3.5 h-3.5" />,
+                                                    tone: 'blue',
+                                                    onClick: () =>
+                                                      printSingleLoanRepaymentRecord(l, {
+                                                        paidInstallments,
+                                                        totalTenure,
+                                                        remainingTotal,
+                                                        statusLabel: isSettledTab
+                                                          ? 'Closed'
+                                                          : (isPaidThisMonth || isFullyPaid)
+                                                            ? 'PAID'
+                                                            : isPendingThisMonth
+                                                              ? 'AWAITING APPROVAL'
+                                                              : loanStartsFuture
+                                                                ? `STARTS ${startsMonthLabel}`
+                                                                : isLate
+                                                                  ? 'OVERDUE'
+                                                                  : 'PENDING',
+                                                      }),
+                                                  },
+                                                  {
+                                                    id: `desk-repay-wa-${l.id || idx}`,
+                                                    label: 'WhatsApp Reminder',
+                                                    icon: <MessageSquare className="w-3.5 h-3.5" />,
+                                                    tone: 'emerald',
+                                                    hidden: !(l.status !== 'paid' && targetUser && !loanStartsFuture),
+                                                    onClick: () =>
+                                                      sendLoanWhatsAppReminder(
+                                                        targetUser!,
+                                                        currentTotal,
+                                                        format(new Date(repaymentYear, repaymentMonth - 1, 1), 'MMMM yyyy'),
+                                                        l,
+                                                        { principal, interest, balance: remainingPrincipal, loanLabel: loanSeq.label }
+                                                      ),
+                                                  },
+                                                  {
+                                                    id: `desk-repay-email-${l.id || idx}`,
+                                                    label: 'Email Reminder',
+                                                    icon: <Mail className="w-3.5 h-3.5" />,
+                                                    tone: 'indigo',
+                                                    hidden: !(l.status !== 'paid' && targetUser && !loanStartsFuture),
+                                                    onClick: () =>
+                                                      sendLoanEmailReminder(targetUser!, currentTotal, format(new Date(), 'MMMM yyyy')),
+                                                  },
+                                                  {
+                                                    id: `desk-repay-settle-${l.id || idx}`,
+                                                    label: 'Settle Loan',
+                                                    icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+                                                    tone: 'amber',
+                                                    dividerBefore: true,
+                                                    hidden: !(l.status !== 'paid' && targetUser),
+                                                    onClick: () => setSettlingLoanId(l.id!),
+                                                  },
+                                                ]}
+                                              />
                                             </div>
                                           </td>
                                         </tr>
@@ -13347,49 +13790,47 @@ ${scheduleHighlights}
                                                     </div>
                                                   </div>
                                                   <div className="flex items-center gap-2">
-                                                    <div className="inline-flex items-center rounded-xl shadow-2xs border border-indigo-200/90 overflow-hidden bg-white shrink-0">
-                                                      <button 
-                                                        type="button"
-                                                        disabled={paidPayments.length === 0}
-                                                        onClick={() => setSelectedCumulativeLoanReceipt({
-                                                          loan: l,
-                                                          paidPayments,
-                                                          paidInstallments,
-                                                          totalTenure,
-                                                          targetUser
-                                                        })}
-                                                        className={cn(
-                                                          "px-2.5 py-1.5 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer active:scale-95",
-                                                          paidPayments.length > 0
-                                                            ? "bg-indigo-50/90 hover:bg-indigo-100 text-indigo-700 font-extrabold"
-                                                            : "bg-slate-100 text-slate-400 cursor-not-allowed opacity-60"
-                                                        )}
-                                                        title={paidPayments.length > 0 ? "View & Print Consolidated Receipt for all paid installments" : "No installment payments recorded yet"}
-                                                      >
-                                                        <FileText className="w-3.5 h-3.5 text-indigo-600" />
-                                                        <span>Rcpt</span>
-                                                      </button>
-                                                      <button 
-                                                        type="button"
-                                                        disabled={paidPayments.length === 0 || isExportingReceiptPdf}
-                                                        onClick={() => handleDownloadCumulativeLoanReceipt({
-                                                          loan: l,
-                                                          paidPayments,
-                                                          paidInstallments,
-                                                          totalTenure,
-                                                          borrower: targetUser
-                                                        })}
-                                                        className={cn(
-                                                          "px-2 py-1.5 border-l border-indigo-200/90 transition-all cursor-pointer active:scale-95 flex items-center justify-center",
-                                                          paidPayments.length > 0
-                                                            ? "bg-indigo-100/70 hover:bg-indigo-200 text-indigo-800"
-                                                            : "bg-slate-100 text-slate-400 cursor-not-allowed opacity-60"
-                                                        )}
-                                                        title={paidPayments.length > 0 ? "Direct Download All-Payments Receipt PDF" : "No installment payments recorded yet"}
-                                                      >
-                                                        <FileDown className="w-3.5 h-3.5" />
-                                                      </button>
-                                                    </div>
+                                                    <CompactDropdownMenu
+                                                      label="Export"
+                                                      icon={<FileText className="w-3.5 h-3.5" />}
+                                                      variant="indigo"
+                                                      size="xs"
+                                                      disabled={paidPayments.length === 0 || isExportingReceiptPdf}
+                                                      loading={isExportingReceiptPdf}
+                                                      title={paidPayments.length > 0 ? "Consolidated receipt options" : "No installment payments recorded yet"}
+                                                      items={[
+                                                        {
+                                                          id: `desk-rcpt-view-${l.id || idx}`,
+                                                          label: 'View Receipt',
+                                                          sublabel: 'Print Preview',
+                                                          icon: <FileText className="w-3.5 h-3.5" />,
+                                                          tone: 'indigo',
+                                                          onClick: () =>
+                                                            setSelectedCumulativeLoanReceipt({
+                                                              loan: l,
+                                                              paidPayments,
+                                                              paidInstallments,
+                                                              totalTenure,
+                                                              targetUser,
+                                                            }),
+                                                        },
+                                                        {
+                                                          id: `desk-rcpt-pdf-${l.id || idx}`,
+                                                          label: 'Download Receipt PDF',
+                                                          sublabel: '.pdf',
+                                                          icon: <FileDown className="w-3.5 h-3.5" />,
+                                                          tone: 'blue',
+                                                          onClick: () =>
+                                                            handleDownloadCumulativeLoanReceipt({
+                                                              loan: l,
+                                                              paidPayments,
+                                                              paidInstallments,
+                                                              totalTenure,
+                                                              borrower: targetUser,
+                                                            }),
+                                                        },
+                                                      ]}
+                                                    />
                                                     <span className="text-xs font-black bg-emerald-100/90 text-emerald-800 border border-emerald-300 px-3 py-1.5 rounded-xl flex items-center gap-1.5 shadow-2xs">
                                                       <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                                                       {paidInstallments} / {totalTenure} Paid
@@ -13747,206 +14188,249 @@ ${scheduleHighlights}
                                     #{idx + 1}
                                   </div>
                                   <div className="p-5 flex flex-col gap-4">
-                                    <div className="flex items-start justify-between gap-2 pt-2">
-                                      <div className="flex items-center gap-3 min-w-0">
-                                        <div className="w-10 h-10 bg-indigo-100 text-indigo-600 rounded-2xl flex items-center justify-center font-bold text-base shrink-0">
-                                          {targetUser?.displayName ? targetUser.displayName[0].toUpperCase() : '?'}
-                                        </div>
-                                        <div className="min-w-0">
-                                          <div className="flex items-center gap-1.5 flex-wrap">
-                                            <h4 className="font-bold text-slate-900 text-sm truncate">{targetUser?.displayName || l.userEmail}</h4>
-                                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">
-                                              {loanSeq.label}
-                                            </span>
+                                      <div className="flex items-start justify-between gap-2 pt-2">
+                                        <div className="flex items-center gap-3 min-w-0">
+                                          <div className="w-10 h-10 bg-indigo-100 text-indigo-600 rounded-2xl flex items-center justify-center font-bold text-base shrink-0">
+                                            {targetUser?.displayName ? targetUser.displayName[0].toUpperCase() : '?'}
                                           </div>
-                                          <p className="text-xs text-slate-500 truncate">
-                                            {targetUser?.phoneNumber || l.userEmail || '-'}
-                                          </p>
-                                        </div>
-                                      </div>
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          printSingleLoanRepaymentRecord(l, {
-                                            paidInstallments,
-                                            totalTenure,
-                                            remainingTotal,
-                                            statusLabel: isSettledTab
-                                              ? 'Closed'
-                                              : (isPaidThisMonth || isFullyPaid)
-                                                ? 'PAID'
-                                                : isPendingThisMonth
-                                                  ? 'AWAITING APPROVAL'
-                                                  : loanStartsFuture
-                                                    ? `STARTS ${startsMonthLabel}`
-                                                    : isLate
-                                                      ? 'OVERDUE'
-                                                      : 'PENDING'
-                                          });
-                                        }}
-                                        className="p-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 active:scale-95 text-blue-600 border border-blue-200/90 transition-all shadow-2xs cursor-pointer shrink-0"
-                                        title="Print Loan Repayment Record"
-                                        aria-label="Print Loan Repayment Record"
-                                      >
-                                        <Printer className="w-3.5 h-3.5" />
-                                      </button>
-                                    </div>
-
-                                    <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50/80 rounded-2xl border border-slate-100 text-xs">
-                                      <div>
-                                        <p className="text-[10px] font-bold text-slate-400 uppercase">Loan Balance</p>
-                                        <p className="font-bold text-indigo-600 text-sm">₹{remainingTotal.toLocaleString('en-IN')}</p>
-                                        <p className="text-[10px] text-slate-400">₹{remainingPrincipal.toLocaleString('en-IN')} Principal</p>
-                                      </div>
-                                      <div>
-                                        <p className="text-[10px] font-bold text-slate-400 uppercase">Progress</p>
-                                        <p className="font-bold text-slate-900">{paidInstallments} / {totalTenure} Paid</p>
-                                      </div>
-                                      <div className="col-span-2">
-                                        <p className="text-[10px] font-bold text-slate-400 uppercase mb-1">{statusColumnHeader}</p>
-                                        {isSettledTab ? (
-                                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black border bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600">
-                                            <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                            <span>Closed</span>
-                                          </span>
-                                        ) : (
-                                          <span className={cn(
-                                            "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border",
-                                            (isPaidThisMonth || isFullyPaid) ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600" : 
-                                            isPendingThisMonth ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/80 dark:text-amber-200 dark:border-amber-600" :
-                                            loanStartsFuture ? "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/80 dark:text-blue-200 dark:border-blue-600" :
-                                            isLate ? "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/80 dark:text-red-200 dark:border-red-600" : 
-                                            "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-600"
-                                          )}>
-                                            <span>{(isPaidThisMonth || isFullyPaid) ? 'PAID' : isPendingThisMonth ? 'AWAITING APPROVAL' : loanStartsFuture ? `STARTS ${startsMonthLabel}` : isLate ? 'OVERDUE' : 'PENDING'}</span>
-                                          </span>
-                                        )}
-                                      </div>
-                                    </div>
-
-                                    <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                                      {l.status !== 'paid' && targetUser && (
-                                        <div className="flex items-center bg-slate-50 border border-slate-200/80 rounded-xl p-1 shadow-xs gap-1">
-                                          <button 
-                                            onClick={() => setSettlingLoanId(l.id!)}
-                                            className="p-1.5 text-amber-600 hover:text-amber-700 hover:bg-amber-100/70 rounded-lg transition-all"
-                                            title="Settle Loan Immediately"
-                                          >
-                                            <CheckCircle2 className="w-4 h-4" />
-                                          </button>
-                                          {!loanStartsFuture && (
-                                            <>
-                                              <button 
-                                                onClick={() => sendLoanWhatsAppReminder(targetUser, currentTotal, format(new Date(repaymentYear, repaymentMonth - 1, 1), 'MMMM yyyy'), l, { principal, interest, balance: remainingPrincipal, loanLabel: loanSeq.label })}
-                                                className="p-1.5 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-100/70 rounded-lg transition-all"
-                                                title="WhatsApp Reminder"
-                                              >
-                                                <MessageSquare className="w-4 h-4" />
-                                              </button>
-                                              <button 
-                                                onClick={() => sendLoanEmailReminder(targetUser, currentTotal, format(new Date(), 'MMMM yyyy'))}
-                                                className="p-1.5 text-indigo-600 hover:text-indigo-700 hover:bg-indigo-100/70 rounded-lg transition-all"
-                                                title="Email Reminder"
-                                              >
-                                                <Mail className="w-4 h-4" />
-                                              </button>
-                                            </>
-                                          )}
-                                        </div>
-                                      )}
-                                      <button 
-                                        onClick={() => setSelectedLoan(selectedLoan?.id === l.id ? null : l)}
-                                        className={cn(
-                                          "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap border shadow-2xs cursor-pointer",
-                                          selectedLoan?.id === l.id 
-                                            ? "bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700 shadow-xs" 
-                                            : "bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200/90"
-                                        )}
-                                        title={selectedLoan?.id === l.id ? "Close Repayment Schedule" : "View Repayment Schedule"}
-                                      >
-                                        {selectedLoan?.id === l.id ? (
-                                          <>
-                                            <X className="w-3.5 h-3.5" />
-                                            <span>Close</span>
-                                          </>
-                                        ) : (
-                                          <>
-                                            <Calendar className="w-3.5 h-3.5 text-indigo-600" />
-                                            <span>Schedule</span>
-                                          </>
-                                        )}
-                                      </button>
-                                    </div>
-                                  </div>
-
-                                  {selectedLoan?.id === l.id && (
-                                    <div className="px-4 pb-4 sm:px-5 sm:pb-5 border-t border-slate-100 bg-slate-50/50">
-                                      {/* Schedule Header */}
-                                      <div className="mt-3 p-3.5 bg-gradient-to-r from-indigo-50/90 via-sky-50/70 to-indigo-50/50 text-slate-900 rounded-2xl flex flex-wrap items-center justify-between gap-2 border border-indigo-100/90 shadow-2xs">
-                                        <div className="flex items-center gap-2.5">
-                                          <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm shadow-indigo-200">
-                                            <Calendar className="w-4 h-4 text-white" />
-                                          </div>
-                                          <div>
-                                            <h4 className="font-black text-xs sm:text-sm text-slate-900">
-                                              Repayment Schedule <span className="text-indigo-700 font-bold">— {targetUser?.displayName || l.userEmail}</span>
-                                            </h4>
-                                            <p className="text-[11px] text-slate-600 font-semibold mt-0.5">
-                                              Loan: ₹{(l.approvedAmount || 0).toLocaleString('en-IN')} • Int: 0.5% p.m • EMI {totalTenure}
+                                          <div className="min-w-0">
+                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                              <h4 className="font-bold text-slate-900 text-sm truncate">{targetUser?.displayName || l.userEmail}</h4>
+                                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">
+                                                {loanSeq.label}
+                                              </span>
+                                            </div>
+                                            <p className="text-xs text-slate-500 truncate">
+                                              {targetUser?.phoneNumber || l.userEmail || '-'}
                                             </p>
                                           </div>
                                         </div>
-                                        <div className="flex items-center gap-2 shrink-0">
-                                          <div className="inline-flex items-center rounded-xl shadow-2xs border border-indigo-200/90 overflow-hidden bg-white shrink-0">
-                                            <button 
-                                              type="button"
-                                              disabled={paidPayments.length === 0}
-                                              onClick={() => setSelectedCumulativeLoanReceipt({
-                                                loan: l,
-                                                paidPayments,
-                                                paidInstallments,
-                                                totalTenure,
-                                                targetUser
-                                              })}
-                                              className={cn(
-                                                "px-2 py-1 text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer active:scale-95",
-                                                paidPayments.length > 0
-                                                  ? "bg-indigo-50/90 hover:bg-indigo-100 text-indigo-700 font-extrabold"
-                                                  : "bg-slate-100 text-slate-400 cursor-not-allowed opacity-60"
-                                              )}
-                                              title={paidPayments.length > 0 ? "View & Print Consolidated Receipt for all paid installments" : "No installment payments recorded yet"}
-                                            >
-                                              <FileText className="w-3 h-3 text-indigo-600" />
-                                              <span>Rcpt</span>
-                                            </button>
-                                            <button 
-                                              type="button"
-                                              disabled={paidPayments.length === 0 || isExportingReceiptPdf}
-                                              onClick={() => handleDownloadCumulativeLoanReceipt({
-                                                loan: l,
-                                                paidPayments,
-                                                paidInstallments,
-                                                totalTenure,
-                                                borrower: targetUser
-                                              })}
-                                              className={cn(
-                                                "px-1.5 py-1 border-l border-indigo-200/90 transition-all cursor-pointer active:scale-95 flex items-center justify-center",
-                                                paidPayments.length > 0
-                                                  ? "bg-indigo-100/70 hover:bg-indigo-200 text-indigo-800"
-                                                  : "bg-slate-100 text-slate-400 cursor-not-allowed opacity-60"
-                                              )}
-                                              title={paidPayments.length > 0 ? "Direct Download All-Payments Receipt PDF" : "No installment payments recorded yet"}
-                                            >
-                                              <FileDown className="w-3 h-3" />
-                                            </button>
-                                          </div>
-                                          <span className="text-[11px] font-black bg-emerald-100/90 text-emerald-800 border border-emerald-300 px-3 py-1 rounded-xl flex items-center gap-1 shadow-2xs">
-                                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                                            {paidInstallments} / {totalTenure} Paid
-                                          </span>
+                                      </div>
+
+                                      <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50/80 rounded-2xl border border-slate-100 text-xs">
+                                        <div>
+                                          <p className="text-[10px] font-bold text-slate-400 uppercase">Loan Balance</p>
+                                          <p className="font-bold text-indigo-600 text-sm">₹{remainingTotal.toLocaleString('en-IN')}</p>
+                                          <p className="text-[10px] text-slate-400">₹{remainingPrincipal.toLocaleString('en-IN')} Principal</p>
+                                        </div>
+                                        <div>
+                                          <p className="text-[10px] font-bold text-slate-400 uppercase">Progress</p>
+                                          <p className="font-bold text-slate-900">{paidInstallments} / {totalTenure} Paid</p>
+                                        </div>
+                                        <div className="col-span-2">
+                                          <p className="text-[10px] font-bold text-slate-400 uppercase mb-1">{statusColumnHeader}</p>
+                                          {isSettledTab ? (
+                                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black border bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600">
+                                              <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                              <span>Closed</span>
+                                            </span>
+                                          ) : (
+                                            <span className={cn(
+                                              "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border",
+                                              (isPaidThisMonth || isFullyPaid) ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600" : 
+                                              isPendingThisMonth ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/80 dark:text-amber-200 dark:border-amber-600" :
+                                              loanStartsFuture ? "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/80 dark:text-blue-200 dark:border-blue-600" :
+                                              isLate ? "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/80 dark:text-red-200 dark:border-red-600" : 
+                                              "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-600"
+                                            )}>
+                                              <span>{(isPaidThisMonth || isFullyPaid) ? 'PAID' : isPendingThisMonth ? 'AWAITING APPROVAL' : loanStartsFuture ? `STARTS ${startsMonthLabel}` : isLate ? 'OVERDUE' : 'PENDING'}</span>
+                                            </span>
+                                          )}
                                         </div>
                                       </div>
+
+                                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                                        <button 
+                                          onClick={() => setSelectedLoan(selectedLoan?.id === l.id ? null : l)}
+                                          className={cn(
+                                            "flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap border shadow-2xs cursor-pointer",
+                                            selectedLoan?.id === l.id 
+                                              ? "bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700 shadow-xs" 
+                                              : "bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200/90"
+                                          )}
+                                          title={selectedLoan?.id === l.id ? "Close Repayment Schedule" : "View Repayment Schedule"}
+                                        >
+                                          {selectedLoan?.id === l.id ? (
+                                            <>
+                                              <X className="w-3.5 h-3.5" />
+                                              <span>Close</span>
+                                            </>
+                                          ) : (
+                                            <>
+                                              <Calendar className="w-3.5 h-3.5 text-indigo-600" />
+                                              <span>Schedule</span>
+                                            </>
+                                          )}
+                                        </button>
+
+                                        <CompactDropdownMenu
+                                          label="Actions"
+                                          icon={<MoreHorizontal className="w-3.5 h-3.5" />}
+                                          variant="neutral"
+                                          size="sm"
+                                          title="Loan card actions"
+                                          items={[
+                                            {
+                                              id: `mob-repay-print-${l.id || idx}`,
+                                              label: 'Print Record',
+                                              sublabel: 'PDF Statement',
+                                              icon: <Printer className="w-3.5 h-3.5" />,
+                                              tone: 'blue',
+                                              onClick: () =>
+                                                printSingleLoanRepaymentRecord(l, {
+                                                  paidInstallments,
+                                                  totalTenure,
+                                                  remainingTotal,
+                                                  statusLabel: isSettledTab
+                                                    ? 'Closed'
+                                                    : (isPaidThisMonth || isFullyPaid)
+                                                      ? 'PAID'
+                                                      : isPendingThisMonth
+                                                        ? 'AWAITING APPROVAL'
+                                                        : loanStartsFuture
+                                                          ? `STARTS ${startsMonthLabel}`
+                                                          : isLate
+                                                            ? 'OVERDUE'
+                                                            : 'PENDING',
+                                                }),
+                                            },
+                                            {
+                                              id: `mob-repay-rcpt-view-${l.id || idx}`,
+                                              label: 'View Receipt',
+                                              sublabel: 'Print Preview',
+                                              icon: <FileText className="w-3.5 h-3.5" />,
+                                              tone: 'indigo',
+                                              hidden: paidPayments.length === 0,
+                                              onClick: () =>
+                                                setSelectedCumulativeLoanReceipt({
+                                                  loan: l,
+                                                  paidPayments,
+                                                  paidInstallments,
+                                                  totalTenure,
+                                                  targetUser,
+                                                }),
+                                            },
+                                            {
+                                              id: `mob-repay-rcpt-pdf-${l.id || idx}`,
+                                              label: 'Download Receipt PDF',
+                                              sublabel: '.pdf',
+                                              icon: <FileDown className="w-3.5 h-3.5" />,
+                                              tone: 'indigo',
+                                              hidden: paidPayments.length === 0,
+                                              disabled: isExportingReceiptPdf,
+                                              onClick: () =>
+                                                handleDownloadCumulativeLoanReceipt({
+                                                  loan: l,
+                                                  paidPayments,
+                                                  paidInstallments,
+                                                  totalTenure,
+                                                  borrower: targetUser,
+                                                }),
+                                            },
+                                            {
+                                              id: `mob-repay-wa-${l.id || idx}`,
+                                              label: 'WhatsApp Reminder',
+                                              icon: <MessageSquare className="w-3.5 h-3.5" />,
+                                              tone: 'emerald',
+                                              dividerBefore: true,
+                                              hidden: !(l.status !== 'paid' && targetUser && !loanStartsFuture),
+                                              onClick: () =>
+                                                sendLoanWhatsAppReminder(
+                                                  targetUser!,
+                                                  currentTotal,
+                                                  format(new Date(repaymentYear, repaymentMonth - 1, 1), 'MMMM yyyy'),
+                                                  l,
+                                                  { principal, interest, balance: remainingPrincipal, loanLabel: loanSeq.label }
+                                                ),
+                                            },
+                                            {
+                                              id: `mob-repay-email-${l.id || idx}`,
+                                              label: 'Email Reminder',
+                                              icon: <Mail className="w-3.5 h-3.5" />,
+                                              tone: 'blue',
+                                              hidden: !(l.status !== 'paid' && targetUser && !loanStartsFuture),
+                                              onClick: () =>
+                                                sendLoanEmailReminder(targetUser!, currentTotal, format(new Date(), 'MMMM yyyy')),
+                                            },
+                                            {
+                                              id: `mob-repay-settle-${l.id || idx}`,
+                                              label: 'Settle Loan',
+                                              icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+                                              tone: 'amber',
+                                              dividerBefore: true,
+                                              hidden: !(l.status !== 'paid' && targetUser),
+                                              onClick: () => setSettlingLoanId(l.id!),
+                                            },
+                                          ]}
+                                        />
+                                      </div>
+                                    </div>
+
+                                    {selectedLoan?.id === l.id && (
+                                      <div className="px-4 pb-4 sm:px-5 sm:pb-5 border-t border-slate-100 bg-slate-50/50">
+                                        {/* Schedule Header */}
+                                        <div className="mt-3 p-3.5 bg-gradient-to-r from-indigo-50/90 via-sky-50/70 to-indigo-50/50 text-slate-900 rounded-2xl flex flex-wrap items-center justify-between gap-2 border border-indigo-100/90 shadow-2xs">
+                                          <div className="flex items-center gap-2.5">
+                                            <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm shadow-indigo-200">
+                                              <Calendar className="w-4 h-4 text-white" />
+                                            </div>
+                                            <div>
+                                              <h4 className="font-black text-xs sm:text-sm text-slate-900">
+                                                Repayment Schedule <span className="text-indigo-700 font-bold">— {targetUser?.displayName || l.userEmail}</span>
+                                              </h4>
+                                              <p className="text-[11px] text-slate-600 font-semibold mt-0.5">
+                                                Loan: ₹{(l.approvedAmount || 0).toLocaleString('en-IN')} • Int: 0.5% p.m • EMI {totalTenure}
+                                              </p>
+                                            </div>
+                                          </div>
+                                          <div className="flex items-center gap-2 shrink-0">
+                                            <CompactDropdownMenu
+                                              label="Export"
+                                              icon={<FileText className="w-3.5 h-3.5" />}
+                                              variant="indigo"
+                                              size="xs"
+                                              disabled={paidPayments.length === 0 || isExportingReceiptPdf}
+                                              loading={isExportingReceiptPdf}
+                                              title={paidPayments.length > 0 ? "Consolidated receipt options" : "No installment payments recorded yet"}
+                                              items={[
+                                                {
+                                                  id: `mob-sched-rcpt-view-${l.id || idx}`,
+                                                  label: 'View Receipt',
+                                                  sublabel: 'Print Preview',
+                                                  icon: <FileText className="w-3.5 h-3.5" />,
+                                                  tone: 'indigo',
+                                                  onClick: () =>
+                                                    setSelectedCumulativeLoanReceipt({
+                                                      loan: l,
+                                                      paidPayments,
+                                                      paidInstallments,
+                                                      totalTenure,
+                                                      targetUser,
+                                                    }),
+                                                },
+                                                {
+                                                  id: `mob-sched-rcpt-pdf-${l.id || idx}`,
+                                                  label: 'Download Receipt PDF',
+                                                  sublabel: '.pdf',
+                                                  icon: <FileDown className="w-3.5 h-3.5" />,
+                                                  tone: 'blue',
+                                                  onClick: () =>
+                                                    handleDownloadCumulativeLoanReceipt({
+                                                      loan: l,
+                                                      paidPayments,
+                                                      paidInstallments,
+                                                      totalTenure,
+                                                      borrower: targetUser,
+                                                    }),
+                                                },
+                                              ]}
+                                            />
+                                            <span className="text-[11px] font-black bg-emerald-100/90 text-emerald-800 border border-emerald-300 px-3 py-1 rounded-xl flex items-center gap-1 shadow-2xs">
+                                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                              {paidInstallments} / {totalTenure} Paid
+                                            </span>
+                                          </div>
+                                        </div>
 
                                       <div className="mt-3 space-y-3">
                                         {loanSchedule.map((item, i) => {
@@ -14374,6 +14858,9 @@ ${scheduleHighlights}
                     allUsers={allUsers}
                     isAndroid={Capacitor.getPlatform() === 'android'}
                     searchQuery={searchQuery}
+                    onExportPdf={(printDirectly) => exportLoanListPdf('all', printDirectly)}
+                    onExportExcel={() => exportLoansExcel('all')}
+                    isExporting={isExportingLoanPdf || isExportingLoanExcel}
                   />
                 ) : (
                   <div className="space-y-6">
@@ -14391,9 +14878,6 @@ ${scheduleHighlights}
                                 0.5% Monthly Reducing Rate
                               </span>
                             </div>
-                            <p className="text-xs text-slate-500 font-medium mt-0.5">
-                              EMI &amp; repayment preview
-                            </p>
                           </div>
                         </div>
                       </div>
@@ -14554,24 +15038,41 @@ ${scheduleHighlights}
                             </button>
 
                             <div className="flex items-center gap-1.5 self-end sm:self-center shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => exportLoanProjectionPdf(true)}
+                              <CompactDropdownMenu
+                                label="Export"
+                                icon={<FileDown className="w-3.5 h-3.5" />}
+                                variant="indigo"
+                                size="sm"
                                 disabled={isExportingProjectionPdf || loanProjection.principal <= 0}
-                                className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-bold text-xs rounded-xl transition-all shadow-xs flex items-center justify-center cursor-pointer disabled:opacity-50"
-                                title="Quick print schedule"
-                              >
-                                <Printer className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => exportLoanProjectionPdf(false)}
-                                disabled={isExportingProjectionPdf || loanProjection.principal <= 0}
-                                className="px-3 py-2 bg-sky-100 hover:bg-sky-200 active:scale-95 text-sky-700 border border-sky-300 font-bold text-xs rounded-xl transition-all shadow-xs flex items-center justify-center cursor-pointer disabled:opacity-50"
-                                title="Download PDF schedule"
-                              >
-                                <FileDown className="w-3.5 h-3.5 stroke-[2.2]" />
-                              </button>
+                                loading={isExportingProjectionPdf}
+                                title="Export loan projection schedule"
+                                items={[
+                                  {
+                                    id: 'proj-print',
+                                    label: 'Quick Print',
+                                    sublabel: 'PDF',
+                                    icon: <Printer className="w-3.5 h-3.5" />,
+                                    tone: 'blue',
+                                    onClick: () => exportLoanProjectionPdf(true),
+                                  },
+                                  {
+                                    id: 'proj-pdf',
+                                    label: 'Download PDF',
+                                    sublabel: '.pdf',
+                                    icon: <FileDown className="w-3.5 h-3.5" />,
+                                    tone: 'indigo',
+                                    onClick: () => exportLoanProjectionPdf(false),
+                                  },
+                                  {
+                                    id: 'proj-excel',
+                                    label: 'Download Excel',
+                                    sublabel: '.xlsx',
+                                    icon: <FileSpreadsheet className="w-3.5 h-3.5" />,
+                                    tone: 'emerald',
+                                    onClick: exportLoanProjectionExcel,
+                                  },
+                                ]}
+                              />
                             </div>
                           </div>
 
@@ -14845,59 +15346,52 @@ ${scheduleHighlights}
                                           <div className="flex items-center gap-2">
                                             <h4 className="text-sm sm:text-base font-black text-slate-900">{loanLabel} Repayment Schedule</h4>
                                           </div>
-                                          <p className="text-[11px] text-slate-500 font-medium mt-0.5">
-                                            {isScheduleExpanded ? 'Click to collapse schedule' : 'Click to expand and view installment breakdown'}
-                                          </p>
                                         </div>
                                       </div>
 
                                       <div className="flex items-center gap-2.5 sm:gap-3">
-                                        <div 
-                                          onClick={(e) => e.stopPropagation()}
-                                          className="inline-flex items-center rounded-xl shadow-2xs border border-indigo-200/90 overflow-hidden bg-white shrink-0"
-                                        >
-                                          <button 
-                                            type="button"
-                                            disabled={paidPayments.length === 0}
-                                            onClick={() => setSelectedCumulativeLoanReceipt({
-                                              loan: l,
-                                              paidPayments,
-                                              paidInstallments,
-                                              totalTenure,
-                                              targetUser: profile
-                                            })}
-                                            className={cn(
-                                              "px-2.5 py-1.5 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer active:scale-95",
-                                              paidPayments.length > 0
-                                                ? "bg-indigo-50/90 hover:bg-indigo-100 text-indigo-700 font-extrabold"
-                                                : "bg-slate-100 text-slate-400 cursor-not-allowed opacity-60"
-                                            )}
-                                            title={paidPayments.length > 0 ? "View & Print Consolidated Receipt for all paid installments" : "No installment payments recorded yet"}
-                                          >
-                                            <FileText className="w-3.5 h-3.5 text-indigo-600" />
-                                            <span>Rcpt</span>
-                                          </button>
-                                          <button 
-                                            type="button"
-                                            disabled={paidPayments.length === 0 || isExportingReceiptPdf}
-                                            onClick={() => handleDownloadCumulativeLoanReceipt({
-                                              loan: l,
-                                              paidPayments,
-                                              paidInstallments,
-                                              totalTenure,
-                                              borrower: profile
-                                            })}
-                                            className={cn(
-                                              "px-2 py-1.5 border-l border-indigo-200/90 transition-all cursor-pointer active:scale-95 flex items-center justify-center",
-                                              paidPayments.length > 0
-                                                ? "bg-indigo-100/70 hover:bg-indigo-200 text-indigo-800"
-                                                : "bg-slate-100 text-slate-400 cursor-not-allowed opacity-60"
-                                            )}
-                                            title={paidPayments.length > 0 ? "Direct Download All-Payments Receipt PDF" : "No installment payments recorded yet"}
-                                          >
-                                            <FileDown className="w-3.5 h-3.5" />
-                                          </button>
-                                        </div>
+                                        <CompactDropdownMenu
+                                          label="Export"
+                                          icon={<FileText className="w-3.5 h-3.5" />}
+                                          variant="indigo"
+                                          size="xs"
+                                          stopPropagation
+                                          disabled={paidPayments.length === 0 || isExportingReceiptPdf}
+                                          loading={isExportingReceiptPdf}
+                                          title={paidPayments.length > 0 ? "Consolidated receipt options" : "No installment payments recorded yet"}
+                                          items={[
+                                            {
+                                              id: `user-rcpt-view-${loanKey}`,
+                                              label: 'View Receipt',
+                                              sublabel: 'Print Preview',
+                                              icon: <FileText className="w-3.5 h-3.5" />,
+                                              tone: 'indigo',
+                                              onClick: () =>
+                                                setSelectedCumulativeLoanReceipt({
+                                                  loan: l,
+                                                  paidPayments,
+                                                  paidInstallments,
+                                                  totalTenure,
+                                                  targetUser: profile,
+                                                }),
+                                            },
+                                            {
+                                              id: `user-rcpt-pdf-${loanKey}`,
+                                              label: 'Download Receipt PDF',
+                                              sublabel: '.pdf',
+                                              icon: <FileDown className="w-3.5 h-3.5" />,
+                                              tone: 'blue',
+                                              onClick: () =>
+                                                handleDownloadCumulativeLoanReceipt({
+                                                  loan: l,
+                                                  paidPayments,
+                                                  paidInstallments,
+                                                  totalTenure,
+                                                  borrower: profile,
+                                                }),
+                                            },
+                                          ]}
+                                        />
                                         <div className="flex items-center gap-1.5 text-emerald-800 bg-emerald-100/80 px-3 py-1.5 rounded-xl text-xs font-black border border-emerald-300 shadow-2xs shrink-0">
                                           <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                                           <span>{paidInstallments} / {totalTenure} Paid</span>
@@ -15235,13 +15729,8 @@ ${scheduleHighlights}
                             <div className="w-10 h-10 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 border border-indigo-100 shadow-2xs">
                               <HistoryIcon className="w-5 h-5" />
                             </div>
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <h3 className="text-base sm:text-lg font-bold text-slate-900">Application History</h3>
-                              </div>
-                              <p className="text-xs text-slate-500 font-medium mt-0.5">
-                                {isApplicationHistoryExpanded ? 'Click to collapse history' : 'Click to expand and view application records'}
-                              </p>
+                            <div className="flex items-center gap-2">
+                              <h3 className="text-base sm:text-lg font-bold text-slate-900">Application History</h3>
                             </div>
                           </div>
 
@@ -15676,8 +16165,8 @@ ${scheduleHighlights}
                         </div>
                       </div>
 
-                      {/* Month / Year Traversable Selector Controls */}
-                      {isMonthlyCollectionSummaryExpanded && (() => {
+                      {/* Month / Year Traversable Selector & Export Controls */}
+                      {(() => {
                         const availableYears = getAppAvailableYears();
                         const minYear = availableYears.length > 0 ? availableYears[0] : 2026;
                         const maxYear = availableYears.length > 0 ? availableYears[availableYears.length - 1] : 2028;
@@ -15685,90 +16174,130 @@ ${scheduleHighlights}
                         const isNextDisabled = collectionYear >= maxYear && collectionMonth >= 12;
 
                         return (
-                          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-                            <div className="flex items-center bg-white rounded-2xl p-1 border border-slate-200 shadow-xs">
-                              <button 
-                                type="button"
-                                disabled={isPrevDisabled}
-                                onClick={() => {
-                                  if (isPrevDisabled) return;
-                                  if (collectionMonth === 1) {
-                                    setCollectionMonth(12);
-                                    setCollectionYear(prev => prev - 1);
-                                  } else {
-                                    setCollectionMonth(prev => prev - 1);
-                                  }
-                                }}
-                                className={cn(
-                                  "p-2 rounded-xl transition-all",
-                                  isPrevDisabled 
-                                    ? "text-slate-300 cursor-not-allowed opacity-40" 
-                                    : "text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+                          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
+                            {isMonthlyCollectionSummaryExpanded && (
+                              <>
+                                <div className="flex items-center bg-white rounded-2xl p-1 border border-slate-200 shadow-xs">
+                                  <button 
+                                    type="button"
+                                    disabled={isPrevDisabled}
+                                    onClick={() => {
+                                      if (isPrevDisabled) return;
+                                      if (collectionMonth === 1) {
+                                        setCollectionMonth(12);
+                                        setCollectionYear(prev => prev - 1);
+                                      } else {
+                                        setCollectionMonth(prev => prev - 1);
+                                      }
+                                    }}
+                                    className={cn(
+                                      "p-2 rounded-xl transition-all",
+                                      isPrevDisabled 
+                                        ? "text-slate-300 cursor-not-allowed opacity-40" 
+                                        : "text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+                                    )}
+                                    title={isPrevDisabled ? "Beginning of records" : "Previous Month"}
+                                  >
+                                    <ChevronLeft className="w-4 h-4" />
+                                  </button>
+                                  
+                                  <select 
+                                    value={collectionMonth}
+                                    onChange={(e) => setCollectionMonth(Number(e.target.value))}
+                                    className="bg-transparent text-slate-800 font-bold text-xs px-2.5 py-1 focus:outline-none cursor-pointer"
+                                  >
+                                    {Array.from({ length: 12 }, (_, i) => i + 1).map(m => (
+                                      <option key={`coll-m-${m}`} value={m} className="bg-white text-slate-900">
+                                        {format(new Date(2026, m - 1, 1), "MMM")}
+                                      </option>
+                                    ))}
+                                  </select>
+
+                                  <select 
+                                    value={collectionYear}
+                                    onChange={(e) => setCollectionYear(Number(e.target.value))}
+                                    className="bg-transparent text-slate-800 font-bold text-xs px-2.5 py-1 focus:outline-none cursor-pointer"
+                                  >
+                                    {availableYears.map(y => (
+                                      <option key={`coll-y-${y}`} value={y} className="bg-white text-slate-900">
+                                        {y}
+                                      </option>
+                                    ))}
+                                  </select>
+
+                                  <button 
+                                    type="button"
+                                    disabled={isNextDisabled}
+                                    onClick={() => {
+                                      if (isNextDisabled) return;
+                                      if (collectionMonth === 12) {
+                                        setCollectionMonth(1);
+                                        setCollectionYear(prev => prev + 1);
+                                      } else {
+                                        setCollectionMonth(prev => prev + 1);
+                                      }
+                                    }}
+                                    className={cn(
+                                      "p-2 rounded-xl transition-all",
+                                      isNextDisabled 
+                                        ? "text-slate-300 cursor-not-allowed opacity-40" 
+                                        : "text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+                                    )}
+                                    title={isNextDisabled ? "End of records" : "Next Month"}
+                                  >
+                                    <ChevronRight className="w-4 h-4" />
+                                  </button>
+                                </div>
+
+                                {(collectionMonth !== (new Date().getMonth() + 1) || collectionYear !== new Date().getFullYear()) && (
+                                  <button 
+                                    onClick={() => {
+                                      setCollectionMonth(new Date().getMonth() + 1);
+                                      setCollectionYear(new Date().getFullYear());
+                                    }}
+                                    className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-xs font-bold rounded-2xl text-white transition-all shadow-sm whitespace-nowrap cursor-pointer"
+                                  >
+                                    Current Month
+                                  </button>
                                 )}
-                                title={isPrevDisabled ? "Beginning of records" : "Previous Month"}
-                              >
-                                <ChevronLeft className="w-4 h-4" />
-                              </button>
-                              
-                              <select 
-                                value={collectionMonth}
-                                onChange={(e) => setCollectionMonth(Number(e.target.value))}
-                                className="bg-transparent text-slate-800 font-bold text-xs px-2.5 py-1 focus:outline-none cursor-pointer"
-                              >
-                                {Array.from({ length: 12 }, (_, i) => i + 1).map(m => (
-                                  <option key={`coll-m-${m}`} value={m} className="bg-white text-slate-900">
-                                    {format(new Date(2026, m - 1, 1), "MMM")}
-                                  </option>
-                                ))}
-                              </select>
-
-                              <select 
-                                value={collectionYear}
-                                onChange={(e) => setCollectionYear(Number(e.target.value))}
-                                className="bg-transparent text-slate-800 font-bold text-xs px-2.5 py-1 focus:outline-none cursor-pointer"
-                              >
-                                {availableYears.map(y => (
-                                  <option key={`coll-y-${y}`} value={y} className="bg-white text-slate-900">
-                                    {y}
-                                  </option>
-                                ))}
-                              </select>
-
-                              <button 
-                                type="button"
-                                disabled={isNextDisabled}
-                                onClick={() => {
-                                  if (isNextDisabled) return;
-                                  if (collectionMonth === 12) {
-                                    setCollectionMonth(1);
-                                    setCollectionYear(prev => prev + 1);
-                                  } else {
-                                    setCollectionMonth(prev => prev + 1);
-                                  }
-                                }}
-                                className={cn(
-                                  "p-2 rounded-xl transition-all",
-                                  isNextDisabled 
-                                    ? "text-slate-300 cursor-not-allowed opacity-40" 
-                                    : "text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
-                                )}
-                                title={isNextDisabled ? "End of records" : "Next Month"}
-                              >
-                                <ChevronRight className="w-4 h-4" />
-                              </button>
-                            </div>
-
-                            {(collectionMonth !== (new Date().getMonth() + 1) || collectionYear !== new Date().getFullYear()) && (
-                              <button 
-                                onClick={() => {
-                                  setCollectionMonth(new Date().getMonth() + 1);
-                                  setCollectionYear(new Date().getFullYear());
-                                }}
-                                className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-xs font-bold rounded-2xl text-white transition-all shadow-sm whitespace-nowrap"
-                              >
-                                Current Month
-                              </button>
+                              </>
                             )}
+
+                            <CompactDropdownMenu
+                              label="Export"
+                              icon={<FileDown className="w-3.5 h-3.5" />}
+                              variant="blue"
+                              size="sm"
+                              stopPropagation
+                              loading={isExportingMonthlyPdf}
+                              title="Export Monthly Collection Statement"
+                              items={[
+                                {
+                                  id: 'monthly-coll-print',
+                                  label: 'Quick Print',
+                                  sublabel: 'PDF',
+                                  icon: <Printer className="w-3.5 h-3.5" />,
+                                  tone: 'blue',
+                                  onClick: () => exportMonthlyCollectionPdf(true),
+                                },
+                                {
+                                  id: 'monthly-coll-pdf',
+                                  label: 'Download PDF',
+                                  sublabel: '.pdf',
+                                  icon: <FileDown className="w-3.5 h-3.5" />,
+                                  tone: 'indigo',
+                                  onClick: () => exportMonthlyCollectionPdf(false),
+                                },
+                                {
+                                  id: 'monthly-coll-excel',
+                                  label: 'Download Excel',
+                                  sublabel: '.xlsx',
+                                  icon: <FileSpreadsheet className="w-3.5 h-3.5" />,
+                                  tone: 'emerald',
+                                  onClick: exportMonthlyCollectionsExcel,
+                                },
+                              ]}
+                            />
                           </div>
                         );
                       })()}
@@ -15930,39 +16459,6 @@ ${scheduleHighlights}
                         </div>
                       </div>
                     )}
-                  </div>
-
-                  {/* Quick Print & PDF Export Bar (Monthly Collection Statement) */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gradient-to-r from-blue-50/70 via-slate-50 to-white p-3.5 sm:p-4 rounded-2xl border-2 border-blue-200/80 shadow-2xs">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                        <Printer className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <h4 className="font-bold text-xs sm:text-sm text-slate-900">Monthly Collection Statement</h4>
-                        <p className="text-[11px] text-slate-500 font-medium">Collections &amp; repayments PDF</p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 self-end sm:self-center">
-                      <button
-                        type="button"
-                        onClick={() => exportMonthlyCollectionPdf(true)}
-                        disabled={isExportingMonthlyPdf}
-                        className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-xs rounded-xl transition-all shadow-xs flex items-center justify-center cursor-pointer disabled:opacity-50"
-                        title="Quick print monthly collection statement"
-                      >
-                        <Printer className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => exportMonthlyCollectionPdf(false)}
-                        disabled={isExportingMonthlyPdf}
-                        className="px-3 py-1.5 bg-sky-100 hover:bg-sky-200 active:scale-95 text-sky-700 border border-sky-300 font-bold text-xs rounded-xl transition-all shadow-xs flex items-center justify-center cursor-pointer disabled:opacity-50"
-                        title="Download monthly collection statement PDF"
-                      >
-                        <FileDown className="w-3.5 h-3.5 stroke-[2.2]" />
-                      </button>
-                    </div>
                   </div>
 
                   {/* Detailed Sections: Member Contributions and Loan Repayments */}
@@ -16292,7 +16788,8 @@ ${scheduleHighlights}
             isExportingAllStatements={isExportingAllStatements}
             exportProgress={exportProgress}
             exportLoanListPdf={exportLoanListPdf}
-            isExportingLoanPdf={isExportingLoanPdf}
+            exportLoanListExcel={(filter) => exportLoansExcel(filter)}
+            isExportingLoanPdf={isExportingLoanPdf || isExportingLoanExcel}
             allUsers={allUsers}
             loans={loans}
             loanPayments={loanPayments}
@@ -16395,9 +16892,6 @@ ${scheduleHighlights}
                                       : format(new Date(Number(filterYear) || 2026, (filterMonth as number) - 1, 1), 'MMMM yyyy')}
                               </span>
                             </div>
-                            <p className="text-xs text-slate-500 font-medium mt-0.5">
-                              Filter by month or full year
-                            </p>
                           </div>
                         </div>
 
@@ -17362,117 +17856,6 @@ ${scheduleHighlights}
         })()}
       </main>
 
-        {activeNoticeToast && (
-          <div key="toast-notice-wrapper" className="fixed top-24 left-1/2 -translate-x-1/2 z-[200] w-full max-w-md px-4">
-            <motion.div 
-              key={`toast-notice-content-${activeNoticeToast.id}`}
-              initial={{ opacity: 0, y: -50, scale: 0.9 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -50, scale: 0.9 }}
-              className={cn(
-                "bg-white rounded-3xl shadow-2xl border-2 p-6 relative overflow-hidden",
-                activeNoticeToast.priority === 'high' ? "border-red-500 shadow-red-100" : "border-indigo-500 shadow-indigo-100"
-              )}
-            >
-              <button 
-                onClick={() => setActiveNoticeToast(null)}
-                className="absolute top-4 right-4 p-1 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-all"
-              >
-                <X className="w-5 h-5" />
-              </button>
-              
-              <div className="flex items-start gap-4 pr-8">
-                <div className={cn(
-                  "p-3 rounded-2xl shrink-0",
-                  activeNoticeToast.priority === 'high' ? "bg-red-50 text-red-600" : "bg-indigo-50 text-indigo-600"
-                )}>
-                  <Megaphone className="w-6 h-6" />
-                </div>
-                <div>
-                  <h4 className="font-black text-slate-900 text-lg leading-tight mb-1">{activeNoticeToast.title}</h4>
-                  <p className="text-sm text-slate-600 line-clamp-3 mb-3">{activeNoticeToast.content}</p>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                      {activeNoticeToast.authorName} • {activeNoticeToast.createdAt?.toDate ? format(activeNoticeToast.createdAt.toDate(), 'HH:mm') : 'Just now'}
-                    </span>
-                    <button 
-                      onClick={() => {
-                        setShowNoticeBoard(true);
-                        setActiveNoticeToast(null);
-                      }}
-                      className="text-xs font-black text-indigo-600 hover:underline"
-                    >
-                      View Board
-                    </button>
-                  </div>
-                </div>
-              </div>
-              
-              <motion.div 
-                initial={{ width: "100%" }}
-                animate={{ width: "0%" }}
-                transition={{ duration: 30, ease: "linear" }}
-                className={cn(
-                  "absolute bottom-0 left-0 h-1",
-                  activeNoticeToast.priority === 'high' ? "bg-red-500" : "bg-indigo-500"
-                )}
-              />
-            </motion.div>
-          </div>
-        )}
-
-        {activeNotificationToast && (
-          <div key="toast-notification-wrapper" className="fixed top-24 left-1/2 -translate-x-1/2 z-[200] w-full max-w-md px-4">
-            <motion.div 
-              key={`toast-notif-content-${activeNotificationToast.id}`}
-              initial={{ opacity: 0, y: -50, scale: 0.9 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -50, scale: 0.9 }}
-              className="bg-white rounded-3xl shadow-2xl border-2 border-amber-500 shadow-amber-100 p-6 relative overflow-hidden"
-            >
-              <button 
-                onClick={() => setActiveNotificationToast(null)}
-                className="absolute top-4 right-4 p-1 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-all"
-              >
-                <X className="w-5 h-5" />
-              </button>
-              
-              <div className="flex items-start gap-4 pr-8">
-                <div className="p-3 bg-amber-50 text-amber-600 rounded-2xl shrink-0">
-                  <Bell className="w-6 h-6" />
-                </div>
-                <div>
-                  <h4 className="font-black text-slate-900 text-lg leading-tight mb-1">{activeNotificationToast.title}</h4>
-                  <p className="text-sm text-slate-600 line-clamp-3 mb-3">{activeNotificationToast.message}</p>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                      {activeNotificationToast.createdAt?.toDate ? format(activeNotificationToast.createdAt.toDate(), 'HH:mm') : 'Just now'}
-                    </span>
-                    <button 
-                      onClick={() => {
-                        markNotificationAsRead(activeNotificationToast.id!);
-                        if (activeNotificationToast.link) setActiveTab(activeNotificationToast.link as any);
-                        setShowNoticeBoard(true);
-                        setActiveNotificationToast(null);
-                      }}
-                      className="text-xs font-black text-amber-600 hover:underline"
-                    >
-                      View Details
-                    </button>
-                  </div>
-                </div>
-              </div>
-              
-              <motion.div 
-                initial={{ width: "100%" }}
-                animate={{ width: "0%" }}
-                transition={{ duration: 15, ease: "linear" }}
-                className="absolute bottom-0 left-0 h-1 bg-amber-500"
-              />
-            </motion.div>
-          </div>
-        )}
-
         {paymentModal.isOpen && (
           <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
             <motion.div 
@@ -17683,34 +18066,139 @@ ${scheduleHighlights}
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="relative bg-slate-50 w-full max-w-2xl h-[80vh] rounded-[2.5rem] shadow-2xl overflow-hidden flex flex-col"
+              className="relative bg-slate-50 dark:bg-slate-900 w-full max-w-2xl h-[82vh] rounded-[2rem] shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden flex flex-col"
             >
-              <div className="p-8 bg-white border-b border-slate-100 flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                  <div className="p-3 bg-indigo-50 rounded-2xl">
-                    <Bell className="w-6 h-6 text-indigo-600" />
+              <div className="px-5 py-4 sm:px-6 sm:py-5 bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-700 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="p-2.5 bg-indigo-50 dark:bg-indigo-950/60 rounded-2xl shrink-0">
+                    <Bell className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
                   </div>
-                  <div>
-                    <h3 className="text-2xl font-black text-slate-900 tracking-tight">Notice Board</h3>
-                    <p className="text-sm text-slate-500 font-medium">Stay updated with group announcements</p>
+                  <div className="min-w-0">
+                    <h3 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight truncate">
+                      Inbox &amp; Alerts
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 font-medium truncate">
+                      {bellBadgeCount > 0
+                        ? `${bellBadgeCount} active item${bellBadgeCount === 1 ? '' : 's'} to review`
+                        : 'Notifications & group announcements'}
+                    </p>
                   </div>
                 </div>
                 <button 
                   onClick={() => setShowNoticeBoard(false)}
-                  className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl transition-all"
+                  className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-all cursor-pointer shrink-0"
+                  aria-label="Close inbox"
                 >
-                  <X className="w-6 h-6" />
+                  <X className="w-5 h-5" />
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-8 space-y-8">
+              <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+                {/* Pending Approvals Section (Admin only) */}
+                {isAdmin && totalPendingApprovalsCount > 0 && (
+                  <section>
+                    <div className="flex items-center justify-between mb-3 px-1">
+                      <h4 className="text-[10px] font-black text-amber-700 dark:text-amber-400 uppercase tracking-[0.2em]">
+                        Pending Approvals ({totalPendingApprovalsCount})
+                      </h4>
+                    </div>
+                    <div className="space-y-2.5">
+                      {pendingContribList.length > 0 && (
+                        <div className="bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="p-2 rounded-xl bg-amber-100 dark:bg-amber-900/70 text-amber-700 dark:text-amber-300 shrink-0">
+                              <Clock className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
+                                {pendingContribList.length} Contribution Payment{pendingContribList.length === 1 ? '' : 's'}
+                              </p>
+                              <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80 truncate">
+                                Awaiting admin verification
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveTab('contributions');
+                              setShowNoticeBoard(false);
+                            }}
+                            className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold shrink-0 cursor-pointer transition-colors"
+                          >
+                            Review
+                          </button>
+                        </div>
+                      )}
+
+                      {pendingLoanAppsList.length > 0 && (
+                        <div className="bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="p-2 rounded-xl bg-amber-100 dark:bg-amber-900/70 text-amber-700 dark:text-amber-300 shrink-0">
+                              <CreditCard className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
+                                {pendingLoanAppsList.length} Loan Application{pendingLoanAppsList.length === 1 ? '' : 's'}
+                              </p>
+                              <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80 truncate">
+                                Pending sanction review
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveTab('loans');
+                              setLoanSubTab('applications');
+                              setShowNoticeBoard(false);
+                            }}
+                            className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold shrink-0 cursor-pointer transition-colors"
+                          >
+                            Review
+                          </button>
+                        </div>
+                      )}
+
+                      {pendingLoanRepayList.length > 0 && (
+                        <div className="bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="p-2 rounded-xl bg-amber-100 dark:bg-amber-900/70 text-amber-700 dark:text-amber-300 shrink-0">
+                              <IndianRupee className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
+                                {pendingLoanRepayList.length} Loan Repayment{pendingLoanRepayList.length === 1 ? '' : 's'}
+                              </p>
+                              <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80 truncate">
+                                Awaiting installment verification
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveTab('loans');
+                              setLoanSubTab('repayments');
+                              setShowNoticeBoard(false);
+                            }}
+                            className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold shrink-0 cursor-pointer transition-colors"
+                          >
+                            Review
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </section>
+                )}
+
                 {/* Push Notification Opt-in / Status Card */}
                 {isPushSupported() && (
                   <div className={cn(
                     "p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all",
                     pushPermission === 'granted'
-                      ? "bg-emerald-50/70 border-emerald-200"
-                      : "bg-indigo-50/70 border-indigo-200"
+                      ? "bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/70"
+                      : "bg-indigo-50/70 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-800/70"
                   )}>
                     <div className="flex items-center gap-3">
                       <div className={cn(
@@ -17721,7 +18209,7 @@ ${scheduleHighlights}
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
-                          <p className="text-xs font-bold text-slate-900">
+                          <p className="text-xs font-bold text-slate-900 dark:text-white">
                             {pushPermission === 'granted' ? 'Automated Push Notifications Active' : 'Enable Device Push Notifications'}
                           </p>
                           {pushPermission === 'granted' && (
@@ -17730,7 +18218,7 @@ ${scheduleHighlights}
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                           {pushPermission === 'granted'
                             ? 'You receive instant device alerts for ₹1,000 monthly contributions (5th) and loan repayments (5th & 9th).'
                             : 'Get alerted on the 5th for unrecorded ₹1,000 contributions & 5th/9th for loan repayments directly on your device.'}
@@ -17748,28 +18236,83 @@ ${scheduleHighlights}
                   </div>
                 )}
 
+                {/* Notifications Section */}
+                <section>
+                  <div className="flex items-center justify-between mb-3 px-1">
+                    <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">
+                      Your Notifications {unreadNotificationsCount > 0 ? `(${unreadNotificationsCount} unread)` : ''}
+                    </h4>
+                    {unreadNotificationsCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={markAllNotificationsAsRead}
+                        className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                      >
+                        Mark all read
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-2.5">
+                    {visibleNotifications.map((n, idx) => (
+                      <div 
+                        key={`modal-notification-${n.id || 'modal-noti'}-${idx}`}
+                        onClick={() => {
+                          if (n.id) markNotificationAsRead(n.id);
+                          navigateNotificationLink(n.link);
+                        }}
+                        className={cn(
+                          "bg-white dark:bg-slate-800/80 p-3.5 rounded-2xl border transition-all cursor-pointer hover:border-indigo-200 dark:hover:border-indigo-700",
+                          !n.read ? "border-indigo-200 dark:border-indigo-700 bg-indigo-50/30 dark:bg-indigo-950/30" : "border-slate-100 dark:border-slate-700/80"
+                        )}
+                      >
+                        <div className="flex items-start gap-3">
+                          <div className={cn(
+                            "p-2 rounded-xl shrink-0",
+                            !n.read ? "bg-indigo-100 text-indigo-600 dark:bg-indigo-900/70 dark:text-indigo-300" : "bg-slate-100 text-slate-400 dark:bg-slate-700 dark:text-slate-400"
+                          )}>
+                            <Bell className="w-4 h-4" />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{n.title}</p>
+                            <p className="text-xs text-slate-500 dark:text-slate-300 line-clamp-2">{n.message}</p>
+                            <p className="text-[10px] text-slate-400 mt-1 font-medium">
+                              {n.createdAt?.toDate ? format(n.createdAt.toDate(), 'MMM dd, HH:mm') : 'Just now'}
+                            </p>
+                          </div>
+                          {!n.read && <div className="w-2 h-2 bg-indigo-500 rounded-full mt-2 shrink-0" />}
+                        </div>
+                      </div>
+                    ))}
+                    {visibleNotifications.length === 0 && (
+                      <div className="bg-white dark:bg-slate-800/60 p-6 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 text-center">
+                        <p className="text-slate-400 italic text-sm">No notifications yet</p>
+                      </div>
+                    )}
+                  </div>
+                </section>
+
                 {/* Notices Section */}
                 <section>
-                  <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-4 ml-1">Announcements</h4>
-                  <div className="space-y-4">
+                  <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-3 ml-1">Announcements</h4>
+                  <div className="space-y-3">
                     {notices.map((notice, idx) => (
                       <div 
                         key={`modal-notice-${notice.id || 'modal-notice'}-${idx}`}
                         className={cn(
-                          "bg-white p-6 rounded-3xl border shadow-sm relative overflow-hidden",
-                          notice.priority === 'high' ? "border-red-100" : "border-slate-100"
+                          "bg-white dark:bg-slate-800/80 p-5 rounded-2xl border shadow-2xs relative overflow-hidden",
+                          notice.priority === 'high' ? "border-red-200 dark:border-red-800/70" : "border-slate-100 dark:border-slate-700/80"
                         )}
                       >
                         {notice.priority === 'high' && <div className="absolute top-0 left-0 right-0 h-1 bg-red-500" />}
-                        <div className="flex items-start justify-between mb-3">
-                          <h5 className="font-bold text-slate-900">{notice.title}</h5>
+                        <div className="flex items-start justify-between mb-2">
+                          <h5 className="font-bold text-slate-900 dark:text-white">{notice.title}</h5>
                           {isAdmin && (
-                            <button onClick={() => deleteNotice(notice.id!)} className="text-slate-300 hover:text-red-500 transition-colors">
+                            <button onClick={() => deleteNotice(notice.id!)} className="text-slate-300 hover:text-red-500 transition-colors cursor-pointer">
                               <Trash2 className="w-4 h-4" />
                             </button>
                           )}
                         </div>
-                        <p className="text-sm text-slate-600 leading-relaxed mb-4 whitespace-pre-wrap">{notice.content}</p>
+                        <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-3 whitespace-pre-wrap">{notice.content}</p>
                         <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                           <span>{notice.authorName}</span>
                           <span>{notice.createdAt?.toDate ? format(notice.createdAt.toDate(), 'MMM dd, yyyy') : 'Just now'}</span>
@@ -17777,51 +18320,8 @@ ${scheduleHighlights}
                       </div>
                     ))}
                     {notices.length === 0 && (
-                      <div className="bg-white p-8 rounded-3xl border border-dashed border-slate-200 text-center">
+                      <div className="bg-white dark:bg-slate-800/60 p-6 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 text-center">
                         <p className="text-slate-400 italic text-sm">No announcements yet</p>
-                      </div>
-                    )}
-                  </div>
-                </section>
-
-                {/* Notifications Section */}
-                <section>
-                  <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-4 ml-1">Your Notifications</h4>
-                  <div className="space-y-3">
-                    {visibleNotifications.map((n, idx) => (
-                      <div 
-                        key={`modal-notification-${n.id || 'modal-noti'}-${idx}`}
-                        onClick={() => {
-                          markNotificationAsRead(n.id!);
-                          if (n.link) setActiveTab(n.link as any);
-                          setShowNoticeBoard(false);
-                        }}
-                        className={cn(
-                          "bg-white p-4 rounded-2xl border transition-all cursor-pointer hover:border-indigo-200",
-                          !n.read ? "border-indigo-100 bg-indigo-50/30" : "border-slate-100"
-                        )}
-                      >
-                        <div className="flex items-start gap-3">
-                          <div className={cn(
-                            "p-2 rounded-xl shrink-0",
-                            !n.read ? "bg-indigo-100 text-indigo-600" : "bg-slate-100 text-slate-400"
-                          )}>
-                            <Bell className="w-4 h-4" />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <p className="text-sm font-bold text-slate-900 truncate">{n.title}</p>
-                            <p className="text-xs text-slate-500 line-clamp-1">{n.message}</p>
-                            <p className="text-[10px] text-slate-400 mt-1 font-medium">
-                              {n.createdAt?.toDate ? format(n.createdAt.toDate(), 'MMM dd, HH:mm') : 'Just now'}
-                            </p>
-                          </div>
-                          {!n.read && <div className="w-2 h-2 bg-indigo-500 rounded-full mt-2" />}
-                        </div>
-                      </div>
-                    ))}
-                    {visibleNotifications.length === 0 && (
-                      <div className="bg-white p-8 rounded-3xl border border-dashed border-slate-200 text-center">
-                        <p className="text-slate-400 italic text-sm">No notifications yet</p>
                       </div>
                     )}
                   </div>
@@ -18843,6 +19343,69 @@ ${scheduleHighlights}
           </div>
         )}
 
+        {/* Batch Loan Email Reminders Confirmation Modal */}
+        {showLoanEmailReminderConfirm && (
+          <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setShowLoanEmailReminderConfirm(false)}
+              className="absolute inset-0 bg-slate-900/60 backdrop-blur-md"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              className="relative bg-white dark:bg-slate-900 w-full max-w-md rounded-3xl shadow-2xl p-6 border border-slate-100 dark:border-slate-800 space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center shrink-0">
+                    <Mail className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-black text-slate-900 dark:text-white">Loan Email Reminders</h3>
+                    <p className="text-xs text-slate-500">
+                      {format(new Date(repaymentYear, repaymentMonth - 1, 1), 'MMMM yyyy')}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowLoanEmailReminderConfirm(false)}
+                  className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl transition-all cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                Send SMTP loan repayment reminder emails to <strong>{unpaidLoanEmailItems.length}</strong> unpaid borrower{unpaidLoanEmailItems.length === 1 ? '' : 's'} with email addresses on file?
+              </p>
+
+              <div className="flex gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowLoanEmailReminderConfirm(false)}
+                  className="flex-1 py-2.5 bg-slate-100 text-slate-600 rounded-xl font-bold text-xs hover:bg-slate-200 transition-all cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={sendBatchLoanEmailReminders}
+                  disabled={isSendingBatchLoanEmails || unpaidLoanEmailItems.length === 0}
+                  className="flex-1 py-2.5 bg-blue-600 text-white rounded-xl font-bold text-xs hover:bg-blue-700 transition-all shadow-sm flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  <span>{isSendingBatchLoanEmails ? 'Sending...' : 'Send Emails Now'}</span>
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+
         <footer className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-12 text-center">
           <FaqFooterSection
             senderName={profile?.displayName || user?.displayName || undefined}
@@ -18877,70 +19440,7 @@ ${scheduleHighlights}
     </motion.div>
   )}
 
-  {notification && (
-          <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-[200] w-full max-w-md px-4">
-            <motion.div 
-              initial={{ opacity: 0, y: 50, scale: 0.9 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 50, scale: 0.9 }}
-              className={cn(
-                "p-3.5 sm:p-4 rounded-2xl shadow-2xl flex items-center gap-2.5 sm:gap-3 border backdrop-blur-md",
-                notification.type === 'success' ? "bg-emerald-50/95 border-emerald-200 text-emerald-900" : 
-                notification.type === 'error' ? "bg-red-50/95 border-red-200 text-red-900" : 
-                "bg-indigo-50/95 border-indigo-200 text-indigo-900"
-              )}
-            >
-              {notification.type === 'success' ? <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" /> : 
-               notification.type === 'error' ? <AlertCircle className="w-5 h-5 text-red-600 shrink-0" /> : 
-               <Mail className="w-5 h-5 text-indigo-600 shrink-0" />}
-              <p className="text-xs sm:text-sm font-bold flex-1 leading-snug">{notification.message}</p>
-              {notification.action && (
-                notification.action.url ? (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      if (notification.action?.url) {
-                        if (isMobileApp) {
-                          const actionUrl = notification.action.url;
-                          if (actionUrl.startsWith('whatsapp://')) {
-                            AppLauncher.openUrl({ url: actionUrl }).catch(() => {
-                              Browser.open({ url: actionUrl.replace('whatsapp://send', 'https://api.whatsapp.com/send'), windowName: '_system' }).catch(() => {});
-                            });
-                          } else {
-                            Browser.open({ url: actionUrl, windowName: '_system' }).catch(() => {});
-                          }
-                        } else {
-                          window.open(notification.action.url, '_blank', 'noopener,noreferrer');
-                        }
-                      }
-                      setNotification(null);
-                    }}
-                    className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold text-xs rounded-xl shadow-xs flex items-center gap-1 shrink-0 no-underline cursor-pointer"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5" />
-                    <span>{notification.action.label}</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      notification.action?.onClick?.();
-                      setNotification(null);
-                    }}
-                    className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold text-xs rounded-xl shadow-xs flex items-center gap-1 shrink-0 cursor-pointer"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5" />
-                    <span>{notification.action.label}</span>
-                  </button>
-                )
-              )}
-              <button onClick={() => setNotification(null)} className="p-1 hover:bg-black/5 rounded-lg shrink-0 cursor-pointer">
-                <Plus className="w-4 h-4 rotate-45 text-slate-500" />
-              </button>
-            </motion.div>
-          </div>
-        )}
+  <UnifiedToastStack toasts={toasts} onDismiss={dismissToast} isMobileApp={isMobileApp} />
 
         {approvedLoanPopup && (
           <div className="fixed inset-0 z-[300] flex items-center justify-center p-4">
@@ -19503,31 +20003,6 @@ ${scheduleHighlights}
               </div>
             </motion.div>
           </div>
-        )}
-
-        {pendingNotification && (
-          <motion.div 
-            initial={{ opacity: 0, y: 50 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="fixed bottom-8 right-8 z-50 bg-amber-600 text-white px-6 py-4 rounded-2xl shadow-2xl flex items-center gap-4 border border-amber-500"
-          >
-            <div className="p-2 bg-amber-500 rounded-xl">
-              <Clock className="w-6 h-6" />
-            </div>
-            <div>
-              <p className="font-bold">Pending Approvals</p>
-              <p className="text-sm text-amber-100">{pendingNotification}</p>
-            </div>
-            <button 
-              onClick={() => {
-                setActiveTab('contributions');
-                setPendingNotification(null);
-              }}
-              className="ml-4 px-4 py-2 bg-white text-amber-600 rounded-xl text-sm font-bold hover:bg-amber-50 transition-all"
-            >
-              View
-            </button>
-          </motion.div>
         )}
 
         {isAddingLoan && (

@@ -24,6 +24,7 @@ import {
   quickPrintDividendPdf,
 } from '../lib/dividendPayExport';
 import { useAppPreferences } from '../lib/i18n';
+import { CompactDropdownMenu } from './CompactDropdownMenu';
 
 interface ReportsTabProps {
   exportAllDataToExcel: () => void | Promise<void>;
@@ -43,6 +44,7 @@ interface ReportsTabProps {
   isExportingAllStatements?: boolean;
   exportProgress?: { current: number; total: number };
   exportLoanListPdf?: (filter: 'all' | 'active' | 'settled', printDirectly?: boolean) => void | Promise<void>;
+  exportLoanListExcel?: (filter: 'all' | 'active' | 'settled') => void | Promise<void>;
   isExportingLoanPdf?: boolean;
   allUsers?: UserProfile[];
   loans?: Loan[];
@@ -135,6 +137,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
   isExportingAllStatements = false,
   exportProgress,
   exportLoanListPdf,
+  exportLoanListExcel,
   isExportingLoanPdf = false,
   allUsers = [],
   loans = [],
@@ -470,37 +473,39 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
 
             {/* Action Footer */}
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              <button
-                type="button"
-                id="btn-export-dividend-excel"
-                onClick={handleExportDividendExcel}
+              <CompactDropdownMenu
+                triggerId="btn-export-dividend-menu"
+                label={isExportingDividendExcel || isPrintingDividend ? knText('Exporting...') : knText('Export')}
+                icon={<FileDown className="w-4 h-4 shrink-0" />}
+                variant="emerald"
+                size="sm"
+                align="left"
                 disabled={
-                  isExportingDividendExcel || dividendCalculation.totalRegisteredMembers === 0
+                  isExportingDividendExcel ||
+                  isPrintingDividend ||
+                  dividendCalculation.totalRegisteredMembers === 0
                 }
-                className="flex-1 sm:flex-initial min-w-[170px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg font-semibold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
-                title={knText('Download Dividend Payout Excel report with cash denominations')}
-              >
-                <FileSpreadsheet className="w-4 h-4 shrink-0" />
-                <span>{isExportingDividendExcel ? knText('Exporting...') : knText('Download Excel')}</span>
-              </button>
-
-              <button
-                type="button"
-                id="btn-print-dividend-pdf"
-                onClick={handlePrintDividendPdf}
-                disabled={
-                  isPrintingDividend || dividendCalculation.totalRegisteredMembers === 0
-                }
-                className="py-2.5 px-4 bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 dark:hover:bg-slate-600 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg font-semibold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
-                title={knText('Quick Print Dividend Report')}
-              >
-                {isPrintingDividend ? (
-                  <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                ) : (
-                  <Printer className="w-4 h-4 shrink-0" />
-                )}
-                <span>{knText('Quick Print')}</span>
-              </button>
+                loading={isExportingDividendExcel || isPrintingDividend}
+                title={knText('Export Dividend Payout Report')}
+                items={[
+                  {
+                    id: 'dividend-excel',
+                    label: knText('Download Excel'),
+                    sublabel: '.xlsx',
+                    icon: <FileSpreadsheet className="w-3.5 h-3.5" />,
+                    tone: 'emerald',
+                    onClick: handleExportDividendExcel,
+                  },
+                  {
+                    id: 'dividend-print',
+                    label: knText('Quick Print'),
+                    sublabel: 'PDF',
+                    icon: <Printer className="w-3.5 h-3.5" />,
+                    tone: 'blue',
+                    onClick: handlePrintDividendPdf,
+                  },
+                ]}
+              />
             </div>
           </div>
         );
@@ -824,55 +829,67 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              <button
-                type="button"
-                id="btn-quick-print-loan-list"
-                onClick={async () => {
-                  if (exportLoanListPdf) {
-                    setIsPrinting(true);
-                    try {
-                      await exportLoanListPdf(loanReportFilter, true);
-                    } finally {
-                      setIsPrinting(false);
-                    }
-                  }
-                }}
+              <CompactDropdownMenu
+                triggerId="btn-export-loan-list-menu"
+                label={isPrinting || isDownloading || isExportingLoanPdf ? knText('Exporting...') : knText('Export')}
+                icon={<FileDown className="w-4 h-4 shrink-0" />}
+                variant="blue"
+                size="sm"
+                align="left"
                 disabled={isPrinting || isDownloading || isExportingLoanPdf}
-                className="flex-1 sm:flex-initial min-w-[150px] py-2.5 px-4 bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white rounded-lg font-semibold text-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                title={knText('Open print preview for 1-click quick printing')}
-              >
-                {isPrinting ? (
-                  <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                ) : (
-                  <Printer className="w-4 h-4 shrink-0" />
-                )}
-                <span>{knText('Quick Print')}</span>
-              </button>
-
-              <button
-                type="button"
-                id="btn-download-loan-list-pdf"
-                onClick={async () => {
-                  if (exportLoanListPdf) {
-                    setIsDownloading(true);
-                    try {
-                      await exportLoanListPdf(loanReportFilter, false);
-                    } finally {
-                      setIsDownloading(false);
-                    }
-                  }
-                }}
-                disabled={isPrinting || isDownloading || isExportingLoanPdf}
-                className="flex-1 sm:flex-initial min-w-[150px] py-2.5 px-4 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 rounded-lg font-semibold text-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                title={knText('Download Loan List as PDF')}
-              >
-                {isDownloading ? (
-                  <div className="w-4 h-4 border-2 border-slate-400 border-t-slate-700 rounded-full animate-spin" />
-                ) : (
-                  <FileDown className="w-4 h-4 shrink-0" />
-                )}
-                <span>{knText('Download PDF')}</span>
-              </button>
+                loading={isPrinting || isDownloading || isExportingLoanPdf}
+                title={knText('Export Loan Portfolio & Balances')}
+                items={[
+                  {
+                    id: 'loan-list-print',
+                    label: knText('Quick Print'),
+                    sublabel: 'PDF',
+                    icon: <Printer className="w-3.5 h-3.5" />,
+                    tone: 'blue',
+                    onClick: async () => {
+                      if (exportLoanListPdf) {
+                        setIsPrinting(true);
+                        try {
+                          await exportLoanListPdf(loanReportFilter, true);
+                        } finally {
+                          setIsPrinting(false);
+                        }
+                      }
+                    },
+                  },
+                  {
+                    id: 'loan-list-pdf',
+                    label: knText('Download PDF'),
+                    sublabel: '.pdf',
+                    icon: <FileDown className="w-3.5 h-3.5" />,
+                    tone: 'indigo',
+                    onClick: async () => {
+                      if (exportLoanListPdf) {
+                        setIsDownloading(true);
+                        try {
+                          await exportLoanListPdf(loanReportFilter, false);
+                        } finally {
+                          setIsDownloading(false);
+                        }
+                      }
+                    },
+                  },
+                  ...(exportLoanListExcel
+                    ? [
+                        {
+                          id: 'loan-list-excel',
+                          label: knText('Download Excel'),
+                          sublabel: '.xlsx',
+                          icon: <FileSpreadsheet className="w-3.5 h-3.5" />,
+                          tone: 'emerald' as const,
+                          onClick: async () => {
+                            await exportLoanListExcel(loanReportFilter);
+                          },
+                        },
+                      ]
+                    : []),
+                ]}
+              />
             </div>
           </div>
         );
