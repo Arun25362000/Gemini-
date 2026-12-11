@@ -42,7 +42,9 @@ export interface Loan {
   approvedAt?: any;
   installments?: number;
   declineReason?: string;
-  paymentMode?: 'Online' | 'Cash';
+  paymentMode?: 'Online' | 'Cash' | 'Cash + Online';
+  cashAmount?: number;
+  onlineAmount?: number;
 }
 
 export interface LoanPayment {

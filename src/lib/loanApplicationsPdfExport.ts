@@ -2,7 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { format } from 'date-fns';
 import { Loan, LoanPayment, UserProfile } from '../types';
-import { getSafeMemberDisplayName, normalizePhoneNumber, isPraneshMember } from './utils';
+import { getSafeMemberDisplayName, normalizePhoneNumber, findMemberForRecord, getMemberIdentifier, isRecordMatchMember, getLoanDisbursalBreakdown } from './utils';
 
 export interface LoanApplicationsPdfOptions {
   loans: Loan[];
@@ -58,12 +58,8 @@ export function generateLoanApplicationsPdfDoc(options: LoanApplicationsPdfOptio
   const uniquePhones = new Set<string>();
 
   validLoans.forEach(loan => {
-    const targetUser = allUsers.find(
-      u => (loan.userId && u.uid === loan.userId) ||
-           (loan.userEmail && u.email?.toLowerCase().trim() === loan.userEmail.toLowerCase().trim()) ||
-           (isPraneshMember(loan) && isPraneshMember(u))
-    );
-    const identifier = targetUser?.uid || targetUser?.email || loan.userId || loan.userEmail;
+    const targetUser = findMemberForRecord(loan, allUsers);
+    const identifier = getMemberIdentifier(targetUser) || loan.userId || loan.userEmail;
     if (identifier) uniqueApplicants.add(identifier.toLowerCase().trim());
 
     const rawPhone = targetUser?.phoneNumber || (targetUser as any)?.phone;
@@ -183,21 +179,17 @@ export function generateLoanApplicationsPdfDoc(options: LoanApplicationsPdfOptio
 
   // ==================== TABLE BODY ROWS ====================
   const tableRows = validLoans.map((l, idx) => {
-    const targetUser = allUsers.find(
-      u => (l.userId && u.uid === l.userId) ||
-           (l.userEmail && u.email?.toLowerCase().trim() === l.userEmail.toLowerCase().trim()) ||
-           (isPraneshMember(l) && isPraneshMember(u))
-    );
+    const targetUser = findMemberForRecord(l, allUsers);
 
     const rawPhone = targetUser?.phoneNumber || (targetUser as any)?.phone || '-';
-    const rawName = targetUser?.displayName || (l.userEmail ? l.userEmail.split('@')[0] : 'Member');
+    const rawName = targetUser?.displayName || (l as any).userName || (l.userEmail ? l.userEmail.split('@')[0] : 'Member');
     const rawMemberName = getSafeMemberDisplayName(rawName, rawPhone, l.userEmail || targetUser?.email);
 
     // Determine member's chronological loan sequence number (L#1, L#2, etc.)
     const userLoans = loans.filter(other => 
-      (l.userId && other.userId === l.userId) || 
-      (l.userEmail && other.userEmail && other.userEmail.toLowerCase().trim() === l.userEmail.toLowerCase().trim()) ||
-      (targetUser && ((other.userId && (other.userId === targetUser.uid || other.userId === targetUser.id)) || (other.userEmail && other.userEmail.toLowerCase().trim() === targetUser.email?.toLowerCase().trim())))
+      targetUser
+        ? isRecordMatchMember(other, targetUser, allUsers)
+        : isRecordMatchMember(other, { userId: l.userId, email: l.userEmail, displayName: (l as any).userName }, allUsers)
     );
     const parseD = (item: Loan) => {
       const itemAny = item as any;
@@ -232,8 +224,12 @@ export function generateLoanApplicationsPdfDoc(options: LoanApplicationsPdfOptio
 
     const loanAmt = l.approvedAmount || l.amount || 0;
     const installments = l.installments || 10;
-    const details = l.details && l.details.trim() ? l.details.trim() : 'General Purpose';
-    const mode = l.paymentMode || (l as any).paymentMethod || (l as any).disbursalMode || '-';
+    const rawDetails = l.details && l.details.trim() ? l.details.trim() : 'General Purpose';
+    const details = rawDetails === 'Admin Sanctioned Loan' ? 'Admin Sanctioned' : rawDetails;
+    const modeBreakdown = getLoanDisbursalBreakdown(l);
+    const mode = modeBreakdown.isSplit && modeBreakdown.compactBreakdown
+      ? `Cash + Online\n(Cash: Rs. ${modeBreakdown.cashAmount.toLocaleString('en-IN')} | Online: Rs. ${modeBreakdown.onlineAmount.toLocaleString('en-IN')})`
+      : (modeBreakdown.modeLabel || (l as any).paymentMethod || (l as any).disbursalMode || '-');
 
     let statusText = 'ACTIVE';
     if (l.status === 'paid') {
@@ -401,11 +397,7 @@ export function generateSingleLoanApplicationPdfDoc(
   const now = new Date();
   const exportDateStr = format(now, 'dd-MMM-yyyy hh:mm a');
 
-  const targetUser = allUsers.find(
-    u => (loan.userId && u.uid === loan.userId) ||
-         (loan.userEmail && u.email?.toLowerCase().trim() === loan.userEmail.toLowerCase().trim()) ||
-         (isPraneshMember(loan) && isPraneshMember(u))
-  );
+  const targetUser = findMemberForRecord(loan, allUsers);
 
   const rawPhone = targetUser?.phoneNumber || (targetUser as any)?.phone || (loan as any).phoneNumber || '-';
   const memberEmail = targetUser?.email || loan.userEmail || '-';
@@ -415,12 +407,9 @@ export function generateSingleLoanApplicationPdfDoc(
   // Determine chronological L# sequence number across member's loans
   const sourceLoans = allLoans.length > 0 ? allLoans : [loan];
   const userLoans = sourceLoans.filter(other =>
-    (loan.userId && other.userId === loan.userId) ||
-    (loan.userEmail && other.userEmail && other.userEmail.toLowerCase().trim() === loan.userEmail.toLowerCase().trim()) ||
-    (targetUser && (
-      (other.userId && (other.userId === targetUser.uid || other.userId === targetUser.id)) ||
-      (other.userEmail && targetUser.email && other.userEmail.toLowerCase().trim() === targetUser.email.toLowerCase().trim())
-    ))
+    targetUser
+      ? isRecordMatchMember(other, targetUser, allUsers)
+      : isRecordMatchMember(other, { userId: loan.userId, email: loan.userEmail, displayName: (loan as any).userName }, allUsers)
   );
   const parseD = (item: Loan) => {
     const itemAny = item as any;
@@ -452,8 +441,12 @@ export function generateSingleLoanApplicationPdfDoc(
 
   const loanAmt = loan.approvedAmount || loan.amount || 0;
   const installments = loan.installments || 10;
-  const details = loan.details && loan.details.trim() ? loan.details.trim() : 'General Purpose';
-  const mode = loan.paymentMode || (loan as any).paymentMethod || (loan as any).disbursalMode || 'Pending';
+  const rawDetails = loan.details && loan.details.trim() ? loan.details.trim() : 'General Purpose';
+  const details = rawDetails === 'Admin Sanctioned Loan' ? 'Admin Sanctioned' : rawDetails;
+  const modeBreakdown = getLoanDisbursalBreakdown(loan);
+  const mode = modeBreakdown.isSplit && modeBreakdown.compactBreakdown
+    ? `Cash + Online (Cash: Rs. ${modeBreakdown.cashAmount.toLocaleString('en-IN')} + Online: Rs. ${modeBreakdown.onlineAmount.toLocaleString('en-IN')})`
+    : (modeBreakdown.modeLabel || (loan as any).paymentMethod || (loan as any).disbursalMode || 'Pending');
 
   let statusText = 'ACTIVE';
   if (loan.status === 'paid') statusText = 'SETTLED (CLOSED)';

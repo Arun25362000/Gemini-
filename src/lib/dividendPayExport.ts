@@ -3,7 +3,7 @@ import autoTable from 'jspdf-autotable';
 import { format } from 'date-fns';
 import XLSX from 'xlsx-js-style';
 import { UserProfile, Contribution, Loan, LoanPayment } from '../types';
-import { getSafeMemberDisplayName, isPraneshMember, GURURAJ_PHONE, GURURAJ_EMAIL, GURURAJ_ENGLISH_NAME } from './utils';
+import { getSafeMemberDisplayName, GURURAJ_PHONE, GURURAJ_EMAIL, GURURAJ_ENGLISH_NAME, getMemberIdentifier, isRecordMatchMember } from './utils';
 
 export const SYSTEM_ADMIN_EMAIL = 'unnati.finance2026@gmail.com';
 
@@ -167,27 +167,18 @@ export function calculateDividendPayout(params: {
 
   // 5. Build member-by-member dividend rows with denominations
   const members: MemberDividendRow[] = registeredUsers.map((u, idx) => {
-    const uUid = u.uid || u.id || '';
     const uEmail = (u.email || '').toLowerCase().trim();
 
-    const userContribs = relevantContributions.filter(c => 
-      (isPraneshMember(c) && isPraneshMember(u)) ||
-      (uUid && c.userId === uUid) || 
-      (uEmail && c.userEmail && c.userEmail.toLowerCase().trim() === uEmail)
-    );
+    const userContribs = relevantContributions.filter(c => isRecordMatchMember(c, u, allUsers));
     const paidMonthsCountYear = userContribs.length;
     const paidAmountYear = userContribs.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
 
     const userLoanPayments = relevantLoanPayments.filter(p => {
       const parentLoan = loans.find(l => l.id === p.loanId);
       if (parentLoan) {
-        const matchLoanUid = uUid && parentLoan.userId && parentLoan.userId === uUid;
-        const matchLoanEmail = uEmail && parentLoan.userEmail && parentLoan.userEmail.toLowerCase().trim() === uEmail;
-        if (matchLoanUid || matchLoanEmail) return true;
+        return isRecordMatchMember(parentLoan, u, allUsers);
       }
-      const matchDirectUid = uUid && p.userId && p.userId === uUid;
-      const matchDirectEmail = uEmail && p.userEmail && p.userEmail.toLowerCase().trim() === uEmail;
-      return matchDirectUid || matchDirectEmail;
+      return isRecordMatchMember(p, u, allUsers);
     });
     const interestPaidByMemberYear = userLoanPayments.reduce((sum, p) => sum + (p.interest || 0), 0);
 
@@ -200,7 +191,7 @@ export function calculateDividendPayout(params: {
 
     return {
       slNo: idx + 1,
-      memberId: uUid || uEmail,
+      memberId: getMemberIdentifier(u),
       memberName,
       email: u.email || 'N/A',
       phone,

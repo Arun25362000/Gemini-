@@ -2,7 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { format } from 'date-fns';
 import { Loan, LoanPayment, UserProfile } from '../types';
-import { getSafeMemberDisplayName, isPraneshMember } from './utils';
+import { getSafeMemberDisplayName, findMemberForRecord, getMemberIdentifier, isRecordMatchMember } from './utils';
 
 export interface LoanListPdfOptions {
   loans: Loan[];
@@ -42,22 +42,22 @@ export function generateLoanListPdfDoc(options: LoanListPdfOptions): LoanListPdf
   // Helper to determine if a loan payment belongs to a specific loan
   const isPaymentBelongingToLoan = (p: LoanPayment, loan: Loan): boolean => {
     if (p.loanId) return p.loanId === loan.id;
-    const isMatchUser = (loan.userId && p.userId === loan.userId) ||
-      (loan.userEmail && p.userEmail && loan.userEmail.toLowerCase().trim() === p.userEmail.toLowerCase().trim());
-    if (isMatchUser) return true;
-    if (isPraneshMember(p) && isPraneshMember(loan)) return true;
-    return false;
+    const pMember = findMemberForRecord(p, allUsers);
+    const lMember = findMemberForRecord(loan, allUsers);
+    if (pMember && lMember) {
+      return getMemberIdentifier(pMember) === getMemberIdentifier(lMember);
+    }
+    if (lMember) {
+      return isRecordMatchMember(p, lMember, allUsers);
+    }
+    return isRecordMatchMember(p, { userId: loan.userId, email: loan.userEmail, displayName: (loan as any).userName }, allUsers);
   };
 
   // Build enhanced loan records
   const processedLoans = loans
     .filter(l => l.status !== 'declined') // Exclude declined loans from portfolio
     .map(loan => {
-      const targetUser = allUsers.find(u => 
-        (loan.userId && (u.uid === loan.userId || u.id === loan.userId)) || 
-        (loan.userEmail && u.email && u.email.toLowerCase().trim() === loan.userEmail.toLowerCase().trim()) ||
-        (isPraneshMember(loan) && isPraneshMember(u))
-      );
+      const targetUser = findMemberForRecord(loan, allUsers);
       const rawMemberName = getSafeMemberDisplayName(
         targetUser?.displayName || (loan as any).userName,
         targetUser?.phoneNumber || (targetUser as any)?.phone,
@@ -66,9 +66,9 @@ export function generateLoanListPdfDoc(options: LoanListPdfOptions): LoanListPdf
 
       // Determine member's chronological loan sequence number (L#1, L#2, etc.)
       const userLoans = loans.filter(l => 
-        (loan.userId && l.userId === loan.userId) || 
-        (loan.userEmail && l.userEmail && l.userEmail.toLowerCase().trim() === loan.userEmail.toLowerCase().trim()) ||
-        (targetUser && ((l.userId && (l.userId === targetUser.uid || l.userId === targetUser.id)) || (l.userEmail && l.userEmail.toLowerCase().trim() === targetUser.email?.toLowerCase().trim())))
+        targetUser
+          ? isRecordMatchMember(l, targetUser, allUsers)
+          : isRecordMatchMember(l, { userId: loan.userId, email: loan.userEmail, displayName: (loan as any).userName }, allUsers)
       );
       const getSanctionTime = (l: Loan): number => {
         const lAny = l as any;
@@ -505,12 +505,7 @@ export function generateSingleLoanRepaymentRecordPdfDoc(
   const now = new Date();
   const exportDateStr = format(now, 'dd-MMM-yyyy hh:mm a');
 
-  const targetUser = allUsers.find(
-    u =>
-      (loan.userId && u.uid === loan.userId) ||
-      (loan.userEmail && u.email?.toLowerCase().trim() === loan.userEmail.toLowerCase().trim()) ||
-      (isPraneshMember(loan) && isPraneshMember(u))
-  );
+  const targetUser = findMemberForRecord(loan, allUsers);
 
   const rawName = targetUser?.displayName || (loan as any).userName || loan.userEmail?.split('@')[0] || 'Member';
   const memberPhone = targetUser?.phoneNumber || (targetUser as any)?.phone || (loan as any).phoneNumber || '-';
@@ -534,13 +529,9 @@ export function generateSingleLoanRepaymentRecordPdfDoc(
   const userLoans = sourceLoans.filter(
     other =>
       (other.status === 'approved' || other.status === 'paid') &&
-      (
-        (loan.userId && other.userId === loan.userId) ||
-        (loan.userEmail && other.userEmail && other.userEmail.toLowerCase().trim() === loan.userEmail.toLowerCase().trim()) ||
-        (targetUser &&
-          ((other.userId && other.userId === targetUser.uid) ||
-            (other.userEmail && targetUser.email && other.userEmail.toLowerCase().trim() === targetUser.email.toLowerCase().trim())))
-      )
+      (targetUser
+        ? isRecordMatchMember(other, targetUser, allUsers)
+        : isRecordMatchMember(other, { userId: loan.userId, email: loan.userEmail, displayName: (loan as any).userName }, allUsers))
   );
   const sortedUserLoans = [...userLoans].sort((a, b) => getSanctionTime(a) - getSanctionTime(b));
   const seqIdx = sortedUserLoans.findIndex(l => l.id === loan.id);

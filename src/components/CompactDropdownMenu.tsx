@@ -1,5 +1,6 @@
-import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { motion } from 'motion/react';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '../lib/utils';
 
@@ -92,11 +93,12 @@ export const CompactDropdownMenu: React.FC<CompactDropdownMenuProps> = ({
   triggerId,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [isMeasured, setIsMeasured] = useState(false);
   const [position, setPosition] = useState<{
     top: number;
     left: number;
     openUpwards: boolean;
-  }>({ top: 0, left: 0, openUpwards: false });
+  } | null>(null);
 
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -104,34 +106,45 @@ export const CompactDropdownMenu: React.FC<CompactDropdownMenuProps> = ({
 
   const visibleItems = items.filter((item) => !item.hidden);
 
-  const updateMenuPosition = () => {
-    const btn = buttonRef.current;
-    if (!btn) return;
-    const rect = btn.getBoundingClientRect();
-    const menuEl = menuRef.current;
-    const estimatedWidth = menuEl?.offsetWidth || 224;
-    const estimatedHeight = menuEl?.offsetHeight || Math.max(96, visibleItems.length * 46 + 16);
+  const computeMenuPosition = useCallback(
+    (menuWidth?: number, menuHeight?: number) => {
+      const btn = buttonRef.current;
+      if (!btn) return null;
+      const rect = btn.getBoundingClientRect();
+      const estimatedWidth = menuWidth || 224;
+      const estimatedHeight = menuHeight || Math.max(96, visibleItems.length * 46 + 16);
 
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const openUpwards = spaceBelow < estimatedHeight + 16 && rect.top > estimatedHeight + 16;
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const openUpwards = spaceBelow < estimatedHeight + 16 && rect.top > estimatedHeight + 16;
 
-    const preferredLeft = align === 'right' ? rect.right - estimatedWidth : rect.left;
-    const clampedLeft = Math.max(12, Math.min(window.innerWidth - estimatedWidth - 12, preferredLeft));
-    const top = openUpwards ? rect.top - estimatedHeight - 6 : rect.bottom + 6;
+      const preferredLeft = align === 'right' ? rect.right - estimatedWidth : rect.left;
+      const clampedLeft = Math.max(12, Math.min(window.innerWidth - estimatedWidth - 12, preferredLeft));
+      const rawTop = openUpwards ? rect.top - estimatedHeight - 6 : rect.bottom + 6;
+      const clampedTop = Math.max(12, Math.min(window.innerHeight - estimatedHeight - 12, rawTop));
 
-    setPosition({
-      top: Math.max(12, Math.min(window.innerHeight - estimatedHeight - 12, top)),
-      left: clampedLeft,
-      openUpwards,
-    });
-  };
+      return {
+        top: clampedTop,
+        left: clampedLeft,
+        openUpwards,
+      };
+    },
+    [align, visibleItems.length]
+  );
+
+  const closeMenu = useCallback(() => {
+    setIsOpen(false);
+    setIsMeasured(false);
+  }, []);
 
   useLayoutEffect(() => {
     if (!isOpen) return;
-    updateMenuPosition();
-    const frame = requestAnimationFrame(updateMenuPosition);
-    return () => cancelAnimationFrame(frame);
-  }, [isOpen, visibleItems.length]);
+    const menuEl = menuRef.current;
+    const measuredPos = computeMenuPosition(menuEl?.offsetWidth, menuEl?.offsetHeight);
+    if (measuredPos) {
+      setPosition(measuredPos);
+    }
+    setIsMeasured(true);
+  }, [isOpen, computeMenuPosition]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -141,18 +154,18 @@ export const CompactDropdownMenu: React.FC<CompactDropdownMenuProps> = ({
       if (!target) return;
       if (buttonRef.current?.contains(target)) return;
       if (menuRef.current?.contains(target)) return;
-      setIsOpen(false);
+      closeMenu();
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsOpen(false);
+      if (e.key === 'Escape') closeMenu();
     };
 
     const handleScrollOrResize = (e: Event) => {
       if (e.type === 'scroll' && menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) {
         return;
       }
-      setIsOpen(false);
+      closeMenu();
     };
 
     document.addEventListener('mousedown', handleOutsideClick);
@@ -168,7 +181,7 @@ export const CompactDropdownMenu: React.FC<CompactDropdownMenuProps> = ({
       window.removeEventListener('resize', handleScrollOrResize);
       window.removeEventListener('scroll', handleScrollOrResize, true);
     };
-  }, [isOpen]);
+  }, [isOpen, closeMenu]);
 
   const variantClasses =
     variant === 'blue'
@@ -193,6 +206,14 @@ export const CompactDropdownMenu: React.FC<CompactDropdownMenuProps> = ({
 
   if (visibleItems.length === 0) return null;
 
+  const transformOriginClass = position?.openUpwards
+    ? align === 'right'
+      ? 'origin-bottom-right'
+      : 'origin-bottom-left'
+    : align === 'right'
+    ? 'origin-top-right'
+    : 'origin-top-left';
+
   return (
     <div
       className={cn('relative inline-flex shrink-0', className)}
@@ -210,7 +231,14 @@ export const CompactDropdownMenu: React.FC<CompactDropdownMenuProps> = ({
         aria-label={ariaLabel || label}
         onClick={(e) => {
           if (stopPropagation) e.stopPropagation();
-          setIsOpen((prev) => !prev);
+          if (isOpen) {
+            closeMenu();
+          } else {
+            const initialPos = computeMenuPosition();
+            if (initialPos) setPosition(initialPos);
+            setIsMeasured(false);
+            setIsOpen(true);
+          }
         }}
         className={cn(
           'inline-flex items-center justify-center gap-1.5 font-semibold transition-all active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap select-none',
@@ -252,77 +280,88 @@ export const CompactDropdownMenu: React.FC<CompactDropdownMenuProps> = ({
       </button>
 
       {isOpen &&
+        position &&
         createPortal(
           <div
             ref={menuRef}
             id={menuId}
             role="menu"
-            style={{ top: `${position.top}px`, left: `${position.left}px` }}
+            style={{
+              top: `${position.top}px`,
+              left: `${position.left}px`,
+              visibility: isMeasured ? 'visible' : 'hidden',
+            }}
             onClick={(e) => e.stopPropagation()}
-            className={cn(
-              'fixed z-[110] bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200/90 dark:border-slate-700 py-1.5 overflow-hidden animate-in fade-in zoom-in-95 duration-150',
-              position.openUpwards ? 'origin-bottom' : 'origin-top',
-              menuWidthClass
-            )}
+            className={cn('fixed z-[260]', menuWidthClass)}
           >
-            {visibleItems.map((item) => {
-              const tone = TONE_CLASSES[item.tone || 'default'];
-              return (
-                <React.Fragment key={item.id}>
-                  {item.dividerBefore && (
-                    <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
-                  )}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={item.disabled}
-                    onClick={async (e) => {
-                      e.stopPropagation();
-                      if (item.disabled) return;
-                      setIsOpen(false);
-                      await item.onClick();
-                    }}
-                    className={cn(
-                      'w-full flex items-center justify-between gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors text-left group cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
-                      tone.hoverText
+            <motion.div
+              initial={{ opacity: 0, scale: 0.97 }}
+              animate={isMeasured ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.97 }}
+              transition={{ duration: 0.11, ease: 'easeOut' }}
+              className={cn(
+                'bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200/90 dark:border-slate-700 py-1.5 overflow-hidden',
+                transformOriginClass
+              )}
+            >
+              {visibleItems.map((item) => {
+                const tone = TONE_CLASSES[item.tone || 'default'];
+                return (
+                  <React.Fragment key={item.id}>
+                    {item.dividerBefore && (
+                      <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
                     )}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {item.icon && (
-                        <div
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={item.disabled}
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        if (item.disabled) return;
+                        closeMenu();
+                        await item.onClick();
+                      }}
+                      className={cn(
+                        'w-full flex items-center justify-between gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors text-left group cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
+                        tone.hoverText
+                      )}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {item.icon && (
+                          <div
+                            className={cn(
+                              'w-7 h-7 rounded-lg transition-colors flex items-center justify-center shrink-0',
+                              tone.iconBg
+                            )}
+                          >
+                            {item.icon}
+                          </div>
+                        )}
+                        <div className="flex flex-col min-w-0">
+                          <span className="font-bold text-slate-900 dark:text-slate-100 truncate">
+                            {item.label}
+                          </span>
+                          {item.sublabel && (
+                            <span className="text-[10px] text-slate-400 dark:text-slate-400 font-normal truncate">
+                              {item.sublabel}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      {item.badge !== undefined && (
+                        <span
                           className={cn(
-                            'w-7 h-7 rounded-lg transition-colors flex items-center justify-center shrink-0',
-                            tone.iconBg
+                            'px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums border shrink-0',
+                            tone.badge
                           )}
                         >
-                          {item.icon}
-                        </div>
-                      )}
-                      <div className="flex flex-col min-w-0">
-                        <span className="font-bold text-slate-900 dark:text-slate-100 truncate">
-                          {item.label}
+                          {item.badge}
                         </span>
-                        {item.sublabel && (
-                          <span className="text-[10px] text-slate-400 dark:text-slate-400 font-normal truncate">
-                            {item.sublabel}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    {item.badge !== undefined && (
-                      <span
-                        className={cn(
-                          'px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums border shrink-0',
-                          tone.badge
-                        )}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                  </button>
-                </React.Fragment>
-              );
-            })}
+                      )}
+                    </button>
+                  </React.Fragment>
+                );
+              })}
+            </motion.div>
           </div>,
           document.body
         )}

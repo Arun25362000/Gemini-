@@ -18,7 +18,7 @@ import {
   Loader2
 } from 'lucide-react';
 import { UserProfile, Contribution, Loan, LoanPayment } from '../types';
-import { cn } from '../lib/utils';
+import { cn, isRecordMatchMember, getMemberIdentifier } from '../lib/utils';
 import { useAppPreferences } from '../lib/i18n';
 
 interface MemberContributionChartProps {
@@ -76,20 +76,13 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
         hasLoans: false
       };
     }
-    const userLoans = loans.filter(l => 
-      (activeMember.uid && l.userId && l.userId === activeMember.uid) ||
-      (activeMember.email && l.userEmail && l.userEmail.toLowerCase().trim() === activeMember.email.toLowerCase().trim())
-    );
+    const userLoans = loans.filter(l => isRecordMatchMember(l, activeMember, members));
     const userPayments = (loanPayments || []).filter(p => {
       const parentLoan = loans.find(l => l.id === p.loanId);
       if (parentLoan) {
-        const matchLoanUid = activeMember.uid && parentLoan.userId && parentLoan.userId === activeMember.uid;
-        const matchLoanEmail = activeMember.email && parentLoan.userEmail && parentLoan.userEmail.toLowerCase().trim() === activeMember.email.toLowerCase().trim();
-        if (matchLoanUid || matchLoanEmail) return true;
+        return isRecordMatchMember(parentLoan, activeMember, members);
       }
-      const matchDirectUid = activeMember.uid && p.userId && p.userId === activeMember.uid;
-      const matchDirectEmail = activeMember.email && p.userEmail && p.userEmail.toLowerCase().trim() === activeMember.email.toLowerCase().trim();
-      return matchDirectUid || matchDirectEmail;
+      return isRecordMatchMember(p, activeMember, members);
     });
     const sanctionedLoans = userLoans.filter(l => l.status === 'approved' || l.status === 'paid');
     const totalSanctioned = sanctionedLoans.reduce((acc, l) => acc + (l.approvedAmount || l.amount || 0), 0);
@@ -106,7 +99,7 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
       activeLoanCount,
       hasLoans: sanctionedLoans.length > 0
     };
-  }, [loans, loanPayments, activeMember]);
+  }, [loans, loanPayments, activeMember, members]);
 
   // Filtered members for dropdown search
   const filteredMembers = useMemo(() => {
@@ -122,10 +115,8 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
   // Current active index in members array for prev/next buttons
   const activeIndex = useMemo(() => {
     if (!activeMember) return -1;
-    return members.findIndex(m => 
-      (activeMember.uid && m.uid === activeMember.uid) || 
-      (activeMember.email && m.email.toLowerCase() === activeMember.email.toLowerCase())
-    );
+    const activeKey = getMemberIdentifier(activeMember);
+    return members.findIndex(m => getMemberIdentifier(m) === activeKey);
   }, [members, activeMember]);
 
   const handlePrevMember = (e: React.MouseEvent) => {
@@ -173,11 +164,8 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
   // Gather contributions for active member
   const userContribs = useMemo(() => {
     if (!activeMember) return [];
-    return contributions.filter(c => 
-      ((activeMember.uid && c.userId === activeMember.uid) || 
-       (activeMember.email && c.userEmail?.toLowerCase().trim() === activeMember.email.toLowerCase().trim()))
-    );
-  }, [activeMember, contributions]);
+    return contributions.filter(c => isRecordMatchMember(c, activeMember, members));
+  }, [activeMember, contributions, members]);
 
   // Monthly summary data for stats
   const monthlyData = useMemo(() => {
@@ -309,9 +297,7 @@ export const MemberContributionChart: React.FC<MemberContributionChartProps> = (
                       <p className="text-center py-4 text-xs text-slate-400">{knText('No member matches search')}</p>
                     ) : (
                       filteredMembers.map((m) => {
-                        const isSelected = 
-                          (activeMember.uid && m.uid === activeMember.uid) || 
-                          (activeMember.email && m.email.toLowerCase() === activeMember.email.toLowerCase());
+                        const isSelected = getMemberIdentifier(m) === getMemberIdentifier(activeMember);
                         
                         return (
                           <button

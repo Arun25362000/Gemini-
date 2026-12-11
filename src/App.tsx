@@ -29,6 +29,7 @@ import {
   updateDoc, 
   deleteDoc, 
   getDocs,
+  getDocsFromServer,
   writeBatch,
   getDocFromServer,
   Timestamp
@@ -176,29 +177,39 @@ import {
   PRANESH_LEGACY_UID,
   PRANESH_ADDRESS,
   getMemberContributionStart,
-  isContributionDueForMemberInMonth
+  isContributionDueForMemberInMonth,
+  normalizeMemberName,
+  getMemberIdentifier as getMemberIdentifierUtil,
+  getSharedEmailSet,
+  findMemberForRecord,
+  isRecordMatchMember,
+  normalizeEmailAddress,
+  normalizePhoneNumber,
+  normalizeExcelRow,
+  getExcelCell,
+  formatExcelPhoneValue,
+  parseJoinDateParts,
+  getLoanDisbursalBreakdown,
+  LIQUID_POOL_CALIBRATION_VERSION,
+  LIQUID_POOL_BASELINE_CASH,
+  LIQUID_POOL_BASELINE_ONLINE,
+  type LiquidPoolCalibration,
+  filterValidLoanPayments,
+  computeFinancialPoolStats
 } from './lib/utils';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import XLSX from 'xlsx-js-style';
 import JSZip from 'jszip';
 
+let latestUsersForMatching: UserProfile[] = [];
+
 export const isContribMatchUser = (c: Contribution, targetUser: any): boolean => {
-  if (!targetUser) return false;
-  if (isPraneshMember(c) && isPraneshMember(targetUser)) return true;
-  const uid = targetUser.uid || targetUser.id;
-  const email = (targetUser.email || '').toLowerCase().trim();
-  const cEmail = (c.userEmail || '').toLowerCase().trim();
-  return Boolean((uid && c.userId === uid) || (email && cEmail === email));
+  return isRecordMatchMember(c, targetUser, latestUsersForMatching);
 };
 
 export const isLoanMatchUser = (l: Loan, targetUser: any): boolean => {
-  if (!targetUser) return false;
-  if (isPraneshMember(l) && isPraneshMember(targetUser)) return true;
-  const uid = targetUser.uid || targetUser.id;
-  const email = (targetUser.email || '').toLowerCase().trim();
-  const lEmail = (l.userEmail || '').toLowerCase().trim();
-  return Boolean((uid && l.userId === uid) || (email && lEmail === email));
+  return isRecordMatchMember(l, targetUser, latestUsersForMatching);
 };
 
 export const isPaymentMatchUser = (p: LoanPayment, targetUser: any, loanList?: Loan[]): boolean => {
@@ -206,12 +217,9 @@ export const isPaymentMatchUser = (p: LoanPayment, targetUser: any, loanList?: L
   if (isPraneshMember(p) && isPraneshMember(targetUser)) return true;
   if (loanList && p.loanId) {
     const parentLoan = loanList.find(l => l.id === p.loanId);
-    if (parentLoan && isLoanMatchUser(parentLoan, targetUser)) return true;
+    if (parentLoan) return isLoanMatchUser(parentLoan, targetUser);
   }
-  const uid = targetUser.uid || targetUser.id;
-  const email = (targetUser.email || '').toLowerCase().trim();
-  const pEmail = (p.userEmail || '').toLowerCase().trim();
-  return Boolean((uid && p.userId === uid) || (email && pEmail === email));
+  return isRecordMatchMember(p, targetUser, latestUsersForMatching);
 };
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
@@ -509,15 +517,17 @@ export const isLoanRepaymentStartingInFuture = (loan: Loan, targetMonth: number,
  * First loan sanctioned = Loan #1, second loan sanctioned = Loan #2, etc.
  */
 export const getMemberLoanSequenceInfo = (loan: Loan, allLoansList: Loan[] = [], allUsersList: UserProfile[] = []) => {
-  const targetUser = allUsersList.find(u => 
-    isLoanMatchUser(loan, u) || 
-    (loan.userId && (u.uid === loan.userId || u.id === loan.userId)) ||
-    (loan.userEmail && u.email && u.email.toLowerCase().trim() === loan.userEmail.toLowerCase().trim())
-  );
-  const memberLoans = allLoansList.filter(l => 
-    (targetUser && isLoanMatchUser(l, targetUser)) ||
-    (loan.userId && l.userId === loan.userId) ||
-    (loan.userEmail && l.userEmail && l.userEmail.toLowerCase().trim() === loan.userEmail.toLowerCase().trim())
+  const usersPool = allUsersList.length > 0 ? allUsersList : latestUsersForMatching;
+  const targetUser = findMemberForRecord(loan, usersPool);
+  const memberLoans = allLoansList.filter(l =>
+    targetUser
+      ? isRecordMatchMember(l, targetUser, usersPool)
+      : isRecordMatchMember(l, {
+          uid: loan.userId && !loan.userId.includes('@') ? loan.userId : null,
+          id: loan.userId,
+          email: loan.userEmail,
+          displayName: loan.userName
+        }, usersPool)
   );
 
   // Sort chronologically ascending by sanction date
@@ -721,14 +731,36 @@ export default function App() {
   const [loans, setLoans] = useState<Loan[]>([]);
   const [loanPayments, setLoanPayments] = useState<LoanPayment[]>([]);
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
+  const [liquidPoolCalibration, setLiquidPoolCalibration] = useState<LiquidPoolCalibration | null>(() => {
+    try {
+      const raw = localStorage.getItem(`unnati_liquid_pool_calib_${LIQUID_POOL_CALIBRATION_VERSION}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed?.version === LIQUID_POOL_CALIBRATION_VERSION) {
+        return {
+          cashOffset: Number(parsed.cashOffset) || 0,
+          onlineOffset: Number(parsed.onlineOffset) || 0,
+          version: parsed.version
+        };
+      }
+    } catch {
+      // Ignore storage read issues
+    }
+    return null;
+  });
+  const [dataStreamsReady, setDataStreamsReady] = useState({
+    contributions: false,
+    loans: false,
+    loanPayments: false,
+    calibration: false
+  });
+  const isCalibratingPoolRef = useRef(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isAdding, setIsAdding] = useState(false);
   const [isAddingMember, setIsAddingMember] = useState(false);
   const [addMemberTab, setAddMemberTab] = useState<'individual' | 'bulk'>('individual');
   const [isBulkAdding, setIsBulkAdding] = useState(false);
-  const [showAddMemberDropdown, setShowAddMemberDropdown] = useState(false);
-  const [showMemberRemindersDropdown, setShowMemberRemindersDropdown] = useState(false);
   const [editingUser, setEditingUser] = useState<UserProfile | null>(null);
   const [originalEditingEmail, setOriginalEditingEmail] = useState<string | null>(null);
   const [editingContribution, setEditingContribution] = useState<Contribution | null>(null);
@@ -781,7 +813,9 @@ export default function App() {
   const [adminLoanAmount, setAdminLoanAmount] = useState(10000);
   const [adminLoanDetails, setAdminLoanDetails] = useState('');
   const [adminLoanStatus, setAdminLoanStatus] = useState<'pending' | 'approved'>('approved');
-  const [adminLoanPaymentMode, setAdminLoanPaymentMode] = useState<'Online' | 'Cash'>('Online');
+  const [adminLoanPaymentMode, setAdminLoanPaymentMode] = useState<'Online' | 'Cash' | 'Cash + Online'>('Online');
+  const [adminLoanCashAmount, setAdminLoanCashAmount] = useState<number>(0);
+  const [adminLoanOnlineAmount, setAdminLoanOnlineAmount] = useState<number>(0);
   const [isSubmittingAdminLoan, setIsSubmittingAdminLoan] = useState(false);
   const [loanDate, setLoanDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [filterMonth, setFilterMonth] = useState<number | 'all'>(new Date().getMonth() + 1);
@@ -982,7 +1016,9 @@ export default function App() {
   const [isSettlingPending, setIsSettlingPending] = useState(false);
   const [settlePaymentMode, setSettlePaymentMode] = useState<'Online' | 'Cash'>('Online');
   const [approvingLoanForPaymentMode, setApprovingLoanForPaymentMode] = useState<Loan | null>(null);
-  const [selectedDisbursalMode, setSelectedDisbursalMode] = useState<'Online' | 'Cash'>('Online');
+  const [selectedDisbursalMode, setSelectedDisbursalMode] = useState<'Online' | 'Cash' | 'Cash + Online'>('Online');
+  const [selectedDisbursalCashAmount, setSelectedDisbursalCashAmount] = useState<number>(0);
+  const [selectedDisbursalOnlineAmount, setSelectedDisbursalOnlineAmount] = useState<number>(0);
   const [loanAppStatusTab, setLoanAppStatusTab] = useState<'pending' | 'approved' | 'paid' | 'declined'>('pending');
   const hasInitializedLoanAppTabRef = useRef(false);
 
@@ -1162,14 +1198,6 @@ export default function App() {
         setAdminManualRepayment(prev => ({ ...prev, isOpen: false }));
         return;
       }
-      if (showAddMemberDropdown) {
-        setShowAddMemberDropdown(false);
-        return;
-      }
-      if (showMemberRemindersDropdown) {
-        setShowMemberRemindersDropdown(false);
-        return;
-      }
       if (isBulkAdding) {
         setIsBulkAdding(false);
         return;
@@ -1259,8 +1287,6 @@ export default function App() {
   }, [
     paymentModal,
     adminManualRepayment,
-    showAddMemberDropdown,
-    showMemberRemindersDropdown,
     isBulkAdding,
     isAdding,
     isAddingMember,
@@ -1371,25 +1397,28 @@ export default function App() {
   };
 
   const getMemberIdentifier = (u: UserProfile | any): string => {
-    if (!u) return '';
-    return u.uid || u.id || (u.email ? u.email.trim().toLowerCase() : '') || '';
+    return getMemberIdentifierUtil(u);
   };
 
   const findMemberByIdentifier = (idOrEmail: string | null | undefined): UserProfile | undefined => {
     if (!idOrEmail) return undefined;
-    const clean = idOrEmail.trim().toLowerCase();
-    return allUsers.find(u => {
-      if (u.uid && u.uid === idOrEmail) return true;
-      if (u.id && u.id === idOrEmail) return true;
-      if (u.email && u.email.trim().toLowerCase() === clean) return true;
-      if (u.phoneNumber && u.phoneNumber.replace(/\D/g, '') === clean.replace(/\D/g, '')) return true;
-      return false;
-    }) || sortedMembers.find(u => {
-      if (u.uid && u.uid === idOrEmail) return true;
-      if (u.id && u.id === idOrEmail) return true;
-      if (u.email && u.email.trim().toLowerCase() === clean) return true;
-      return false;
-    });
+    const raw = idOrEmail.trim();
+    const clean = raw.toLowerCase();
+    const cleanDigits = normalizePhoneNumber(raw);
+    const pool = [...allUsers, ...sortedMembers];
+    // Pass 1: exact Firebase uid or Firestore doc id match
+    const byId = pool.find(u => (u.uid && u.uid === raw) || (u.id && u.id === raw));
+    if (byId) return byId;
+    // Pass 2: email match (only when unambiguous or fallback)
+    if (clean.includes('@')) {
+      const byEmail = pool.find(u => normalizeEmailAddress(u.email) === clean);
+      if (byEmail) return byEmail;
+    }
+    // Pass 3: phone match only when input actually contains phone digits
+    if (cleanDigits.length >= 6) {
+      return pool.find(u => normalizePhoneNumber(u.phoneNumber) === cleanDigits);
+    }
+    return undefined;
   };
 
   const openAddLoanModalForUser = (targetUser?: UserProfile | null) => {
@@ -1404,8 +1433,55 @@ export default function App() {
     setAdminLoanAmount(10000);
     setAdminLoanDetails('');
     setAdminLoanPaymentMode('Online');
+    setAdminLoanCashAmount(0);
+    setAdminLoanOnlineAmount(0);
     setAdminLoanStatus('approved');
     setIsAddingLoan(true);
+  };
+
+  const handleAdminLoanAmountChange = (rawAmt: number) => {
+    const cleanAmt = Math.max(0, Math.round(Number(rawAmt) || 0));
+    setAdminLoanAmount(cleanAmt);
+    if (adminLoanPaymentMode === 'Cash + Online') {
+      const nextCash = Math.min(cleanAmt, Math.max(0, adminLoanCashAmount));
+      setAdminLoanCashAmount(nextCash);
+      setAdminLoanOnlineAmount(Math.max(0, cleanAmt - nextCash));
+    }
+  };
+
+  const handleAdminLoanPaymentModeChange = (mode: 'Online' | 'Cash' | 'Cash + Online') => {
+    setAdminLoanPaymentMode(mode);
+    if (mode === 'Cash + Online') {
+      const total = Math.max(0, Math.round(Number(adminLoanAmount) || 0));
+      const availCash = Math.max(0, Math.round(financials.cashBalance || 0));
+      if (total <= 0) {
+        setAdminLoanCashAmount(0);
+        setAdminLoanOnlineAmount(0);
+      } else if (availCash > 0 && availCash < total) {
+        setAdminLoanCashAmount(availCash);
+        setAdminLoanOnlineAmount(total - availCash);
+      } else {
+        const halfCash = Math.floor(total / 2);
+        setAdminLoanCashAmount(halfCash);
+        setAdminLoanOnlineAmount(total - halfCash);
+      }
+    }
+  };
+
+  const handleAdminLoanCashChange = (rawCash: number) => {
+    const cleanCash = Math.max(0, Math.round(Number(rawCash) || 0));
+    setAdminLoanCashAmount(cleanCash);
+    if (adminLoanAmount > 0 && cleanCash <= adminLoanAmount) {
+      setAdminLoanOnlineAmount(adminLoanAmount - cleanCash);
+    }
+  };
+
+  const handleAdminLoanOnlineChange = (rawOnline: number) => {
+    const cleanOnline = Math.max(0, Math.round(Number(rawOnline) || 0));
+    setAdminLoanOnlineAmount(cleanOnline);
+    if (adminLoanAmount > 0 && cleanOnline <= adminLoanAmount) {
+      setAdminLoanCashAmount(adminLoanAmount - cleanOnline);
+    }
   };
 
   const addAdminLoan = async () => {
@@ -1430,6 +1506,21 @@ export default function App() {
       return;
     }
 
+    const isSplitMode = adminLoanPaymentMode === 'Cash + Online';
+    const finalCashAmt = isSplitMode ? Math.max(0, Math.round(Number(adminLoanCashAmount) || 0)) : adminLoanPaymentMode === 'Cash' ? adminLoanAmount : 0;
+    const finalOnlineAmt = isSplitMode ? Math.max(0, Math.round(Number(adminLoanOnlineAmount) || 0)) : adminLoanPaymentMode === 'Online' ? adminLoanAmount : 0;
+
+    if (isSplitMode) {
+      if (finalCashAmt <= 0 || finalOnlineAmt <= 0) {
+        notify('error', 'For Cash + Online mode, both Cash and Online amounts must be greater than ₹0.');
+        return;
+      }
+      if (finalCashAmt + finalOnlineAmt !== adminLoanAmount) {
+        notify('error', `Cash (₹${finalCashAmt.toLocaleString('en-IN')}) + Online (₹${finalOnlineAmt.toLocaleString('en-IN')}) must equal Loan Amount (₹${adminLoanAmount.toLocaleString('en-IN')}).`);
+        return;
+      }
+    }
+
     setIsSubmittingAdminLoan(true);
     try {
       if (adminLoanStatus === 'approved' && financials.availableBalance > 0 && adminLoanAmount > financials.availableBalance) {
@@ -1444,12 +1535,14 @@ export default function App() {
         userEmail: (targetUser.email || '').trim().toLowerCase(),
         userName: targetUser.displayName || 'Member',
         amount: adminLoanAmount,
-        details: adminLoanDetails || 'Admin Sanctioned Loan',
+        details: adminLoanDetails.trim() || 'Admin Sanctioned',
         status: adminLoanStatus,
         createdAt: timestampValue,
         loanDate: cleanLoanDate,
         disbursementDate: cleanLoanDate,
-        paymentMode: adminLoanPaymentMode
+        paymentMode: adminLoanPaymentMode,
+        cashAmount: finalCashAmt,
+        onlineAmount: finalOnlineAmt
       };
 
       if (adminLoanStatus === 'approved') {
@@ -1462,11 +1555,15 @@ export default function App() {
 
       await addDoc(collection(db, 'loans'), loanData);
       
+      const formattedModeDisplay = isSplitMode
+        ? `Cash + Online (Cash: ₹${finalCashAmt.toLocaleString('en-IN')} + Online: ₹${finalOnlineAmt.toLocaleString('en-IN')})`
+        : adminLoanPaymentMode;
+
       if (targetUser.uid) {
         createNotification(
           targetUser.uid, 
           adminLoanStatus === 'approved' ? "Loan Recorded" : "Loan Application Recorded", 
-          `An admin has recorded a ${adminLoanStatus === 'approved' ? 'approved' : 'pending'} loan of ₹${adminLoanAmount.toLocaleString('en-IN')} for you.`, 
+          `An admin has recorded a ${adminLoanStatus === 'approved' ? 'approved' : 'pending'} loan of ₹${adminLoanAmount.toLocaleString('en-IN')} (${formattedModeDisplay}) for you.`, 
           'loan'
         );
       }
@@ -1491,7 +1588,7 @@ export default function App() {
         ? format(new Date(cleanLoanDate + 'T12:00:00'), 'dd MMM yyyy') 
         : format(new Date(), 'dd MMM yyyy');
 
-      const waMessage = `*Unnati Trust - Loan Acknowledgment* 📋✅\n\nDear *${memberName}*,\nYour loan has been successfully recorded.\n\n• *Loan Amount:* ₹${adminLoanAmount.toLocaleString('en-IN')}\n• *Tenure:* ${tenure} Months (${tenure} Installments)\n• *First EMI Amount:* ₹${firstMonthEmi.toLocaleString('en-IN')} (Principal: ₹${monthlyPrincipal.toLocaleString('en-IN')} + 1st Mo Interest: ₹${firstMonthInterest.toLocaleString('en-IN')})\n• *Payment Mode:* ${adminLoanPaymentMode}\n• *Date:* ${formattedLoanDate}\n\n*Note:* Repayment starts from next month. Installments of ₹5,000 principal plus 0.5% monthly reducing interest are due between the 1st and 10th of every month starting from next month.\n\nThank you`;
+      const waMessage = `*Unnati Trust - Loan Acknowledgment* 📋✅\n\nDear *${memberName}*,\nYour loan has been successfully recorded.\n\n• *Loan Amount:* ₹${adminLoanAmount.toLocaleString('en-IN')}\n• *Tenure:* ${tenure} Months (${tenure} Installments)\n• *First EMI Amount:* ₹${firstMonthEmi.toLocaleString('en-IN')} (Principal: ₹${monthlyPrincipal.toLocaleString('en-IN')} + 1st Mo Interest: ₹${firstMonthInterest.toLocaleString('en-IN')})\n• *Payment Mode:* ${formattedModeDisplay}\n• *Date:* ${formattedLoanDate}\n\n*Note:* Repayment starts from next month. Installments of ₹5,000 principal plus 0.5% monthly reducing interest are due between the 1st and 10th of every month starting from next month.\n\nThank you`;
 
       // Never leave WhatsApp modal dialog on the Unnati app
       setPendingWhatsAppModal(null);
@@ -1502,6 +1599,8 @@ export default function App() {
       setAdminLoanAmount(10000);
       setAdminLoanDetails('');
       setAdminLoanPaymentMode('Online');
+      setAdminLoanCashAmount(0);
+      setAdminLoanOnlineAmount(0);
       setLoanDate(format(new Date(), 'yyyy-MM-dd'));
 
       if (formattedPhone && waRes) {
@@ -1818,10 +1917,11 @@ export default function App() {
 
     // Check & trigger monthly contribution push reminder (₹1,000 unrecorded on 5th)
     checkAndTriggerMonthlyContributionPushReminder(
-      { ...user, role: profile?.role, joinDate: profile?.joinDate },
+      { ...user, displayName: profile?.displayName || user.displayName, role: profile?.role, joinDate: profile?.joinDate },
       contributions,
       db,
-      createNotification
+      createNotification,
+      allUsers
     ).then((res) => {
       if (res.triggered) {
         console.log('[Push Service] 5th-of-month contribution push reminder sent to member.');
@@ -1830,17 +1930,18 @@ export default function App() {
 
     // Check & trigger Loan Repayment Due alert (5th and 9th of month for active loans)
     checkAndTriggerLoanRepaymentDuePushReminder(
-      { ...user, role: profile?.role },
+      { ...user, displayName: profile?.displayName || user.displayName, role: profile?.role },
       loans,
       loanPayments,
       db,
-      createNotification
+      createNotification,
+      allUsers
     ).then((res) => {
       if (res.triggered) {
         console.log(`[Push Service] ${res.cycle} loan repayment due alert sent to member.`);
       }
     });
-  }, [user, loading, isUserAdminExempt, profile?.role, profile?.joinDate, contributions.length, loans.length, loanPayments.length]);
+  }, [user, loading, isUserAdminExempt, profile?.role, profile?.displayName, profile?.joinDate, contributions.length, loans.length, loanPayments.length, allUsers.length]);
 
   const notify = useCallback(
     (
@@ -1885,12 +1986,14 @@ export default function App() {
   useEffect(() => {
     console.log("App mounted. User:", user?.email, "isAdmin:", isAdmin);
   }, [user, isAdmin]);
+  latestUsersForMatching = allUsers;
+  const activeMatchingSubject = profile ? { ...profile, uid: user?.uid || profile.uid, email: user?.email || profile.email } : user;
   const hasActiveLoan = loans.some(l => 
-    isLoanMatchUser(l, user) && 
+    isLoanMatchUser(l, activeMatchingSubject) && 
     (l.status === 'approved' || l.status === 'pending')
   );
   const myContributions = contributions.filter(c => 
-    isContribMatchUser(c, user)
+    isContribMatchUser(c, activeMatchingSubject)
   );
 
   const availableContributionYears = useMemo(() => {
@@ -1934,7 +2037,7 @@ export default function App() {
 
       const allMembersPaidContrib = dueMembers.every(u => 
         contributions.some(c => 
-          ((u.uid && c.userId === u.uid) || (u.email && c.userEmail?.toLowerCase() === u.email.toLowerCase())) &&
+          isRecordMatchMember(c, u, allUsers) &&
           c.month === currentMonth && c.year === currentYear && c.status === 'paid'
         )
       );
@@ -1953,13 +2056,12 @@ export default function App() {
 
       return allMembersPaidContrib && allRepaymentsPaid;
     }
-    return contributions.some(c => 
-      ((user?.uid && c.userId === user.uid) || (user?.email && c.userEmail?.toLowerCase() === user.email.toLowerCase())) && 
+    return myContributions.some(c => 
       c.month === currentMonth && 
       c.year === currentYear && 
       c.status === 'paid'
     );
-  }, [user, isSystemAdmin, allUsers, contributions, loans, loanPayments, currentMonth, currentYear]);
+  }, [myContributions, isSystemAdmin, allUsers, contributions, loans, loanPayments, currentMonth, currentYear]);
 
   const hasPendingCurrent = useMemo(() => {
     if (isSystemAdmin) {
@@ -1967,7 +2069,7 @@ export default function App() {
       const nonAdminUsers = allUsers.filter(u => u.email?.toLowerCase() !== SYSTEM_ADMIN_EMAIL.toLowerCase());
       const anyPendingContrib = nonAdminUsers.some(u => 
         contributions.some(c => 
-          ((u.uid && c.userId === u.uid) || (u.email && c.userEmail?.toLowerCase() === u.email.toLowerCase())) && 
+          isRecordMatchMember(c, u, allUsers) && 
           c.month === currentMonth && c.year === currentYear && c.status === 'pending'
         )
       );
@@ -1984,13 +2086,12 @@ export default function App() {
       );
       return anyPendingContrib || anyPendingLoan;
     }
-    return contributions.some(c => 
-      ((user?.uid && c.userId === user.uid) || (user?.email && c.userEmail?.toLowerCase() === user.email.toLowerCase())) && 
+    return myContributions.some(c => 
       c.month === currentMonth && 
       c.year === currentYear && 
       c.status === 'pending'
     );
-  }, [user, isSystemAdmin, hasPaidCurrent, allUsers, contributions, loans, loanPayments, currentMonth, currentYear]);
+  }, [myContributions, isSystemAdmin, hasPaidCurrent, allUsers, contributions, loans, loanPayments, currentMonth, currentYear]);
   const isLate = !hasPaidCurrent && !hasPendingCurrent && isCurrentMonthDueForProfile && new Date().getDate() > DUE_DAY;
 
   // Advance Contributions Summary for Admin
@@ -2035,23 +2136,30 @@ export default function App() {
       .sort((a, b) => b.totalAmount - a.totalAmount);
   }, [allUsers, contributions, currentMonth, currentYear]);
 
-  // Fast lookup map for advance summary by member id / email
+  const sharedEmailsSet = useMemo(() => getSharedEmailSet(allUsers), [allUsers]);
+
+  // Fast lookup map for advance summary by unique member id (and unique email if unshared)
   const advanceSummaryMap = useMemo(() => {
     const map = new Map<string, { count: number; totalAmount: number; spanText: string; contribs: typeof contributions }>();
     membersAdvanceList.forEach(item => {
       const data = { count: item.count, totalAmount: item.totalAmount, spanText: item.spanText, contribs: item.advanceContribs };
+      if (item.user?.uid) map.set(item.user.uid, data);
+      if ((item.user as any)?.id) map.set((item.user as any).id, data);
       if (item.uid) map.set(item.uid, data);
-      if (item.email) map.set(item.email.toLowerCase(), data);
+      if (item.email && !sharedEmailsSet.has(item.email.toLowerCase())) {
+        map.set(item.email.toLowerCase(), data);
+      }
     });
     return map;
-  }, [membersAdvanceList]);
+  }, [membersAdvanceList, sharedEmailsSet]);
 
   // Advance contribution summary for the currently logged-in member
   const myAdvanceSummary = useMemo(() => {
     if (!user) return { count: 0, totalAmount: 0, spanText: '', contribs: [] as typeof contributions };
+    const sharedEmails = getSharedEmailSet(allUsers);
     const uid = user.uid;
     const email = user.email?.toLowerCase().trim();
-    const found = (uid && advanceSummaryMap.get(uid)) || (email && advanceSummaryMap.get(email));
+    const found = (uid && advanceSummaryMap.get(uid)) || ((email && !sharedEmails.has(email)) ? advanceSummaryMap.get(email) : undefined);
     if (found) return found;
 
     // Direct fallback from myContributions in case user is resolving or not in allUsers yet
@@ -2071,7 +2179,7 @@ export default function App() {
       : `${format(new Date(first.year, first.month - 1, 1), 'MMM yyyy')} - ${format(new Date(last.year, last.month - 1, 1), 'MMM yyyy')}`;
 
     return { count, totalAmount, spanText, contribs: advList };
-  }, [user, advanceSummaryMap, myContributions, currentMonth, currentYear]);
+  }, [user, allUsers, advanceSummaryMap, myContributions, currentMonth, currentYear]);
 
   const sortedContributions = useMemo(() => {
     if (!appliedFilter) return [];
@@ -2085,9 +2193,10 @@ export default function App() {
     if (isAdmin && searchQuery) {
       const query = searchQuery.toLowerCase();
       items = items.filter(c => {
-        const user = allUsers.find(u => (c.userId && u.uid === c.userId) || (c.userEmail && u.email.toLowerCase() === c.userEmail.toLowerCase()));
+        const matchedMember = findMemberForRecord(c, allUsers);
         return (
-          user?.displayName?.toLowerCase().includes(query) ||
+          matchedMember?.displayName?.toLowerCase().includes(query) ||
+          (c as any).userName?.toLowerCase().includes(query) ||
           c.userEmail?.toLowerCase().includes(query) ||
           c.amount.toString().includes(query) ||
           c.status.toLowerCase().includes(query)
@@ -2113,8 +2222,8 @@ export default function App() {
     if (sortConfig.field) {
       items = [...items].sort((a, b) => {
         if (sortConfig.field === 'member') {
-          const nameA = allUsers.find(u => (a.userId && u.uid === a.userId) || (a.userEmail && u.email.toLowerCase() === a.userEmail.toLowerCase()))?.displayName || a.userEmail.split('@')[0];
-          const nameB = allUsers.find(u => (b.userId && u.uid === b.userId) || (b.userEmail && u.email.toLowerCase() === b.userEmail.toLowerCase()))?.displayName || b.userEmail.split('@')[0];
+          const nameA = findMemberForRecord(a, allUsers)?.displayName || (a as any).userName || a.userEmail.split('@')[0];
+          const nameB = findMemberForRecord(b, allUsers)?.displayName || (b as any).userName || b.userEmail.split('@')[0];
           return sortConfig.direction === 'asc' ? nameA.localeCompare(nameB) : nameB.localeCompare(nameA);
         } else if (sortConfig.field === 'month') {
           const yearDiff = (a.year || 0) - (b.year || 0);
@@ -2142,9 +2251,10 @@ export default function App() {
     return items;
   }, [contributions, myContributions, isAdmin, appliedFilter, sortConfig, allUsers, searchQuery, paymentMethodFilter]);
 
-  // Set of user UIDs and emails with active loans (approved and remaining principal > 0)
+  // Set of member identifiers (uid, docId, and unshared emails) with active loans (approved and remaining principal > 0)
   const activeLoanUserIdentifiers = useMemo(() => {
     const activeSet = new Set<string>();
+    const sharedEmails = getSharedEmailSet(allUsers);
     loans.forEach(loan => {
       if (loan.status !== 'approved') return;
       const approvedAmount = loan.approvedAmount || loan.amount || 0;
@@ -2152,9 +2262,12 @@ export default function App() {
       
       const payments = loanPayments.filter(p => {
         if (p.loanId) return p.loanId === loan.id;
-        const isMatchUser = (loan.userId && p.userId === loan.userId) ||
-          (loan.userEmail && p.userEmail && loan.userEmail.toLowerCase().trim() === p.userEmail.toLowerCase().trim());
-        return Boolean(isMatchUser);
+        return isRecordMatchMember(p, {
+          uid: loan.userId && !loan.userId.includes('@') ? loan.userId : null,
+          id: loan.userId,
+          email: loan.userEmail,
+          displayName: loan.userName
+        }, allUsers);
       });
       const paidPrincipal = payments
         .filter(p => p.status === 'paid')
@@ -2162,8 +2275,21 @@ export default function App() {
 
       const isFullyPaid = paidPrincipal >= approvedAmount;
       if (!isFullyPaid) {
-        if (loan.userId) activeSet.add(loan.userId);
-        if (loan.userEmail) activeSet.add(loan.userEmail.toLowerCase().trim());
+        const owner = findMemberForRecord(loan, allUsers);
+        if (owner) {
+          if (owner.uid) activeSet.add(owner.uid);
+          if ((owner as any).id) activeSet.add((owner as any).id);
+          const ownerEmail = normalizeEmailAddress(owner.email);
+          if (ownerEmail && !sharedEmails.has(ownerEmail)) {
+            activeSet.add(ownerEmail);
+          }
+        } else {
+          if (loan.userId) activeSet.add(loan.userId);
+          const loanEmail = normalizeEmailAddress(loan.userEmail);
+          if (loanEmail && !sharedEmails.has(loanEmail)) {
+            activeSet.add(loanEmail);
+          }
+        }
         if (isPraneshMember(loan)) {
           activeSet.add(PRANESH_CANONICAL_UID);
           activeSet.add(PRANESH_LEGACY_UID);
@@ -2173,7 +2299,19 @@ export default function App() {
       }
     });
     return activeSet;
-  }, [loans, loanPayments]);
+  }, [loans, loanPayments, allUsers]);
+
+  const hasMemberActiveLoan = useCallback((u?: UserProfile | null): boolean => {
+    if (!u) return false;
+    if (u.uid && activeLoanUserIdentifiers.has(u.uid)) return true;
+    if ((u as any).id && activeLoanUserIdentifiers.has((u as any).id)) return true;
+    const normEmail = normalizeEmailAddress(u.email);
+    if (normEmail && activeLoanUserIdentifiers.has(normEmail)) return true;
+    if (isPraneshMember(u) && (activeLoanUserIdentifiers.has(PRANESH_CANONICAL_UID) || activeLoanUserIdentifiers.has(PRANESH_CANONICAL_EMAIL))) {
+      return true;
+    }
+    return false;
+  }, [activeLoanUserIdentifiers]);
 
   const sortedMembers = useMemo(() => {
     let items = allUsers.filter(u => u.email !== SYSTEM_ADMIN_EMAIL);
@@ -2221,8 +2359,8 @@ export default function App() {
             const paidB = bContribs.some(c => c.month === currentMonth && c.year === currentYear);
             return memberSortConfig.direction === 'asc' ? (paidA === paidB ? 0 : paidA ? -1 : 1) : (paidA === paidB ? 0 : paidA ? 1 : -1);
           case 'activeLoan': {
-            const hasLoanA = (a.uid && activeLoanUserIdentifiers.has(a.uid)) || (a.email && activeLoanUserIdentifiers.has(a.email.toLowerCase().trim())) ? 1 : 0;
-            const hasLoanB = (b.uid && activeLoanUserIdentifiers.has(b.uid)) || (b.email && activeLoanUserIdentifiers.has(b.email.toLowerCase().trim())) ? 1 : 0;
+            const hasLoanA = hasMemberActiveLoan(a) ? 1 : 0;
+            const hasLoanB = hasMemberActiveLoan(b) ? 1 : 0;
             if (hasLoanA !== hasLoanB) {
               return memberSortConfig.direction === 'asc' ? hasLoanA - hasLoanB : hasLoanB - hasLoanA;
             }
@@ -2236,17 +2374,16 @@ export default function App() {
       });
     }
     return items;
-  }, [allUsers, contributions, memberSortConfig, currentMonth, currentYear, isAdmin, searchQuery, activeLoanUserIdentifiers]);
+  }, [allUsers, contributions, memberSortConfig, currentMonth, currentYear, isAdmin, searchQuery, hasMemberActiveLoan]);
 
   const activeLoanMembersCount = useMemo(() => {
     return allUsers.filter(u => 
       u.email !== SYSTEM_ADMIN_EMAIL &&
-      ((u.uid && activeLoanUserIdentifiers.has(u.uid)) ||
-       (u.email && activeLoanUserIdentifiers.has(u.email.toLowerCase().trim())))
+      hasMemberActiveLoan(u)
     ).length;
-  }, [allUsers, activeLoanUserIdentifiers]);
+  }, [allUsers, hasMemberActiveLoan]);
 
-  // Unpaid members for current month batch reminders (includes all 48 members including Arun J; only excludes system unnati account)
+  // Unpaid members for current month batch reminders
   const unpaidMembersForBatch = useMemo(() => {
     return allUsers.filter(u => {
       const email = (u.email || '').toLowerCase().trim();
@@ -2272,7 +2409,7 @@ export default function App() {
   const openBatchReminder = useCallback(() => {
     const validIds = unpaidMembersForBatch
       .filter(u => Boolean(u.phoneNumber || (u as any).phone))
-      .map(u => u.uid || u.email);
+      .map(u => getMemberIdentifier(u));
     setSelectedBatchMemberIds(validIds);
     setSentBatchMemberIds([]);
     setBatchSearchQuery('');
@@ -2298,7 +2435,7 @@ export default function App() {
     const targetPool = filteredBatchMembers;
     const validIds = targetPool
       .filter(u => Boolean(u.phoneNumber || (u as any).phone))
-      .map(u => u.uid || u.email);
+      .map(u => getMemberIdentifier(u));
     
     const allSelected = validIds.length > 0 && validIds.every(id => selectedBatchMemberIds.includes(id));
     if (allSelected) {
@@ -2318,7 +2455,7 @@ export default function App() {
   // Send WhatsApp reminders to all selected unpaid members simultaneously in 1 click
   const sendBatchRemindersSimultaneously = (customMembers?: UserProfile[]) => {
     const targetMembers = customMembers || unpaidMembersForBatch.filter(u => 
-      selectedBatchMemberIds.includes(u.uid || u.email) &&
+      selectedBatchMemberIds.includes(getMemberIdentifier(u)) &&
       Boolean(u.phoneNumber || (u as any).phone)
     );
 
@@ -2328,7 +2465,7 @@ export default function App() {
     }
 
     const monthName = format(new Date(), 'MMMM yyyy');
-    const newSent = targetMembers.map(m => m.uid || m.email);
+    const newSent = targetMembers.map(m => getMemberIdentifier(m));
     setSentBatchMemberIds(prev => Array.from(new Set([...prev, ...newSent])));
 
     // Dispatch the first member instantly with direct click gesture
@@ -2371,7 +2508,7 @@ export default function App() {
     }
     const monthName = format(new Date(), 'MMMM yyyy');
     const msg = `Hi ${member.displayName || 'Member'}, this is a reminder for your Unnati contribution of ₹1,000 for ${monthName}. Please make your payment. Ignore if already paid. Thanks!`;
-    const memberKey = member.uid || member.email;
+    const memberKey = getMemberIdentifier(member);
     setSentBatchMemberIds(prev => prev.includes(memberKey) ? prev : [...prev, memberKey]);
     launchWhatsApp(formattedPhone, msg);
   };
@@ -2390,7 +2527,7 @@ export default function App() {
   // 1-Click Batch Auto-Runner
   const startBatchAutoRunner = () => {
     const membersToSend = unpaidMembersForBatch.filter(u => 
-      selectedBatchMemberIds.includes(u.uid || u.email) &&
+      selectedBatchMemberIds.includes(getMemberIdentifier(u)) &&
       Boolean(u.phoneNumber || (u as any).phone)
     );
     if (membersToSend.length === 0) {
@@ -2406,7 +2543,7 @@ export default function App() {
 
   const advanceBatchQueue = (nextIdx: number) => {
     const membersToSend = unpaidMembersForBatch.filter(u => 
-      selectedBatchMemberIds.includes(u.uid || u.email) &&
+      selectedBatchMemberIds.includes(getMemberIdentifier(u)) &&
       Boolean(u.phoneNumber || (u as any).phone)
     );
     if (nextIdx >= membersToSend.length) {
@@ -2446,10 +2583,7 @@ export default function App() {
     for (const l of activeLoans) {
       if (!l.id) continue;
       
-      const targetUser = allUsers.find(u => 
-        (l.userId && u.uid === l.userId) || 
-        (l.userEmail && u.email.toLowerCase() === l.userEmail.toLowerCase())
-      );
+      const targetUser = findMemberForRecord(l, allUsers);
 
       const email = (l.userEmail || targetUser?.email || '').toLowerCase().trim();
       const name = (targetUser?.displayName || l.userName || '').toLowerCase().trim();
@@ -2619,41 +2753,13 @@ export default function App() {
 
     // Financial summary calculated directly from database records
     const financials = useMemo(() => {
-      // Filter contributions to only include paid records from 2026 onwards as requested
-      const paidContributions = contributions.filter(c => c.status === 'paid' && c.year >= 2026);
-      
-      // Filter loan payments belonging to approved or paid loans
-      const activeLoanIds = new Set(loans.filter(l => l.status === 'approved' || l.status === 'paid').map(l => l.id));
-      const paidLoanPayments = loanPayments.filter(p => {
-        // Use p.year for filtering as it's more reliable than parsing timestamp strings
-        return p.status === 'paid' && activeLoanIds.has(p.loanId) && (p.year || 0) >= 2026;
+      return computeFinancialPoolStats({
+        contributions,
+        loanPayments,
+        loans,
+        calibration: liquidPoolCalibration
       });
-      
-      const totalCollected = paidContributions.reduce((acc, c) => acc + c.amount, 0);
-      const totalInterest = paidLoanPayments.reduce((acc, p) => acc + (p.interest || 0), 0);
-      const totalPrincipalPaid = paidLoanPayments.reduce((acc, p) => acc + (p.amount || 0), 0);
-      
-      const approvedLoans = loans.filter(l => l.status === 'approved');
-      const outstandingPrincipal = approvedLoans.reduce((acc, l) => {
-        const payments = paidLoanPayments.filter(p => p.loanId === l.id);
-        const paidOfThisLoan = payments.reduce((pAcc, p) => pAcc + (p.amount || 0), 0);
-        return acc + Math.max(0, (l.approvedAmount || 0) - paidOfThisLoan);
-      }, 0);
-
-      // Total Group Savings is purely dynamic based on records in the database from 2026 onwards.
-      const totalSavings = totalCollected + totalInterest; 
-      const availableBalance = totalSavings - outstandingPrincipal;
-
-      return {
-        totalSavings,
-        totalCollected,
-        availableBalance: Math.max(0, availableBalance),
-        outstandingPrincipal,
-        totalInterest,
-        totalLoanIssued: loans.filter(l => l.status === 'approved' || l.status === 'paid').reduce((acc, l) => acc + (l.approvedAmount || 0), 0),
-        totalLoanPaid: totalPrincipalPaid
-      };
-    }, [contributions, loanPayments, loans]);
+    }, [contributions, loanPayments, loans, liquidPoolCalibration]);
 
   const calculateLoanRemainingTotal = (l: Loan, payments: LoanPayment[]) => {
     const paidPayments = payments.filter(p => p.status === 'paid');
@@ -2962,10 +3068,8 @@ export default function App() {
       if (isExemptAdministrator(u)) {
         return false;
       }
-      const uid = u.uid || u.id;
-      const email = (u.email || '').toLowerCase().trim();
       const hasPaid = contributions.some(c => {
-        const matchesUser = c.userId === uid || (!!c.userEmail && c.userEmail.toLowerCase().trim() === email);
+        const matchesUser = isRecordMatchMember(c, u, allUsers);
         return matchesUser && c.month === currentMonth && c.year === currentYear && (c.status === 'paid' || !c.status);
       });
       return !hasPaid;
@@ -2985,12 +3089,17 @@ export default function App() {
       }
       const hasPaid = loanPayments.some(p => {
         const matchesLoan = p.loanId === l.id;
-        const matchesUser = (p.userId === l.userId) || (!!p.userEmail && !!l.userEmail && p.userEmail.toLowerCase().trim() === l.userEmail.toLowerCase().trim());
+        const matchesUser = isRecordMatchMember(p, {
+          uid: l.userId && !l.userId.includes('@') ? l.userId : null,
+          id: l.userId,
+          email: l.userEmail,
+          displayName: l.userName
+        }, allUsers);
         return (matchesLoan || matchesUser) && p.month === currentMonth && p.year === currentYear && p.status === 'paid';
       });
       return !hasPaid;
     });
-  }, [loans, loanPayments, currentMonth, currentYear]);
+  }, [allUsers, loans, loanPayments, currentMonth, currentYear]);
 
   useEffect(() => {
     if (!isAdmin) {
@@ -3061,7 +3170,7 @@ export default function App() {
   }, [user]);
 
   useEffect(() => {
-    const backfillUserData = async (uid: string, email: string, oldUid?: string, oldEmail?: string) => {
+    const backfillUserData = async (uid: string, email: string, oldUid?: string, oldEmail?: string, memberDisplayName?: string) => {
       if (!email) return;
       try {
         console.log(`Checking for data to backfill for email: ${email}, oldUid: ${oldUid}, oldEmail: ${oldEmail}`);
@@ -3089,6 +3198,42 @@ export default function App() {
           if (!uidsToMatch.includes(PRANESH_LEGACY_UID)) uidsToMatch.push(PRANESH_LEGACY_UID);
         }
 
+        // Load users to guard sibling records sharing the same email
+        const existingUsersSnap = await getDocs(collection(db, 'users')).catch(() => null);
+        const knownUserProfiles: UserProfile[] = existingUsersSnap
+          ? existingUsersSnap.docs.map(d => ({ ...(d.data() as UserProfile), id: d.id }))
+          : [];
+        const otherSiblingDocs = knownUserProfiles.filter(u => {
+          const uEmail = normalizeEmailAddress(u.email);
+          const uDocId = u.id || u.uid || '';
+          return emailsToMatch.includes(uEmail) && uDocId !== uid && u.uid !== uid && (!oldUid || (uDocId !== oldUid && u.uid !== oldUid));
+        });
+        const hasSiblingWithSameEmail = otherSiblingDocs.length > 0;
+        const knownOtherMemberIds = new Set<string>();
+        knownUserProfiles.forEach(u => {
+          const dId = u.id || '';
+          const uId = u.uid || '';
+          if (dId && dId !== uid && dId !== oldUid) knownOtherMemberIds.add(dId);
+          if (uId && uId !== uid && uId !== oldUid) knownOtherMemberIds.add(uId);
+        });
+
+        const normMemberName = normalizeMemberName(memberDisplayName);
+        const shouldClaimRecordForUser = (data: any) => {
+          const recEmail = normalizeEmailAddress(data.userEmail);
+          const recUid = String(data.userId || '').trim();
+          if (recUid && uidsToMatch.includes(recUid)) return true;
+          if (!emailsToMatch.includes(recEmail)) return false;
+          // Never steal a record whose userId points to a different member's doc/UID
+          if (recUid && !recUid.includes('@') && knownOtherMemberIds.has(recUid)) return false;
+          if (hasSiblingWithSameEmail) {
+            const recName = normalizeMemberName(data.userName || data.displayName);
+            if (normMemberName && recName) return recName === normMemberName;
+            // Without an explicit oldUid migration, do not blindly claim ambiguous unlinked sibling records
+            return Boolean(oldUid && recUid === oldUid);
+          }
+          return true;
+        };
+
         const batch = writeBatch(db);
         let hasChanges = false;
 
@@ -3099,8 +3244,8 @@ export default function App() {
         });
 
         if (contribsSnap) {
-          contribsSnap.docs.forEach(doc => {
-            const data = doc.data();
+          contribsSnap.docs.forEach(docSnap => {
+            const data = docSnap.data();
             const cEmail = (data.userEmail || '').toLowerCase().trim();
             const cUid = data.userId || '';
             const matchEmail = emailsToMatch.includes(cEmail);
@@ -3113,7 +3258,7 @@ export default function App() {
                   cEmail !== PRANESH_CANONICAL_EMAIL ||
                   data.userName !== PRANESH_CANONICAL_NAME;
                 if (needsUpdate) {
-                  batch.update(doc.ref, { 
+                  batch.update(docSnap.ref, { 
                     userId: PRANESH_CANONICAL_UID, 
                     userEmail: PRANESH_CANONICAL_EMAIL,
                     userName: PRANESH_CANONICAL_NAME
@@ -3121,11 +3266,11 @@ export default function App() {
                   hasChanges = true;
                 }
               }
-            } else if (matchEmail || matchUid) {
+            } else if (shouldClaimRecordForUser(data)) {
               const needsUidUpdate = data.userId !== uid;
               const needsEmailUpdate = (data.userEmail || '').toLowerCase().trim() !== normEmail;
               if (needsUidUpdate || needsEmailUpdate) {
-                batch.update(doc.ref, { 
+                batch.update(docSnap.ref, { 
                   userId: uid, 
                   userEmail: email 
                 });
@@ -3138,14 +3283,14 @@ export default function App() {
         // 2. Notifications
         const notificationsSnap = await getDocs(collection(db, 'notifications')).catch(() => null);
         if (notificationsSnap) {
-          notificationsSnap.docs.forEach(doc => {
-            const data = doc.data();
+          notificationsSnap.docs.forEach(docSnap => {
+            const data = docSnap.data();
             const nUserId = (data.userId || '').toLowerCase().trim();
-            const matchEmail = emailsToMatch.includes(nUserId);
+            const matchEmail = !hasSiblingWithSameEmail && emailsToMatch.includes(nUserId);
             const matchUid = uidsToMatch.includes(data.userId || '');
             const targetUid = isPranesh ? PRANESH_CANONICAL_UID : uid;
             if ((matchEmail || matchUid) && data.userId !== targetUid) {
-              batch.update(doc.ref, { userId: targetUid });
+              batch.update(docSnap.ref, { userId: targetUid });
               hasChanges = true;
             }
           });
@@ -3154,8 +3299,8 @@ export default function App() {
         // 3. Loans
         const loansSnap = await getDocs(collection(db, 'loans')).catch(() => null);
         if (loansSnap) {
-          loansSnap.docs.forEach(doc => {
-            const data = doc.data();
+          loansSnap.docs.forEach(docSnap => {
+            const data = docSnap.data();
             const lEmail = (data.userEmail || '').toLowerCase().trim();
             const lUid = data.userId || '';
             const matchEmail = emailsToMatch.includes(lEmail);
@@ -3168,7 +3313,7 @@ export default function App() {
                   lEmail !== PRANESH_CANONICAL_EMAIL ||
                   data.userName !== PRANESH_CANONICAL_NAME;
                 if (needsUpdate) {
-                  batch.update(doc.ref, { 
+                  batch.update(docSnap.ref, { 
                     userId: PRANESH_CANONICAL_UID, 
                     userEmail: PRANESH_CANONICAL_EMAIL,
                     userName: PRANESH_CANONICAL_NAME
@@ -3176,11 +3321,11 @@ export default function App() {
                   hasChanges = true;
                 }
               }
-            } else if (matchEmail || matchUid) {
+            } else if (shouldClaimRecordForUser(data)) {
               const needsUidUpdate = data.userId !== uid;
               const needsEmailUpdate = (data.userEmail || '').toLowerCase().trim() !== normEmail;
               if (needsUidUpdate || needsEmailUpdate) {
-                batch.update(doc.ref, { userId: uid, userEmail: email });
+                batch.update(docSnap.ref, { userId: uid, userEmail: email });
                 hasChanges = true;
               }
             }
@@ -3190,8 +3335,8 @@ export default function App() {
         // 4. Loan Payments
         const loanPaymentsSnap = await getDocs(collection(db, 'loanPayments')).catch(() => null);
         if (loanPaymentsSnap) {
-          loanPaymentsSnap.docs.forEach(doc => {
-            const data = doc.data();
+          loanPaymentsSnap.docs.forEach(docSnap => {
+            const data = docSnap.data();
             const pEmail = (data.userEmail || '').toLowerCase().trim();
             const pUid = data.userId || '';
             const matchEmail = emailsToMatch.includes(pEmail);
@@ -3204,7 +3349,7 @@ export default function App() {
                   pEmail !== PRANESH_CANONICAL_EMAIL ||
                   data.userName !== PRANESH_CANONICAL_NAME;
                 if (needsUpdate) {
-                  batch.update(doc.ref, { 
+                  batch.update(docSnap.ref, { 
                     userId: PRANESH_CANONICAL_UID, 
                     userEmail: PRANESH_CANONICAL_EMAIL,
                     userName: PRANESH_CANONICAL_NAME
@@ -3212,18 +3357,18 @@ export default function App() {
                   hasChanges = true;
                 }
               }
-            } else if (matchEmail || matchUid) {
+            } else if (shouldClaimRecordForUser(data)) {
               const needsUidUpdate = data.userId !== uid;
               const needsEmailUpdate = (data.userEmail || '').toLowerCase().trim() !== normEmail;
               if (needsUidUpdate || needsEmailUpdate) {
-                batch.update(doc.ref, { userId: uid, userEmail: email });
+                batch.update(docSnap.ref, { userId: uid, userEmail: email });
                 hasChanges = true;
               }
             }
           });
         }
 
-        // 5. Clean up old user document (by email or oldUid)
+        // 5. Clean up old user document (by email or oldUid) without deleting sibling family docs
         if (isPranesh) {
           const legacyRef = doc(db, 'users', PRANESH_LEGACY_UID);
           const legacySnap = await getDoc(legacyRef).catch(() => null);
@@ -3255,15 +3400,23 @@ export default function App() {
             const emailRef = doc(db, 'users', e);
             const emailSnap = await getDoc(emailRef).catch(() => null);
             if (emailSnap?.exists()) {
-              batch.delete(emailRef);
-              hasChanges = true;
+              const docName = normalizeMemberName(emailSnap.data()?.displayName);
+              const canSafelyDeleteLegacyEmailDoc =
+                !hasSiblingWithSameEmail ||
+                !docName ||
+                !normMemberName ||
+                docName === normMemberName;
+              if (canSafelyDeleteLegacyEmailDoc) {
+                batch.delete(emailRef);
+                hasChanges = true;
+              }
             }
           }
         }
         if (oldUid && oldUid !== uid) {
           const oldUidRef = doc(db, 'users', oldUid);
           const oldUidSnap = await getDoc(oldUidRef).catch(() => null);
-          if (oldUidSnap?.exists()) {
+          if (oldUidSnap?.exists() && !oldUidSnap.data()?.uid) {
             batch.delete(oldUidRef);
             hasChanges = true;
           }
@@ -3361,37 +3514,44 @@ export default function App() {
           const rawEmail = firebaseUser.email || '';
           const email = rawEmail.trim().toLowerCase();
           
-          // Check 1: doc with email as ID
-          const emailRef = doc(db, 'users', email);
-          const emailSnap = await getDoc(emailRef).catch(() => null);
-          
+          // Check 1: query all users collection to pick exact member doc (handling shared emails cleanly)
           let existingData: UserProfile | null = null;
           let oldDocId: string | null = null;
-          if (emailSnap && emailSnap.exists()) {
-            existingData = emailSnap.data() as UserProfile;
-            oldDocId = emailRef.id;
-          } else {
-            // Check 2: query users collection for this email or legacy email
-            try {
-              const allUsersSnap = await getDocs(collection(db, 'users'));
-              const matchedDoc = allUsersSnap.docs.find(d => {
-                const data = d.data() as UserProfile;
-                const dEmail = (data.email || '').trim().toLowerCase();
-                if (dEmail === email) return true;
-                // Specific matching for Pranesh Rao transition from praneshrao1954@gmail.com to jpranesh1954@gmail.com
-                if ((email === PRANESH_CANONICAL_EMAIL || email === PRANESH_LEGACY_EMAIL) && 
-                    (dEmail === PRANESH_LEGACY_EMAIL || dEmail === PRANESH_CANONICAL_EMAIL || d.id === PRANESH_LEGACY_UID || d.id === PRANESH_CANONICAL_UID || isPraneshMember(data))) return true;
-                // Specific matching for Gururaj JP transition from Kannada/corrupted doc to rajagurujp@gmail.com
-                if ((email === GURURAJ_EMAIL || email.includes('rajaguru')) && isGururajMember(data)) return true;
-                return false;
-              });
-              if (matchedDoc) {
-                existingData = sanitizeUserProfile(matchedDoc.data() as UserProfile);
-                oldDocId = matchedDoc.id;
+          let matchedDocWasPreAdded = false;
+          try {
+            const allUsersSnap = await getDocs(collection(db, 'users'));
+            const authNormName = normalizeMemberName(firebaseUser.displayName);
+            const emailDocs = allUsersSnap.docs.filter(d => {
+              const data = d.data() as UserProfile;
+              const dEmail = (data.email || '').trim().toLowerCase();
+              if (dEmail === email) return true;
+              if ((email === PRANESH_CANONICAL_EMAIL || email === PRANESH_LEGACY_EMAIL) && 
+                  (dEmail === PRANESH_LEGACY_EMAIL || dEmail === PRANESH_CANONICAL_EMAIL || d.id === PRANESH_LEGACY_UID || d.id === PRANESH_CANONICAL_UID || isPraneshMember(data))) return true;
+              if ((email === GURURAJ_EMAIL || email.includes('rajaguru')) && isGururajMember(data)) return true;
+              return false;
+            });
+
+            const matchedDoc =
+              (authNormName && emailDocs.find(d => !d.data().uid && normalizeMemberName(d.data().displayName) === authNormName)) ||
+              (authNormName && emailDocs.find(d => normalizeMemberName(d.data().displayName) === authNormName)) ||
+              emailDocs.find(d => !d.data().uid) ||
+              emailDocs[0];
+
+            if (matchedDoc) {
+              existingData = sanitizeUserProfile(matchedDoc.data() as UserProfile);
+              oldDocId = matchedDoc.id;
+              matchedDocWasPreAdded = !matchedDoc.data()?.uid;
+            } else {
+              const emailRef = doc(db, 'users', email);
+              const emailSnap = await getDoc(emailRef).catch(() => null);
+              if (emailSnap && emailSnap.exists()) {
+                existingData = emailSnap.data() as UserProfile;
+                oldDocId = emailRef.id;
+                matchedDocWasPreAdded = !emailSnap.data()?.uid;
               }
-            } catch (err) {
-              console.error("Error querying users by email:", err);
             }
+          } catch (err) {
+            console.error("Error querying users by email:", err);
           }
 
           // Allow rajagurujp@gmail.com to log in even if not pre-seeded in users collection
@@ -3423,13 +3583,12 @@ export default function App() {
             const isGururaj = (email === GURURAJ_EMAIL || email.includes('rajaguru')) || isGururajMember(existingData);
             const isPranesh = (email === PRANESH_CANONICAL_EMAIL || email === PRANESH_LEGACY_EMAIL) || isPraneshMember(existingData);
             
-            // For Gururaj JP, keep English name 'Gururaj JP' intact
-            // For Pranesh Rao J, keep English name 'Pranesh Rao J' intact
+            // Preserve pre-registered member's display name (e.g. child name) if already set cleanly, falling back to Google name
             const finalDisplayName = isGururaj 
               ? GURURAJ_ENGLISH_NAME 
               : isPranesh 
                 ? PRANESH_CANONICAL_NAME 
-                : (firebaseUser.displayName || existingData.displayName);
+                : (existingData.displayName || firebaseUser.displayName || '');
 
             const finalEmail = isPranesh
               ? PRANESH_CANONICAL_EMAIL
@@ -3441,7 +3600,7 @@ export default function App() {
                 ? (existingData.phoneNumber && existingData.phoneNumber.replace(/\D/g, '').endsWith(PRANESH_PHONE) ? existingData.phoneNumber : PRANESH_PHONE) 
                 : existingData.phoneNumber;
 
-            // Link UID to existing record (User was pre-registered by email or email was updated)
+            // Link UID to existing record (User was pre-registered or migrated)
             const updatedProfile: UserProfile = { 
               ...existingData, 
               uid: firebaseUser.uid, 
@@ -3451,7 +3610,7 @@ export default function App() {
               address: isPranesh ? (existingData.address || PRANESH_ADDRESS) : existingData.address
             };
             await setDoc(userRef, updatedProfile);
-            if (oldDocId && oldDocId !== firebaseUser.uid) {
+            if (oldDocId && oldDocId !== firebaseUser.uid && (matchedDocWasPreAdded || isPranesh || isGururaj)) {
               await deleteDoc(doc(db, 'users', oldDocId)).catch(err => console.warn("Could not delete old user doc:", err));
             }
             if (isPranesh && oldDocId !== PRANESH_LEGACY_UID) {
@@ -3460,7 +3619,13 @@ export default function App() {
             setProfile(updatedProfile);
             
             // Backfill contributions, loans, and notifications
-            backfillUserData(firebaseUser.uid, finalEmail, oldDocId !== firebaseUser.uid ? oldDocId : undefined, existingData.email);
+            backfillUserData(
+              firebaseUser.uid,
+              finalEmail,
+              oldDocId && oldDocId !== firebaseUser.uid && matchedDocWasPreAdded ? oldDocId : undefined,
+              existingData.email,
+              finalDisplayName
+            );
           } else {
             // STRICT VERIFICATION: Not in database = Access Denied
             await signOut(auth);
@@ -3521,7 +3686,7 @@ export default function App() {
             // Delete legacy user doc if still lingering
             deleteDoc(doc(db, 'users', PRANESH_LEGACY_UID)).catch(() => {});
             deleteDoc(doc(db, 'users', PRANESH_LEGACY_EMAIL)).catch(() => {});
-            backfillUserData(firebaseUser.uid, PRANESH_CANONICAL_EMAIL, PRANESH_LEGACY_UID, PRANESH_LEGACY_EMAIL);
+            backfillUserData(firebaseUser.uid, PRANESH_CANONICAL_EMAIL, PRANESH_LEGACY_UID, PRANESH_LEGACY_EMAIL, PRANESH_CANONICAL_NAME);
           }
           
           // Auto-promote to admin if email is in ADMIN_EMAILS but role is 'user'
@@ -3540,9 +3705,9 @@ export default function App() {
 
           // Always attempt backfill in case some records were added by email while user was already registered
           if (firebaseUser.email) {
-            backfillUserData(firebaseUser.uid, firebaseUser.email);
+            backfillUserData(firebaseUser.uid, firebaseUser.email, undefined, undefined, profileData.displayName);
             if (ADMIN_EMAILS.includes(firebaseUser.email) || profileData.role === 'admin') {
-              backfillUserData(PRANESH_CANONICAL_UID, PRANESH_CANONICAL_EMAIL, PRANESH_LEGACY_UID, PRANESH_LEGACY_EMAIL);
+              backfillUserData(PRANESH_CANONICAL_UID, PRANESH_CANONICAL_EMAIL, PRANESH_LEGACY_UID, PRANESH_LEGACY_EMAIL, PRANESH_CANONICAL_NAME);
             }
           }
           
@@ -3584,32 +3749,70 @@ export default function App() {
     if (!user) return;
 
     const q = query(collection(db, 'contributions'), orderBy('timestamp', 'desc'));
-    const unsubscribeContribs = onSnapshot(q, (snapshot) => {
+    const unsubscribeContribs = onSnapshot(q, { includeMetadataChanges: true }, (snapshot) => {
       const data = snapshot.docs.map(doc => {
         const raw = { ...doc.data(), id: doc.id } as Contribution;
         return sanitizeContribution(raw);
       });
       setContributions(data);
+      if (!snapshot.metadata.fromCache) {
+        setDataStreamsReady(prev => (prev.contributions ? prev : { ...prev, contributions: true }));
+      }
     }, (err) => {
       handleFirestoreError(err, OperationType.GET, 'contributions');
     });
 
     const unsubscribeUsers = onSnapshot(collection(db, 'users'), (snapshot) => {
-      const data = snapshot.docs.map(doc => {
-        const raw = { ...doc.data(), id: doc.id } as UserProfile;
+      const data = snapshot.docs.map(docSnap => {
+        const raw = { ...docSnap.data(), id: docSnap.id } as UserProfile;
         return sanitizeUserProfile(raw);
       }).filter(u => u && (u.email || isGururajMember(u) || isPraneshMember(u)));
-      // Ensure uniqueness by email to prevent double counting if a user has both UID and Email docs
-      // Prioritize entries that have a UID
+
+      // Preserve distinct family members sharing the same email/mobile while still
+      // deduplicating same-person (email + displayName) migration races and canonical accounts.
       const uniqueUsersMap = new Map<string, UserProfile>();
+      const personKeysSeen = new Map<string, string>(); // normalizedEmail::normalizedName -> mapKey
+
       data.forEach(u => {
-        const email = (u.email || (isGururajMember(u) ? GURURAJ_EMAIL : (isPraneshMember(u) ? PRANESH_CANONICAL_EMAIL : ''))).trim().toLowerCase();
+        const email = normalizeEmailAddress(
+          u.email || (isGururajMember(u) ? GURURAJ_EMAIL : (isPraneshMember(u) ? PRANESH_CANONICAL_EMAIL : ''))
+        );
         if (!email) return;
-        const existing = uniqueUsersMap.get(email);
-        if (!existing || (!existing.uid && u.uid)) {
-          uniqueUsersMap.set(email, u);
+
+        if (isPraneshMember(u)) {
+          uniqueUsersMap.set(PRANESH_CANONICAL_UID, u);
+          return;
+        }
+        if (isGururajMember(u)) {
+          const existingG = uniqueUsersMap.get(GURURAJ_EMAIL);
+          if (!existingG || (!existingG.uid && u.uid)) {
+            uniqueUsersMap.set(GURURAJ_EMAIL, u);
+          }
+          return;
+        }
+
+        const normName = normalizeMemberName(u.displayName);
+        const docKey = (u as any).id || u.uid || `${email}::${normName || Math.random()}`;
+        const samePersonKey = normName ? `${email}::${normName}` : '';
+
+        if (samePersonKey && personKeysSeen.has(samePersonKey)) {
+          const prevKey = personKeysSeen.get(samePersonKey)!;
+          const prevUser = uniqueUsersMap.get(prevKey);
+          // Replace pre-added (uid: null) entry with authenticated UID entry if both exist
+          if (prevUser && !prevUser.uid && u.uid) {
+            uniqueUsersMap.delete(prevKey);
+            uniqueUsersMap.set(docKey, u);
+            personKeysSeen.set(samePersonKey, docKey);
+          }
+          return;
+        }
+
+        uniqueUsersMap.set(docKey, u);
+        if (samePersonKey) {
+          personKeysSeen.set(samePersonKey, docKey);
         }
       });
+
       // Ensure Gururaj JP is cleanly mapped with phone 9686763186 and name "Gururaj JP"
       const gururajDoc = data.find(u => isGururajMember(u));
       if (gururajDoc && !uniqueUsersMap.has(GURURAJ_EMAIL)) {
@@ -3624,9 +3827,9 @@ export default function App() {
       uniqueUsersMap.delete(PRANESH_LEGACY_EMAIL);
       uniqueUsersMap.delete('praneshrao');
       const praneshDoc = data.find(u => isPraneshMember(u));
-      if (praneshDoc || uniqueUsersMap.has(PRANESH_CANONICAL_EMAIL)) {
-        const basePranesh = praneshDoc || uniqueUsersMap.get(PRANESH_CANONICAL_EMAIL)!;
-        uniqueUsersMap.set(PRANESH_CANONICAL_EMAIL, {
+      if (praneshDoc || uniqueUsersMap.has(PRANESH_CANONICAL_UID)) {
+        const basePranesh = praneshDoc || uniqueUsersMap.get(PRANESH_CANONICAL_UID)!;
+        uniqueUsersMap.set(PRANESH_CANONICAL_UID, {
           ...basePranesh,
           id: PRANESH_CANONICAL_UID,
           uid: PRANESH_CANONICAL_UID,
@@ -3638,19 +3841,24 @@ export default function App() {
           joinDate: basePranesh.joinDate || '2026-01-01'
         });
       }
-      setAllUsers(Array.from(uniqueUsersMap.values()));
+      const finalUsers = Array.from(uniqueUsersMap.values());
+      latestUsersForMatching = finalUsers;
+      setAllUsers(finalUsers);
     }, (err) => {
       handleFirestoreError(err, OperationType.GET, 'users');
     });
 
     const loansQuery = collection(db, 'loans');
 
-    const unsubscribeLoans = onSnapshot(loansQuery, (snapshot) => {
+    const unsubscribeLoans = onSnapshot(loansQuery, { includeMetadataChanges: true }, (snapshot) => {
       const data = snapshot.docs.map(doc => {
         const raw = { ...doc.data(), id: doc.id } as Loan;
         return sanitizeLoan(raw);
       });
       setLoans(data);
+      if (!snapshot.metadata.fromCache) {
+        setDataStreamsReady(prev => (prev.loans ? prev : { ...prev, loans: true }));
+      }
       
       // Check for newly approved loans for current user
       const newlyApproved = data.find(l => 
@@ -3668,22 +3876,56 @@ export default function App() {
 
     const paymentsQuery = collection(db, 'loanPayments');
 
-    const unsubscribeLoanPayments = onSnapshot(paymentsQuery, (snapshot) => {
+    const unsubscribeLoanPayments = onSnapshot(paymentsQuery, { includeMetadataChanges: true }, (snapshot) => {
       const data = snapshot.docs.map(doc => {
         const raw = { ...doc.data(), id: doc.id } as LoanPayment;
         return sanitizeLoanPayment(raw);
       });
-      // Filter out test loan repayment entry (20,100 in Apr 2026)
-      const validData = data.filter(p => {
-        const isApr2026 = p.month === 4 && p.year === 2026;
-        const total = (p.amount || 0) + (p.interest || 0);
-        const isTestPayment = isApr2026 && (total === 20100 || p.amount === 20100 || p.amount === 20000);
-        return !isTestPayment;
-      });
+      const validData = filterValidLoanPayments(data);
       setLoanPayments(validData);
+      if (!snapshot.metadata.fromCache) {
+        setDataStreamsReady(prev => (prev.loanPayments ? prev : { ...prev, loanPayments: true }));
+      }
     }, (err) => {
       handleFirestoreError(err, OperationType.GET, 'loanPayments');
     });
+
+    const unsubscribeCalibration = onSnapshot(
+      doc(db, 'system', 'liquidPoolCalibration'),
+      { includeMetadataChanges: true },
+      (docSnap) => {
+        const isFromCache = docSnap.metadata.fromCache;
+        if (docSnap.exists()) {
+          const d = docSnap.data() as any;
+          if (d?.version === LIQUID_POOL_CALIBRATION_VERSION) {
+            const calib: LiquidPoolCalibration = {
+              cashOffset: Number(d.cashOffset) || 0,
+              onlineOffset: Number(d.onlineOffset) || 0,
+              version: d.version
+            };
+            setLiquidPoolCalibration(calib);
+            try {
+              localStorage.setItem(
+                `unnati_liquid_pool_calib_${LIQUID_POOL_CALIBRATION_VERSION}`,
+                JSON.stringify(calib)
+              );
+            } catch {
+              // Ignore storage write issues
+            }
+          } else if (!isFromCache) {
+            setLiquidPoolCalibration(null);
+          }
+        } else if (!isFromCache) {
+          setLiquidPoolCalibration(null);
+        }
+        if (!isFromCache) {
+          setDataStreamsReady(prev => (prev.calibration ? prev : { ...prev, calibration: true }));
+        }
+      },
+      () => {
+        setDataStreamsReady(prev => (prev.calibration ? prev : { ...prev, calibration: true }));
+      }
+    );
 
     const unsubscribeNotices = onSnapshot(query(collection(db, 'notices'), orderBy('createdAt', 'desc')), (snapshot) => {
       setNotices(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Notice)));
@@ -3701,15 +3943,129 @@ export default function App() {
       unsubscribeUsers();
       unsubscribeLoans();
       unsubscribeLoanPayments();
+      unsubscribeCalibration();
       unsubscribeNotices();
       unsubscribeNotifications();
     };
   }, [user, isAdmin]);
 
-  const getInferredPaymentMode = (l: Loan): 'Online' | 'Cash' | null => {
+  // --- One-time Liquid Pool Calibration (Cash: ₹30,875 | Online: ₹12,500) ---
+  useEffect(() => {
+    if (!user) return;
+    if (
+      !dataStreamsReady.contributions ||
+      !dataStreamsReady.loans ||
+      !dataStreamsReady.loanPayments ||
+      !dataStreamsReady.calibration
+    ) {
+      return;
+    }
+    if (liquidPoolCalibration?.version === LIQUID_POOL_CALIBRATION_VERSION) return;
+    if (isCalibratingPoolRef.current) return;
+
+    isCalibratingPoolRef.current = true;
+    const calibDocRef = doc(db, 'system', 'liquidPoolCalibration');
+    (async () => {
+      try {
+        const serverSnap = await getDocFromServer(calibDocRef);
+        if (serverSnap.exists()) {
+          const d = serverSnap.data() as any;
+          if (d?.version === LIQUID_POOL_CALIBRATION_VERSION) {
+            const existingCalib: LiquidPoolCalibration = {
+              cashOffset: Number(d.cashOffset) || 0,
+              onlineOffset: Number(d.onlineOffset) || 0,
+              version: d.version
+            };
+            setLiquidPoolCalibration(existingCalib);
+            try {
+              localStorage.setItem(
+                `unnati_liquid_pool_calib_${LIQUID_POOL_CALIBRATION_VERSION}`,
+                JSON.stringify(existingCalib)
+              );
+            } catch {
+              // Ignore storage errors
+            }
+            return;
+          }
+        }
+
+        // Fetch authoritative server state directly before locking the baseline offset
+        const [contribsServerSnap, loansServerSnap, loanPaymentsServerSnap] = await Promise.all([
+          getDocsFromServer(collection(db, 'contributions')),
+          getDocsFromServer(collection(db, 'loans')),
+          getDocsFromServer(collection(db, 'loanPayments'))
+        ]);
+
+        const serverContribs = contribsServerSnap.docs.map(d =>
+          sanitizeContribution({ ...d.data(), id: d.id } as Contribution)
+        );
+        const serverLoans = loansServerSnap.docs.map(d =>
+          sanitizeLoan({ ...d.data(), id: d.id } as Loan)
+        );
+        const serverLoanPayments = filterValidLoanPayments(
+          loanPaymentsServerSnap.docs.map(d =>
+            sanitizeLoanPayment({ ...d.data(), id: d.id } as LoanPayment)
+          )
+        );
+
+        const serverStats = computeFinancialPoolStats({
+          contributions: serverContribs,
+          loanPayments: serverLoanPayments,
+          loans: serverLoans
+        });
+
+        const cashOffset = LIQUID_POOL_BASELINE_CASH - serverStats.rawCashBalance;
+        const onlineOffset = LIQUID_POOL_BASELINE_ONLINE - serverStats.rawOnlineBalance;
+        const newCalib: LiquidPoolCalibration = {
+          cashOffset,
+          onlineOffset,
+          version: LIQUID_POOL_CALIBRATION_VERSION
+        };
+
+        try {
+          await setDoc(calibDocRef, {
+            version: LIQUID_POOL_CALIBRATION_VERSION,
+            targetCash: LIQUID_POOL_BASELINE_CASH,
+            targetOnline: LIQUID_POOL_BASELINE_ONLINE,
+            baselineRawCash: serverStats.rawCashBalance,
+            baselineRawOnline: serverStats.rawOnlineBalance,
+            cashOffset,
+            onlineOffset,
+            calibratedAt: serverTimestamp(),
+            calibratedBy: user.email || user.uid || 'system'
+          });
+        } catch (writeErr) {
+          console.error('Failed to persist liquid pool calibration to Firestore, keeping active session calibration:', writeErr);
+        }
+
+        try {
+          localStorage.setItem(
+            `unnati_liquid_pool_calib_${LIQUID_POOL_CALIBRATION_VERSION}`,
+            JSON.stringify(newCalib)
+          );
+        } catch {
+          // Ignore storage errors
+        }
+        setLiquidPoolCalibration(newCalib);
+      } catch (err) {
+        console.error('Failed to initialize liquid pool calibration:', err);
+        isCalibratingPoolRef.current = false;
+      }
+    })();
+  }, [
+    user,
+    dataStreamsReady.contributions,
+    dataStreamsReady.loans,
+    dataStreamsReady.loanPayments,
+    dataStreamsReady.calibration,
+    liquidPoolCalibration
+  ]);
+
+  const getInferredPaymentMode = (l: Loan): 'Online' | 'Cash' | 'Cash + Online' | null => {
+    if ((l.cashAmount || 0) > 0 && (l.onlineAmount || 0) > 0) return 'Cash + Online';
     if (l.paymentMode) return l.paymentMode;
-    const targetUser = allUsers.find(u => (l.userId && u.uid === l.userId) || (l.userEmail && u.email?.toLowerCase() === l.userEmail.toLowerCase()));
-    const name = (targetUser?.displayName || l.userEmail || '').toLowerCase().replace(/\s/g, '');
+    const targetUser = findMemberForRecord(l, allUsers);
+    const name = (targetUser?.displayName || l.userName || l.userEmail || '').toLowerCase().replace(/\s/g, '');
     if (name.includes('shreenidhi') || name.includes('prasad')) {
       return 'Online';
     }
@@ -3731,11 +4087,8 @@ export default function App() {
       ];
 
       loans.forEach(async (loan) => {
-        if (!loan.paymentMode && loan.id) {
-          const userProfile = allUsers.find(u => 
-            (loan.userId && u.uid === loan.userId) || 
-            (loan.userEmail && u.email?.toLowerCase() === loan.userEmail.toLowerCase())
-          );
+        if (!loan.paymentMode && !(loan.cashAmount && loan.onlineAmount) && loan.id) {
+          const userProfile = findMemberForRecord(loan, allUsers);
           
           if (userProfile && userProfile.displayName) {
             const normalizedName = userProfile.displayName.toLowerCase().replace(/\s/g, '');
@@ -3799,16 +4152,14 @@ export default function App() {
             try {
               await updateDoc(doc(db, 'loanPayments', p.id!), {
                 userId: parentLoan.userId || p.userId,
-                userEmail: parentLoan.userEmail
+                userEmail: parentLoan.userEmail,
+                ...(parentLoan.userName ? { userName: parentLoan.userName } : {})
               });
             } catch (e) {}
           }
         }
 
-        const userProfile = allUsers.find(u => 
-          (p.userId && u.uid === p.userId) || 
-          (p.userEmail && u.email?.toLowerCase() === p.userEmail.toLowerCase())
-        );
+        const userProfile = findMemberForRecord(p, allUsers);
         if (userProfile && userProfile.displayName === 'Priya SB') {
           // Fix mode if showing as Cash
           if (p.paymentMode === 'Cash' || p.paymentMethod === 'Cash') {
@@ -4163,13 +4514,16 @@ export default function App() {
   };
 
   const toggleAdminRole = async (targetUser: UserProfile) => {
-    if (!isAdmin || !targetUser.uid) {
-      notify('error', "Cannot update role: Missing UID or permissions.");
+    const docId = (targetUser as any).id || targetUser.uid || targetUser.email;
+    if (!isAdmin || !docId) {
+      notify('error', "Cannot update role: Missing member ID or permissions.");
       return;
     }
-    
-    if (targetUser.uid === user?.uid && targetUser.role === 'admin') {
-      const otherAdmins = allUsers.filter(u => u.role === 'admin' && (u.uid !== user?.uid));
+
+    const currentIdentifier = getMemberIdentifier(profile || user);
+    const targetIdentifier = getMemberIdentifier(targetUser);
+    if (targetIdentifier && currentIdentifier && targetIdentifier === currentIdentifier && targetUser.role === 'admin') {
+      const otherAdmins = allUsers.filter(u => u.role === 'admin' && getMemberIdentifier(u) !== targetIdentifier);
       if (otherAdmins.length === 0) {
         notify('error', "You are the only admin. You cannot remove your own admin access.");
         return;
@@ -4178,7 +4532,7 @@ export default function App() {
 
     const newRole = targetUser.role === 'admin' ? 'user' : 'admin';
     try {
-      const userRef = doc(db, 'users', targetUser.uid);
+      const userRef = doc(db, 'users', docId);
       await updateDoc(userRef, { role: newRole });
       notify('success', `${targetUser.displayName || 'User'} is now a ${newRole}.`);
     } catch (err: any) {
@@ -4226,13 +4580,10 @@ export default function App() {
   const contribModalTargetUser = useMemo(() => {
     if (isAdmin) {
       if (!selectedUserId) return null;
-      return allUsers.find(u => 
-        (u.uid && (u.uid === selectedUserId || (u as any).id === selectedUserId)) ||
-        (u.email && u.email.toLowerCase() === selectedUserId.toLowerCase())
-      ) || null;
+      return findMemberByIdentifier(selectedUserId) || null;
     }
-    return profile ? (allUsers.find(u => (u.uid && u.uid === user?.uid) || (u.email && u.email.toLowerCase() === user?.email?.toLowerCase())) || profile) : null;
-  }, [isAdmin, selectedUserId, allUsers, profile, user]);
+    return profile ? (findMemberByIdentifier(user?.uid || user?.email) || profile) : null;
+  }, [isAdmin, selectedUserId, allUsers, sortedMembers, profile, user]);
 
   // Generate upcoming months (12 months ahead) for multi-month advance selection
   const upcomingMultiMonths = useMemo(() => {
@@ -4263,27 +4614,23 @@ export default function App() {
   // Check if a month is settled for contribModalTargetUser
   const isTargetMonthSettled = useCallback((m: number, y: number) => {
     if (!contribModalTargetUser) return false;
-    const uid = contribModalTargetUser.uid || (contribModalTargetUser as any).id;
-    const email = (contribModalTargetUser.email || '').toLowerCase().trim();
-
-    return contributions.some(c => {
-      const match = (uid && (c.userId === uid || (c as any).id === uid)) || (email && c.userEmail?.toLowerCase().trim() === email);
-      if (!match) return false;
-      return c.status === 'paid' && c.month === m && c.year === y;
-    });
+    return contributions.some(c =>
+      isContribMatchUser(c, contribModalTargetUser) &&
+      c.status === 'paid' &&
+      c.month === m &&
+      c.year === y
+    );
   }, [contribModalTargetUser, contributions]);
 
   // Check if a month is pending for contribModalTargetUser
   const isTargetMonthPending = useCallback((m: number, y: number) => {
     if (!contribModalTargetUser) return false;
-    const uid = contribModalTargetUser.uid || (contribModalTargetUser as any).id;
-    const email = (contribModalTargetUser.email || '').toLowerCase().trim();
-
-    return contributions.some(c => {
-      const match = (uid && (c.userId === uid || (c as any).id === uid)) || (email && c.userEmail?.toLowerCase().trim() === email);
-      if (!match) return false;
-      return c.status === 'pending' && c.month === m && c.year === y;
-    });
+    return contributions.some(c =>
+      isContribMatchUser(c, contribModalTargetUser) &&
+      c.status === 'pending' &&
+      c.month === m &&
+      c.year === y
+    );
   }, [contribModalTargetUser, contributions]);
 
   // Available unpaid months for quick presets
@@ -4391,11 +4738,7 @@ export default function App() {
     let totalSubscriptionBalance = 0;
     if (params.type === 'subscription_recorded' || params.type === 'subscription_approved' || params.type === 'advance_subscription_recorded' || params.type === 'advance_subscription_approved') {
       const userPaidPriorAndCurrent = contributions.filter(c => {
-        const matchesUser = 
-          isContribMatchUser(c, params.targetUser) ||
-          (params.targetUser?.uid && (c.userId === params.targetUser.uid || (params.targetUser as any).id === c.userId)) ||
-          (params.targetUser?.email && c.userEmail?.toLowerCase().trim() === params.targetUser.email.toLowerCase().trim());
-        if (!matchesUser) return false;
+        if (!isContribMatchUser(c, params.targetUser)) return false;
 
         const isPrior = c.year < params.year || (c.year === params.year && c.month < params.month);
         const isCurrent = c.year === params.year && c.month === params.month;
@@ -4423,11 +4766,8 @@ export default function App() {
 
     if (params.type === 'loan_recorded' || params.type === 'loan_approved') {
       if (totalPrincipalPaid === undefined || totalInterestPaid === undefined) {
-        const targetLoan = (params.loanId ? loans.find(l => l.id === params.loanId) : null) || 
-          loans.find(l => 
-            (params.targetUser?.uid && l.userId === params.targetUser.uid) ||
-            (params.targetUser?.email && l.userEmail && l.userEmail.toLowerCase() === params.targetUser.email.toLowerCase())
-          );
+        const targetLoan = (params.loanId ? loans.find(l => l.id === params.loanId) : null) ||
+          loans.find(l => isLoanMatchUser(l, params.targetUser));
 
         if (targetLoan) {
           const paymentsForLoan = loanPayments.filter(p => p.loanId === targetLoan.id && p.status === 'paid');
@@ -4449,11 +4789,8 @@ export default function App() {
       if (!params.isLoanFullyPaid) {
         let remainingBal = params.remainingLoanPrincipal;
         if (remainingBal === undefined) {
-          const targetLoan = (params.loanId ? loans.find(l => l.id === params.loanId) : null) || 
-            loans.find(l => 
-              (params.targetUser?.uid && l.userId === params.targetUser.uid) ||
-              (params.targetUser?.email && l.userEmail && l.userEmail.toLowerCase() === params.targetUser.email.toLowerCase())
-            );
+          const targetLoan = (params.loanId ? loans.find(l => l.id === params.loanId) : null) ||
+            loans.find(l => isLoanMatchUser(l, params.targetUser));
           if (targetLoan && targetLoan.approvedAmount) {
             remainingBal = Math.max(0, targetLoan.approvedAmount - (totalPrincipalPaid ?? 0));
           }
@@ -4471,11 +4808,8 @@ export default function App() {
     // Calculate which EMI / Installment is being paid for loan payment acknowledgments
     let emiNumber: number | undefined = params.emiNumber;
     if (!emiNumber && (params.type === 'loan_recorded' || params.type === 'loan_approved')) {
-      const targetLoan = (params.loanId ? loans.find(l => l.id === params.loanId) : null) || 
-        loans.find(l => 
-          (params.targetUser?.uid && l.userId === params.targetUser.uid) ||
-          (params.targetUser?.email && l.userEmail && l.userEmail.toLowerCase() === params.targetUser.email.toLowerCase())
-        );
+      const targetLoan = (params.loanId ? loans.find(l => l.id === params.loanId) : null) ||
+        loans.find(l => isLoanMatchUser(l, params.targetUser));
 
       if (targetLoan) {
         try {
@@ -4518,21 +4852,14 @@ export default function App() {
     // Determine loan sequence label (L#1, L#2, etc.) for loan payment acknowledgment details
     let loanLabel = 'L#1';
     if (params.type === 'loan_recorded' || params.type === 'loan_approved') {
-      const targetLoan = (params.loanId ? loans.find(l => l.id === params.loanId) : null) || 
-        loans.find(l => 
-          (params.targetUser?.uid && l.userId === params.targetUser.uid) ||
-          (params.targetUser?.email && l.userEmail && l.userEmail.toLowerCase() === params.targetUser.email.toLowerCase())
-        );
+      const targetLoan = (params.loanId ? loans.find(l => l.id === params.loanId) : null) ||
+        loans.find(l => isLoanMatchUser(l, params.targetUser));
 
       if (targetLoan) {
         const seq = getMemberLoanSequenceInfo(targetLoan, loans, allUsers);
         loanLabel = seq.label || `L#${seq.loanNumber || 1}`;
       } else if (params.targetUser) {
-        const memberLoans = loans.filter(l => 
-          isLoanMatchUser(l, params.targetUser) ||
-          (params.targetUser?.uid && l.userId === params.targetUser.uid) ||
-          (params.targetUser?.email && l.userEmail && l.userEmail.toLowerCase().trim() === params.targetUser.email.toLowerCase().trim())
-        );
+        const memberLoans = loans.filter(l => isLoanMatchUser(l, params.targetUser));
         const sortedMemberLoans = [...memberLoans].sort((a, b) => getLoanSanctionDate(a).getTime() - getLoanSanctionDate(b).getTime());
         const loanIdx = params.loanId ? sortedMemberLoans.findIndex(l => l.id === params.loanId) : -1;
         const loanNum = loanIdx >= 0 ? loanIdx + 1 : 1;
@@ -4597,16 +4924,13 @@ export default function App() {
     if (!user || !profile) return;
     
     const uid = targetUserId || user.uid;
-    // Find user by UID or Email (since pre-added users use email as ID)
-    const targetUser = allUsers.find(u => 
-      (uid && (u.uid === uid || u.id === uid)) || 
-      (uid && u.email.toLowerCase() === uid.toLowerCase())
-    );
+    const targetUser = findMemberByIdentifier(uid);
     if (!targetUser) return;
 
-    const existing = contributions.find(c => 
-      ((uid && c.userId === uid) || (targetUser.email && c.userEmail?.toLowerCase() === targetUser.email.toLowerCase())) && 
-      c.month === month && c.year === year
+    const existing = contributions.find(c =>
+      isContribMatchUser(c, targetUser) &&
+      c.month === month &&
+      c.year === year
     );
     if (existing) {
       notify('error', "Contribution for this month already recorded.");
@@ -4614,12 +4938,13 @@ export default function App() {
     }
 
     try {
-      const finalAmount = amount !== undefined ? amount : getContributionAmount(month, year);
+      const finalAmount = amount !== undefined ? (Number(amount) || 0) : getContributionAmount(month, year);
       const timestampValue = customDate ? getTimestampFromDateString(customDate) : serverTimestamp();
       
       await addDoc(collection(db, 'contributions'), {
-        userId: targetUser.uid || null,
+        userId: targetUser.uid || (targetUser as any).id || null,
         userEmail: targetUser.email,
+        userName: targetUser.displayName || '',
         month,
         year,
         amount: finalAmount,
@@ -4662,10 +4987,7 @@ export default function App() {
   ) => {
     if (!user || !profile) return;
     const uid = targetUserId || user.uid;
-    const targetUser = allUsers.find(u => 
-      (uid && (u.uid === uid || u.id === uid)) || 
-      (uid && u.email.toLowerCase() === uid.toLowerCase())
-    );
+    const targetUser = findMemberByIdentifier(uid);
     if (!targetUser) return;
 
     if (!monthsList || monthsList.length === 0) {
@@ -4676,26 +4998,27 @@ export default function App() {
     try {
       const timestampValue = customDate ? getTimestampFromDateString(customDate) : serverTimestamp();
       const batch = writeBatch(db);
-      const batchGroupId = `adv_${Date.now()}_${(targetUser.uid || targetUser.email).replace(/[^a-zA-Z0-9]/g, '_')}`;
+      const batchGroupId = `adv_${Date.now()}_${(getMemberIdentifier(targetUser) || targetUser.email).replace(/[^a-zA-Z0-9]/g, '_')}`;
       const coveredMonthsSummary = monthsList.map(m => ({ month: m.month, year: m.year, amount: m.amount }));
       const totalAmount = monthsList.reduce((sum, m) => sum + (m.amount || 0), 0);
 
       let addedCount = 0;
       for (const m of monthsList) {
         // Double check if already paid or existing to avoid duplicate entries
-        const existing = contributions.find(c => 
-          ((targetUser.uid && c.userId === targetUser.uid) || (targetUser.email && c.userEmail?.toLowerCase() === targetUser.email.toLowerCase())) &&
+        const existing = contributions.find(c =>
+          isContribMatchUser(c, targetUser) &&
           c.month === m.month && c.year === m.year && c.status === 'paid'
         );
         if (existing) continue;
 
         const newDocRef = doc(collection(db, 'contributions'));
         batch.set(newDocRef, {
-          userId: targetUser.uid || null,
+          userId: targetUser.uid || (targetUser as any).id || null,
           userEmail: targetUser.email,
+          userName: targetUser.displayName || '',
           month: m.month,
           year: m.year,
-          amount: m.amount,
+          amount: Number(m.amount) || 0,
           status,
           paymentMethod: method || 'online',
           timestamp: timestampValue,
@@ -4760,10 +5083,7 @@ export default function App() {
         });
         await batch.commit();
 
-        const targetUser = allUsers.find(u => 
-          (contrib.userId && u.uid === contrib.userId) || 
-          (contrib.userEmail && u.email.toLowerCase() === contrib.userEmail.toLowerCase())
-        );
+        const targetUser = findMemberForRecord(contrib, allUsers);
         if (targetUser) {
           const totalGroupAmt = linkedContribs.reduce((sum, lc) => sum + (lc.amount || 0), 0);
           triggerPaymentWhatsAppAcknowledgment({
@@ -4784,10 +5104,7 @@ export default function App() {
           status: 'paid'
         });
         
-        const targetUser = allUsers.find(u => 
-          (contrib.userId && u.uid === contrib.userId) || 
-          (contrib.userEmail && u.email.toLowerCase() === contrib.userEmail.toLowerCase())
-        );
+        const targetUser = findMemberForRecord(contrib, allUsers);
         if (targetUser) {
           triggerPaymentWhatsAppAcknowledgment({
             targetUser,
@@ -4816,7 +5133,7 @@ export default function App() {
     }
 
     const cleanName = (newMember.name || '').trim();
-    const cleanEmail = (newMember.email || '').trim().toLowerCase();
+    const cleanEmail = normalizeEmailAddress(newMember.email);
     const cleanPhone = (newMember.phoneNumber || '').trim();
     const cleanAddress = (newMember.address || '').trim();
     const cleanJoinDate = (newMember.joinDate || '').trim() || format(new Date(), 'yyyy-MM-dd');
@@ -4841,17 +5158,23 @@ export default function App() {
       return;
     }
 
-    // Check if user already exists
-    const existing = allUsers.find(u => u.email && u.email.trim().toLowerCase() === cleanEmail);
-    if (existing) {
-      notify('error', "A member with this email address already exists.");
+    // Allow family members (spouse/children) to share email or mobile number;
+    // only block if an exact same name already exists under that email.
+    const normNewName = normalizeMemberName(resolvedName);
+    const exactDuplicate = allUsers.find(u => {
+      const existingEmail = normalizeEmailAddress(u.email);
+      const existingName = normalizeMemberName(getSafeMemberDisplayName(u, u.phoneNumber, u.email) || u.displayName);
+      return existingEmail === cleanEmail && existingName === normNewName;
+    });
+    if (exactDuplicate) {
+      notify('error', `Member "${resolvedName}" with this email already exists.`);
       return;
     }
 
     setIsSubmittingMember(true);
     try {
-      // Use clean email as ID for pre-added users
-      await setDoc(doc(db, 'users', cleanEmail), {
+      // Always allocate a unique Firestore document ID so multiple members can share the same email/phone
+      await addDoc(collection(db, 'users'), {
         uid: null,
         email: cleanEmail,
         displayName: resolvedName,
@@ -4859,7 +5182,7 @@ export default function App() {
         address: cleanAddress,
         role: 'user',
         joinDate: cleanJoinDate
-      }, { merge: true });
+      });
 
       setIsAddingMember(false);
       setNewMember({ name: '', email: '', phoneNumber: '', address: '', joinDate: format(new Date(), 'yyyy-MM-dd') });
@@ -4870,7 +5193,7 @@ export default function App() {
         const emailRes = await fetch(`${API_BASE_URL}/api/admin/send-welcome-email`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: cleanEmail, name: cleanName })
+          body: JSON.stringify({ email: cleanEmail, name: resolvedName })
         });
         const emailData = await emailRes.json().catch(() => ({}));
         if (emailRes.ok) {
@@ -4937,90 +5260,151 @@ export default function App() {
         const wb = read(bstr, { type: 'binary', cellDates: true });
         const wsname = wb.SheetNames[0];
         const ws = wb.Sheets[wsname];
-        const data = utils.sheet_to_json(ws) as any[];
+        const data = utils.sheet_to_json(ws, { defval: '' }) as any[];
 
         let addedCount = 0;
         let skippedCount = 0;
         const batch = writeBatch(db);
-        const addedUsers: { email: string, name: string }[] = [];
+        const addedUsers: { email: string; name: string }[] = [];
+
+        // Build lookup set of existing members by composite key (email::normalizedName)
+        const existingKeys = new Set<string>(
+          allUsers.map(u => {
+            const eNorm = normalizeEmailAddress(u.email);
+            const nNorm = normalizeMemberName(getSafeMemberDisplayName(u, u.phoneNumber, u.email) || u.displayName);
+            return `${eNorm}::${nNorm}`;
+          })
+        );
+        const batchSeenKeys = new Set<string>();
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
         for (const row of data) {
-          const name = String(row['username'] || row['name'] || row['Name'] || row['Username'] || row['Display Name'] || '').trim();
-          const email = String(row['email'] || row['Email'] || '').trim().toLowerCase();
-          const phoneNumber = String(row['phone number'] || row['phone'] || row['Phone'] || row['PhoneNumber'] || row['Mobile'] || '').trim();
-          const address = String(row['address'] || row['Address'] || row['member address'] || row['Member Address'] || row['location'] || row['Location'] || row['City'] || '').trim();
-          let joinDate = row['date of joining'] || row['join date'] || row['JoinDate'] || row['Joining Date'];
-          
-          // Handle potential Excel date objects or serial numbers
-          if (joinDate instanceof Date) {
-            joinDate = format(joinDate, 'yyyy-MM-dd');
-          } else if (typeof joinDate === 'number') {
-            // Handle Excel serial date (46023 -> 2026-01-01)
-            const date = new Date(Math.round((joinDate - 25569) * 86400 * 1000));
-            joinDate = format(date, 'yyyy-MM-dd');
-          } else if (joinDate) {
-            joinDate = String(joinDate).trim();
+          const normRow = normalizeExcelRow(row);
+          const rawName = String(
+            getExcelCell(normRow, ['name', 'username', 'member name', 'full name', 'display name'])
+          ).trim();
+          const cleanEmail = normalizeEmailAddress(
+            String(getExcelCell(normRow, ['email', 'email id', 'email address', 'mail', 'e mail']))
+          );
+          const rawPhone = formatExcelPhoneValue(
+            getExcelCell(normRow, [
+              'phone number',
+              'phone',
+              'phone no',
+              'phonenumber',
+              'mobile',
+              'mobile number',
+              'mobile no',
+              'contact',
+              'contact number',
+              'whatsapp',
+              'whatsapp number',
+            ])
+          );
+          const cleanAddress = String(
+            getExcelCell(normRow, ['address', 'member address', 'location', 'city', 'residence'])
+          ).trim();
+          const rawJoin = getExcelCell(normRow, [
+            'date of joining',
+            'join date',
+            'joining date',
+            'joindate',
+            'doj',
+          ]);
+
+          let cleanJoinDate = '';
+          if (rawJoin instanceof Date && !isNaN(rawJoin.getTime())) {
+            const adjusted = rawJoin.getHours() >= 23
+              ? new Date(rawJoin.getTime() + 2 * 3600 * 1000)
+              : rawJoin;
+            cleanJoinDate = format(adjusted, 'yyyy-MM-dd');
+          } else if (typeof rawJoin === 'number' && rawJoin > 20000) {
+            const date = new Date(Math.round((rawJoin - 25569) * 86400 * 1000) + 12 * 3600 * 1000);
+            cleanJoinDate = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+          } else if (rawJoin !== undefined && rawJoin !== null && String(rawJoin).trim() !== '') {
+            const parsedParts = parseJoinDateParts(String(rawJoin).trim());
+            if (parsedParts) {
+              cleanJoinDate = `${parsedParts.year}-${String(parsedParts.month).padStart(2, '0')}-${String(parsedParts.day).padStart(2, '0')}`;
+            } else {
+              cleanJoinDate = String(rawJoin).trim();
+            }
           } else {
-            joinDate = format(new Date(), 'yyyy-MM-dd');
+            cleanJoinDate = format(new Date(), 'yyyy-MM-dd');
           }
 
-          if (!email || !name) {
+          if (!cleanEmail || !emailRegex.test(cleanEmail) || !rawName) {
             skippedCount++;
             continue;
           }
 
-          const existing = allUsers.find(u => u.email.toLowerCase() === email);
-          if (existing) {
+          const isGururaj = isGururajMember(null, rawPhone, cleanEmail, rawName);
+          const resolvedName = isGururaj ? GURURAJ_ENGLISH_NAME : rawName;
+          const resolvedPhone = isGururaj && !rawPhone.replace(/\D/g, '').endsWith(GURURAJ_PHONE)
+            ? GURURAJ_PHONE
+            : rawPhone;
+
+          const dedupKey = `${cleanEmail}::${normalizeMemberName(resolvedName)}`;
+          if (existingKeys.has(dedupKey) || batchSeenKeys.has(dedupKey)) {
             skippedCount++;
             continue;
           }
+          batchSeenKeys.add(dedupKey);
 
-          const userRef = doc(db, 'users', email);
-          batch.set(userRef, {
-            uid: null, // Use null for pre-added users
-            email: email,
-            displayName: name,
-            phoneNumber: phoneNumber,
-            address: address,
+          // Allocate unique Firestore auto-ID so members sharing email/mobile are never overwritten
+          const newUserRef = doc(collection(db, 'users'));
+          batch.set(newUserRef, {
+            uid: null,
+            email: cleanEmail,
+            displayName: resolvedName,
+            phoneNumber: resolvedPhone,
+            address: cleanAddress,
             role: 'user',
-            joinDate: joinDate
+            joinDate: cleanJoinDate
           });
           addedCount++;
-          addedUsers.push({ email, name });
+          addedUsers.push({ email: cleanEmail, name: resolvedName });
         }
 
         if (addedCount > 0) {
           await batch.commit();
-          
-          // Send welcome emails for all added users
+
+          // Deduplicate welcome emails per unique email address so shared parent emails aren't spammed
+          const uniqueWelcomeRecipients = new Map<string, string>();
+          addedUsers.forEach(u => {
+            if (!uniqueWelcomeRecipients.has(u.email)) {
+              uniqueWelcomeRecipients.set(u.email, u.name);
+            }
+          });
+
           let emailSuccessCount = 0;
           let emailFailCount = 0;
-          
-          const emailPromises = addedUsers.map(async (u) => {
+          const emailPromises = Array.from(uniqueWelcomeRecipients.entries()).map(async ([recipientEmail, recipientName]) => {
             try {
               const res = await fetch(`${API_BASE_URL}/api/admin/send-welcome-email`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email: u.email, name: u.name })
+                body: JSON.stringify({ email: recipientEmail, name: recipientName })
               });
               if (res.ok) emailSuccessCount++;
               else emailFailCount++;
             } catch (err) {
-              console.error(`Failed to send welcome email to ${u.email}:`, err);
+              console.error(`Failed to send welcome email to ${recipientEmail}:`, err);
               emailFailCount++;
             }
           });
-          
+
           await Promise.all(emailPromises);
-          
+
           if (emailFailCount > 0) {
-            notify('info', `Bulk upload complete: ${addedCount} members added. Emails: ${emailSuccessCount} sent, ${emailFailCount} failed.`);
+            notify('info', `Bulk upload complete: ${addedCount} members added (${skippedCount} skipped). Welcome emails: ${emailSuccessCount} sent, ${emailFailCount} failed.`);
           } else {
-            notify('success', `Bulk upload complete: ${addedCount} members added and all welcome emails sent!`);
+            notify('success', `Bulk upload complete: ${addedCount} members added${skippedCount > 0 ? ` (${skippedCount} skipped)` : ''} and welcome emails sent!`);
           }
+        } else {
+          notify('info', `Bulk upload complete: 0 new members added${skippedCount > 0 ? `, ${skippedCount} skipped` : ''}.`);
         }
 
-        notify('success', `Bulk upload complete: ${addedCount} members added, ${skippedCount} skipped.`);
+        e.target.value = '';
         setIsBulkAdding(false);
         setIsAddingMember(false);
       } catch (err) {
@@ -5033,31 +5417,28 @@ export default function App() {
 
   const deleteUser = async (id: string) => {
     if (profile?.role !== 'admin') return;
-    if (id === 'arun2102000@gmail.com' || id === 'unnati.finance2026@gmail.com' || 
-        id === 'LckmqupxqXfZ2gtrRU4m5gySmjm1' || id === 'aTG3MEJf2dPCNWEV6jYGaZXx6RD3') {
+    const targetUser = findMemberByIdentifier(id);
+    const targetEmail = normalizeEmailAddress(targetUser?.email);
+    const targetUid = targetUser?.uid || '';
+
+    if (
+      id === 'arun2102000@gmail.com' || id === 'unnati.finance2026@gmail.com' ||
+      id === 'LckmqupxqXfZ2gtrRU4m5gySmjm1' || id === 'aTG3MEJf2dPCNWEV6jYGaZXx6RD3' ||
+      targetEmail === 'arun2102000@gmail.com' || targetEmail === 'unnati.finance2026@gmail.com' ||
+      targetUid === 'LckmqupxqXfZ2gtrRU4m5gySmjm1' || targetUid === 'aTG3MEJf2dPCNWEV6jYGaZXx6RD3'
+    ) {
       notify('error', "Cannot delete primary administrators.");
       return;
     }
 
     try {
-      // Check if user has active loans or pending repayments
-      const targetUser = allUsers.find(u => 
-        (id && u.uid === id) || 
-        (id && u.email && u.email.toLowerCase() === id.toLowerCase())
-      );
-      const userEmails = [id.toLowerCase()];
-      if (targetUser && targetUser.email) userEmails.push(targetUser.email.toLowerCase());
-      const uniqueEmails = Array.from(new Set(userEmails));
-
-      const userLoans = loans.filter(l => 
-        (l.userId === id) || 
-        (l.userEmail && uniqueEmails.includes(l.userEmail.toLowerCase()))
-      );
+      const userLoans = targetUser
+        ? loans.filter(l => isLoanMatchUser(l, targetUser))
+        : loans.filter(l => l.userId === id);
       const hasActiveLoan = userLoans.some(l => l.status === 'approved' || l.status === 'pending');
-      const hasPendingRepayment = loanPayments.some(p => 
-        (p.userId === id || (p.userEmail && uniqueEmails.includes(p.userEmail.toLowerCase()))) && 
-        p.status === 'pending'
-      );
+      const hasPendingRepayment = targetUser
+        ? loanPayments.some(p => isPaymentMatchUser(p, targetUser, loans) && p.status === 'pending')
+        : loanPayments.some(p => p.userId === id && p.status === 'pending');
       
       if (hasActiveLoan || hasPendingRepayment) {
         notify('error', "Member has an active or pending loan/repayment and cannot be deleted.");
@@ -5065,50 +5446,73 @@ export default function App() {
       }
 
       const batch = writeBatch(db);
+      const userDocId = (targetUser as any)?.id || targetUser?.uid || id;
+      const sharedEmails = getSharedEmailSet(allUsers);
+      const isSharedEmail = Boolean(targetEmail && sharedEmails.has(targetEmail));
+      const candidateIds = Array.from(new Set([id, targetUser?.uid, (targetUser as any)?.id].filter(Boolean) as string[]));
       
       // 1. Delete user document
-      batch.delete(doc(db, 'users', id));
+      batch.delete(doc(db, 'users', userDocId));
       
-      // 2. Delete contributions (Crucial for financials adjustment)
-      const contribsByIdQuery = query(collection(db, 'contributions'), where('userId', '==', id));
-      const contribsByIdSnap = await getDocs(contribsByIdQuery);
-      contribsByIdSnap.forEach(d => batch.delete(d.ref));
-      
-      for (const email of uniqueEmails) {
-        const contribsByEmailQuery = query(collection(db, 'contributions'), where('userEmail', '==', email));
+      // 2. Delete contributions belonging to this member
+      for (const cid of candidateIds) {
+        const contribsByIdQuery = query(collection(db, 'contributions'), where('userId', '==', cid));
+        const contribsByIdSnap = await getDocs(contribsByIdQuery);
+        contribsByIdSnap.forEach(d => batch.delete(d.ref));
+      }
+      if (targetEmail) {
+        const contribsByEmailQuery = query(collection(db, 'contributions'), where('userEmail', '==', targetEmail));
         const contribsByEmailSnap = await getDocs(contribsByEmailQuery);
-        contribsByEmailSnap.forEach(d => batch.delete(d.ref));
+        contribsByEmailSnap.forEach(d => {
+          const data = d.data() as Contribution;
+          if (!targetUser || isRecordMatchMember(data, targetUser, allUsers)) {
+            batch.delete(d.ref);
+          }
+        });
       }
 
-      // 3. Delete loans
-      const loansByIdQuery = query(collection(db, 'loans'), where('userId', '==', id));
-      const loansByIdSnap = await getDocs(loansByIdQuery);
-      loansByIdSnap.forEach(d => batch.delete(d.ref));
-
-      for (const email of uniqueEmails) {
-        const loansByEmailQuery = query(collection(db, 'loans'), where('userEmail', '==', email));
+      // 3. Delete loans belonging to this member
+      for (const cid of candidateIds) {
+        const loansByIdQuery = query(collection(db, 'loans'), where('userId', '==', cid));
+        const loansByIdSnap = await getDocs(loansByIdQuery);
+        loansByIdSnap.forEach(d => batch.delete(d.ref));
+      }
+      if (targetEmail) {
+        const loansByEmailQuery = query(collection(db, 'loans'), where('userEmail', '==', targetEmail));
         const loansByEmailSnap = await getDocs(loansByEmailQuery);
-        loansByEmailSnap.forEach(d => batch.delete(d.ref));
+        loansByEmailSnap.forEach(d => {
+          const data = d.data() as Loan;
+          if (!targetUser || isRecordMatchMember(data, targetUser, allUsers)) {
+            batch.delete(d.ref);
+          }
+        });
       }
 
-      // 4. Delete loan payments
-      const paymentsByIdQuery = query(collection(db, 'loanPayments'), where('userId', '==', id));
-      const paymentsByIdSnap = await getDocs(paymentsByIdQuery);
-      paymentsByIdSnap.forEach(d => batch.delete(d.ref));
-
-      for (const email of uniqueEmails) {
-        const paymentsByEmailQuery = query(collection(db, 'loanPayments'), where('userEmail', '==', email));
+      // 4. Delete loan payments belonging to this member
+      for (const cid of candidateIds) {
+        const paymentsByIdQuery = query(collection(db, 'loanPayments'), where('userId', '==', cid));
+        const paymentsByIdSnap = await getDocs(paymentsByIdQuery);
+        paymentsByIdSnap.forEach(d => batch.delete(d.ref));
+      }
+      if (targetEmail) {
+        const paymentsByEmailQuery = query(collection(db, 'loanPayments'), where('userEmail', '==', targetEmail));
         const paymentsByEmailSnap = await getDocs(paymentsByEmailQuery);
-        paymentsByEmailSnap.forEach(d => batch.delete(d.ref));
+        paymentsByEmailSnap.forEach(d => {
+          const data = d.data() as LoanPayment;
+          if (!targetUser || isPaymentMatchUser(data, targetUser, loans)) {
+            batch.delete(d.ref);
+          }
+        });
       }
 
-      // 5. Delete notifications
-      const notifsByIdQuery = query(collection(db, 'notifications'), where('userId', '==', id));
-      const notifsByIdSnap = await getDocs(notifsByIdQuery);
-      notifsByIdSnap.forEach(d => batch.delete(d.ref));
-
-      for (const email of uniqueEmails) {
-        const notifsByEmailQuery = query(collection(db, 'notifications'), where('userId', '==', email));
+      // 5. Delete notifications belonging to this member
+      for (const cid of candidateIds) {
+        const notifsByIdQuery = query(collection(db, 'notifications'), where('userId', '==', cid));
+        const notifsByIdSnap = await getDocs(notifsByIdQuery);
+        notifsByIdSnap.forEach(d => batch.delete(d.ref));
+      }
+      if (targetEmail && !isSharedEmail) {
+        const notifsByEmailQuery = query(collection(db, 'notifications'), where('userId', '==', targetEmail));
         const notifsByEmailSnap = await getDocs(notifsByEmailQuery);
         notifsByEmailSnap.forEach(d => batch.delete(d.ref));
       }
@@ -5201,33 +5605,15 @@ export default function App() {
     }
 
     try {
-      const docId = editingUser.uid || originalEditingEmail;
+      const docId = (editingUser as any).id || editingUser.uid || originalEditingEmail;
       const userRef = doc(db, 'users', docId);
-      
-      // If the user hasn't logged in yet (ID is email) and the email is being changed
-      if (!editingUser.uid && resolvedEmail !== originalEditingEmail.toLowerCase()) {
-        // Create new doc with new email as ID
-        const newRef = doc(db, 'users', resolvedEmail);
-        await setDoc(newRef, {
-          ...editingUser,
-          displayName: resolvedName,
-          email: resolvedEmail,
-          phoneNumber: resolvedPhone,
-          address: cleanAddress,
-          joinDate: cleanJoinDate
-        });
-        // Delete old doc
-        await deleteDoc(userRef);
-      } else {
-        // Just update existing doc
-        await updateDoc(userRef, {
-          displayName: resolvedName,
-          phoneNumber: resolvedPhone,
-          email: resolvedEmail,
-          address: cleanAddress,
-          joinDate: cleanJoinDate
-        });
-      }
+      await updateDoc(userRef, {
+        displayName: resolvedName,
+        phoneNumber: resolvedPhone,
+        email: resolvedEmail,
+        address: cleanAddress,
+        joinDate: cleanJoinDate
+      });
       setEditingUser(null);
       setOriginalEditingEmail(null);
       notify('success', 'Member updated successfully');
@@ -5437,24 +5823,24 @@ export default function App() {
     if (profile?.role !== 'admin' || !editingContribution) return;
     try {
       const prevContrib = contributions.find(c => c.id === editingContribution.id);
+      const cleanAmount = Number(editingContribution.amount) || 0;
+      const cleanPaymentMethod = editingContribution.paymentMethod || 'online';
       await updateDoc(doc(db, 'contributions', editingContribution.id!), {
-        amount: editingContribution.amount,
-        status: editingContribution.status
+        amount: cleanAmount,
+        status: editingContribution.status,
+        paymentMethod: cleanPaymentMethod
       });
 
       if (editingContribution.status === 'paid' && prevContrib?.status !== 'paid') {
-        const targetUser = allUsers.find(u => 
-          (editingContribution.userId && (u.uid === editingContribution.userId || u.id === editingContribution.userId)) || 
-          (editingContribution.userEmail && u.email.toLowerCase() === editingContribution.userEmail.toLowerCase())
-        );
+        const targetUser = findMemberForRecord(editingContribution, allUsers);
         if (targetUser) {
           triggerPaymentWhatsAppAcknowledgment({
             targetUser,
             type: 'subscription_approved',
-            amount: editingContribution.amount,
+            amount: cleanAmount,
             month: editingContribution.month,
             year: editingContribution.year,
-            paymentMode: editingContribution.paymentMethod || 'online',
+            paymentMode: cleanPaymentMethod,
             paymentDate: editingContribution.timestamp?.toDate ? editingContribution.timestamp.toDate() : new Date()
           });
         }
@@ -5478,10 +5864,7 @@ export default function App() {
           if (contrib.userId) {
             createNotification(contrib.userId, "Payment Verified", `Your contribution for ${format(new Date(contrib.year, contrib.month - 1), 'MMMM')} has been verified.`, 'payment');
           }
-          const targetUser = allUsers.find(u => 
-            (contrib.userId && u.uid === contrib.userId) || 
-            (contrib.userEmail && u.email.toLowerCase() === contrib.userEmail.toLowerCase())
-          );
+          const targetUser = findMemberForRecord(contrib, allUsers);
           if (targetUser) {
             triggerPaymentWhatsAppAcknowledgment({
               targetUser,
@@ -5548,7 +5931,7 @@ export default function App() {
     }
 
     const newRole = targetUser.role === 'admin' ? 'user' : 'admin';
-    const id = targetUser.uid || targetUser.email;
+    const id = (targetUser as any).id || targetUser.uid || targetUser.email;
     
     try {
       await updateDoc(doc(db, 'users', id), { role: newRole });
@@ -5578,6 +5961,7 @@ export default function App() {
       await addDoc(collection(db, 'loans'), {
         userId: user.uid,
         userEmail: user.email,
+        userName: profile.displayName || '',
         amount: loanAmount,
         installments: calculatedInstallments,
         details: loanDetails,
@@ -5600,7 +5984,7 @@ export default function App() {
   const createNotification = async (userId: string, title: string, message: string, type: AppNotification['type'], link?: string) => {
     try {
       // Administrator unnati must never receive contribution or loan reminder notifications
-      const targetUser = allUsers.find(u => u.uid === userId || (u.email && u.email.toLowerCase() === userId.toLowerCase()));
+      const targetUser = findMemberByIdentifier(userId);
       const isTargetAdmin = isExemptAdministrator(targetUser) || (user && user.uid === userId && isUserAdminExempt);
 
       const isReminder = 
@@ -5645,7 +6029,7 @@ export default function App() {
       // Send notifications to all users
       if (newNotice.priority === 'high') {
         allUsers.forEach(u => {
-          createNotification(u.uid || u.email, "New Important Notice", newNotice.title, 'notice');
+          createNotification(getMemberIdentifier(u), "New Important Notice", newNotice.title, 'notice');
         });
       }
 
@@ -5843,14 +6227,8 @@ export default function App() {
       const parentLoan = loans.find(l => l.id === p.loanId);
 
       // Primary check: User associated with parent loan
-      let borrower = allUsers.find(u => 
-        !isSystemAdminEmail(u.email) && (
-          (u.uid && parentLoan?.userId && u.uid === parentLoan.userId) ||
-          (u.email && parentLoan?.userEmail && u.email.toLowerCase().trim() === parentLoan.userEmail.toLowerCase().trim()) ||
-          (u.uid && p.userId && u.uid === p.userId) ||
-          (u.email && p.userEmail && u.email.toLowerCase().trim() === p.userEmail.toLowerCase().trim())
-        )
-      );
+      const resolvedBorrower = (parentLoan ? findMemberForRecord(parentLoan, allUsers) : undefined) || findMemberForRecord(p, allUsers);
+      let borrower = resolvedBorrower && !isSystemAdminEmail(resolvedBorrower.email) ? resolvedBorrower : undefined;
 
       const name = borrower?.displayName || 
         (borrower as any)?.name || 
@@ -5872,12 +6250,12 @@ export default function App() {
     const allKnownNames = Array.from(new Set([
       ...allUsers.filter(u => !isSystemAdminEmail(u.email)).map(u => u.displayName || u.email?.split('@')[0] || ''),
       ...contributions.map(c => {
-        const u = allUsers.find(user => (c.userId && user.uid === c.userId) || (c.userEmail && user.email.toLowerCase().trim() === user.email.toLowerCase().trim()));
-        return (!isSystemAdminEmail(u?.email || c.userEmail)) ? (u?.displayName || c.userEmail?.split('@')[0] || '') : '';
+        const u = findMemberForRecord(c, allUsers);
+        return (!isSystemAdminEmail(u?.email || c.userEmail)) ? (u?.displayName || (c as any).userName || c.userEmail?.split('@')[0] || '') : '';
       }),
       ...loans.map(l => {
-        const u = allUsers.find(user => (l.userId && user.uid === l.userId) || (l.userEmail && user.email.toLowerCase().trim() === l.userEmail.toLowerCase().trim()));
-        return (!isSystemAdminEmail(u?.email || l.userEmail)) ? (u?.displayName || l.userEmail?.split('@')[0] || '') : '';
+        const u = findMemberForRecord(l, allUsers);
+        return (!isSystemAdminEmail(u?.email || l.userEmail)) ? (u?.displayName || (l as any).userName || l.userEmail?.split('@')[0] || '') : '';
       }),
       ...loanPayments.map(p => {
         const { name } = getLoanRepaymentMemberInfo(p);
@@ -6033,10 +6411,7 @@ export default function App() {
 
     // 2. All Contributions (Subscriptions)
     const contribsData = contributions.map(c => {
-      const u = allUsers.find(user => 
-        (c.userId && user.uid === c.userId) || 
-        (c.userEmail && user.email.toLowerCase().trim() === c.userEmail.toLowerCase().trim())
-      );
+      const u = findMemberForRecord(c, allUsers);
       let dateStr = 'N/A';
       if (c.timestamp?.toDate) {
         dateStr = format(c.timestamp.toDate(), 'yyyy-MM-dd HH:mm');
@@ -6044,7 +6419,7 @@ export default function App() {
         dateStr = format(new Date(c.timestamp.seconds * 1000), 'yyyy-MM-dd HH:mm');
       }
       return [
-        u?.displayName || c.userEmail?.split('@')[0] || 'N/A',
+        u?.displayName || (c as any).userName || c.userEmail?.split('@')[0] || 'N/A',
         u?.email || c.userEmail || 'N/A',
         format(new Date(c.year, c.month - 1), 'MMMM'),
         c.year,
@@ -6062,10 +6437,7 @@ export default function App() {
 
     // 3. All Loans (Individual Loan Sanctions)
     const loansData = loans.map((l, idx) => {
-      const u = allUsers.find(user => 
-        (l.userId && user.uid === l.userId) || 
-        (l.userEmail && user.email.toLowerCase().trim() === l.userEmail.toLowerCase().trim())
-      );
+      const u = findMemberForRecord(l, allUsers);
       const lPayments = loanPayments.filter(p => p.loanId === l.id && p.status === 'paid');
       const principalPaid = lPayments.reduce((acc, p) => acc + (p.amount || 0), 0);
       const interestPaid = lPayments.reduce((acc, p) => acc + (p.interest || 0), 0);
@@ -6106,7 +6478,7 @@ export default function App() {
         appliedDate,
         approvedDate,
         closedDate,
-        l.details || 'N/A'
+        l.details?.trim() === 'Admin Sanctioned Loan' ? 'Admin Sanctioned' : (l.details || 'N/A')
       ];
     });
     const loansHeaders = [
@@ -6260,11 +6632,7 @@ export default function App() {
         targetUser = targetUserOrId;
       } else if (typeof targetUserOrId === 'string' && targetUserOrId.trim()) {
         const searchKey = targetUserOrId.trim().toLowerCase();
-        targetUser = allUsers.find(u => 
-          (u.uid && u.uid.toLowerCase() === searchKey) ||
-          (u.id && u.id.toLowerCase() === searchKey) ||
-          (u.email && u.email.toLowerCase().trim() === searchKey)
-        );
+        targetUser = findMemberByIdentifier(targetUserOrId);
         if (!targetUser && user && (user.uid === targetUserOrId || user.email?.toLowerCase().trim() === searchKey)) {
           targetUser = profile || {
             uid: user.uid,
@@ -6750,10 +7118,7 @@ export default function App() {
 
     // 2. Sheet 2: Member Collection Details
     const memberCollectionRows = monthlyPaidContributions.map((c, idx) => {
-      const mUser = allUsers.find(u => 
-        (u.uid && c.userId && u.uid === c.userId) || 
-        (u.email && c.userEmail && u.email.toLowerCase().trim() === c.userEmail.toLowerCase().trim())
-      );
+      const mUser = findMemberForRecord(c, allUsers);
       const memberName = mUser?.displayName || (c as any).userName || (c as any).displayName || (c.userEmail ? c.userEmail.split('@')[0] : `Member ${idx + 1}`);
       const dateObj = c.timestamp?.toDate ? c.timestamp.toDate() : (c.timestamp?.seconds ? new Date(c.timestamp.seconds * 1000) : null);
       
@@ -6887,25 +7252,21 @@ export default function App() {
 
     const loanRepaymentRows = sortedMonthlyPaidLoanPayments.map((p, idx) => {
       const parentLoan = loans.find(l => l.id === p.loanId);
-      const borrower = allUsers.find(u => 
-        (u.uid && parentLoan?.userId && u.uid === parentLoan.userId) ||
-        (u.email && parentLoan?.userEmail && u.email.toLowerCase().trim() === parentLoan.userEmail.toLowerCase().trim()) ||
-        (u.uid && p.userId && u.uid === p.userId) ||
-        (u.email && p.userEmail && u.email.toLowerCase().trim() === p.userEmail.toLowerCase().trim())
-      );
+      const borrower = (parentLoan ? findMemberForRecord(parentLoan, allUsers) : undefined) || findMemberForRecord(p, allUsers);
       const rawBorrowerName = borrower?.displayName || (parentLoan as any)?.userName || parentLoan?.userEmail?.split('@')[0] || (p as any)?.userName || p.userEmail?.split('@')[0] || `Borrower ${idx + 1}`;
-      const borrowerLoans = loans.filter(l => 
-        (borrower && isLoanMatchUser(l, borrower)) ||
-        (parentLoan && isLoanMatchUser(l, parentLoan)) ||
-        (p.userId && l.userId === p.userId) ||
-        (p.userEmail && l.userEmail && l.userEmail.toLowerCase().trim() === p.userEmail.toLowerCase().trim())
-      );
+      const borrowerLoans = borrower
+        ? loans.filter(l => isLoanMatchUser(l, borrower))
+        : loans.filter(l =>
+            (parentLoan && isLoanMatchUser(l, parentLoan)) ||
+            (p.userId && l.userId === p.userId) ||
+            (!p.userId && p.userEmail && l.userEmail && l.userEmail.toLowerCase().trim() === p.userEmail.toLowerCase().trim())
+          );
       const sortedBorrowerLoans = [...borrowerLoans].sort((a, b) => getLoanSanctionDate(a).getTime() - getLoanSanctionDate(b).getTime());
       const payToNum = getRepaymentPayToNumber(p, sortedBorrowerLoans, loans, allUsers);
       const borrowerName = `${rawBorrowerName} (L#${payToNum})`;
 
       const targetLoan = parentLoan || sortedBorrowerLoans[payToNum - 1] || sortedBorrowerLoans[0];
-      const loanKey = targetLoan?.id || `${borrower?.uid || p.userId || borrower?.email || p.userEmail || rawBorrowerName}_L${payToNum}`;
+      const loanKey = targetLoan?.id || `${(borrower ? getMemberIdentifier(borrower) : '') || p.userId || p.userEmail || rawBorrowerName}_L${payToNum}`;
 
       // Calculate Loan Due (if already had a payment earlier this month, use running balance; else compute opening balance at start of month)
       let loanDue = 0;
@@ -6923,11 +7284,12 @@ export default function App() {
               if (sortedBorrowerLoans.length > 1) {
                 return getRepaymentPayToNumber(lp, sortedBorrowerLoans, loans, allUsers) === payToNum;
               }
-              return (
-                (targetLoan.userId && lp.userId && lp.userId === targetLoan.userId) ||
-                (targetLoan.userEmail && lp.userEmail && targetLoan.userEmail.toLowerCase().trim() === lp.userEmail.toLowerCase().trim()) ||
-                (borrower && isPaymentMatchUser(lp, borrower, loans))
-              );
+              return borrower
+                ? isPaymentMatchUser(lp, borrower, loans)
+                : Boolean(
+                    (targetLoan.userId && lp.userId && lp.userId === targetLoan.userId) ||
+                    (!targetLoan.userId && targetLoan.userEmail && lp.userEmail && targetLoan.userEmail.toLowerCase().trim() === lp.userEmail.toLowerCase().trim())
+                  );
             })
             .reduce((sum, lp) => sum + (lp.amount || 0), 0);
           loanDue = Math.max(0, principalAmount - priorPaidPrincipal);
@@ -7088,71 +7450,51 @@ export default function App() {
       const wb = XLSX.utils.book_new();
 
       // 1. Data Aggregations matching exact Trust Financials
-      const paidContributions = contributions.filter(c => c.status === 'paid' && (c.year || 0) >= 2026);
+      const poolStats = computeFinancialPoolStats({
+        contributions,
+        loanPayments,
+        loans,
+        calibration: liquidPoolCalibration,
+        inferLoanMode: getInferredPaymentMode
+      });
+      const paidContributions = contributions.filter(c => c.status === 'paid' && (Number(c.year) || 0) >= 2026);
       const activeLoanIds = new Set(loans.filter(l => l.status === 'approved' || l.status === 'paid').map(l => l.id));
-      const paidLoanPayments = loanPayments.filter(p => p.status === 'paid' && activeLoanIds.has(p.loanId) && (p.year || 0) >= 2026);
+      const paidLoanPayments = loanPayments.filter(p => p.status === 'paid' && activeLoanIds.has(p.loanId) && (Number(p.year) || 0) >= 2026);
       const approvedOrPaidLoans = loans.filter(l => l.status === 'approved' || l.status === 'paid');
       const approvedLoans = loans.filter(l => l.status === 'approved');
 
-      // Member Contributions
-      const totalMemberContributions = paidContributions.reduce((acc, c) => acc + (c.amount || 0), 0);
-      const contribCash = paidContributions
-        .filter(c => (c.paymentMethod || (c as any).paymentMode || 'online').toString().toLowerCase() === 'cash')
-        .reduce((acc, c) => acc + (c.amount || 0), 0);
-      const contribCashCount = paidContributions
-        .filter(c => (c.paymentMethod || (c as any).paymentMode || 'online').toString().toLowerCase() === 'cash').length;
-      const contribOnline = paidContributions
-        .filter(c => (c.paymentMethod || (c as any).paymentMode || 'online').toString().toLowerCase() !== 'cash')
-        .reduce((acc, c) => acc + (c.amount || 0), 0);
-      const contribOnlineCount = paidContributions
-        .filter(c => (c.paymentMethod || (c as any).paymentMode || 'online').toString().toLowerCase() !== 'cash').length;
+      const totalMemberContributions = poolStats.totalCollected;
+      const contribCash = poolStats.contribCash;
+      const contribCashCount = poolStats.contribCashCount;
+      const contribOnline = poolStats.contribOnline;
+      const contribOnlineCount = poolStats.contribOnlineCount;
 
-      // Loan Repayments
-      const loanPrincipalRepaid = paidLoanPayments.reduce((acc, p) => acc + (p.amount || 0), 0);
-      const loanPrincipalCash = paidLoanPayments
-        .filter(p => (p.paymentMode || (p as any).paymentMethod || 'Online').toString().toLowerCase() === 'cash')
-        .reduce((acc, p) => acc + (p.amount || 0), 0);
-      const loanPrincipalOnline = paidLoanPayments
-        .filter(p => (p.paymentMode || (p as any).paymentMethod || 'Online').toString().toLowerCase() !== 'cash')
-        .reduce((acc, p) => acc + (p.amount || 0), 0);
+      const loanPrincipalRepaid = poolStats.totalLoanPaid;
+      const loanPrincipalCash = poolStats.loanPrincipalCash;
+      const loanPrincipalOnline = poolStats.loanPrincipalOnline;
 
-      const loanInterestCollected = paidLoanPayments.reduce((acc, p) => acc + (p.interest || 0), 0);
-      const loanInterestCash = paidLoanPayments
-        .filter(p => (p.paymentMode || (p as any).paymentMethod || 'Online').toString().toLowerCase() === 'cash')
-        .reduce((acc, p) => acc + (p.interest || 0), 0);
-      const loanInterestOnline = paidLoanPayments
-        .filter(p => (p.paymentMode || (p as any).paymentMethod || 'Online').toString().toLowerCase() !== 'cash')
-        .reduce((acc, p) => acc + (p.interest || 0), 0);
+      const loanInterestCollected = poolStats.totalInterest;
+      const loanInterestCash = poolStats.loanInterestCash;
+      const loanInterestOnline = poolStats.loanInterestOnline;
 
       const totalLoanRepayments = loanPrincipalRepaid + loanInterestCollected;
-      const totalLoanRepayCash = loanPrincipalCash + loanInterestCash;
-      const totalLoanRepayOnline = loanPrincipalOnline + loanInterestOnline;
+      const totalLoanRepayCash = poolStats.loanRepayCash;
+      const totalLoanRepayOnline = poolStats.loanRepayOnline;
 
-      // Loans Disbursed
-      const totalLoansDisbursed = approvedOrPaidLoans.reduce((acc, l) => acc + (l.approvedAmount || l.amount || 0), 0);
-      const loansDisbursedCash = approvedOrPaidLoans
-        .filter(l => (l.paymentMode || (l as any).disbursalMode || '').toString().toLowerCase() === 'cash')
-        .reduce((acc, l) => acc + (l.approvedAmount || l.amount || 0), 0);
-      const loansDisbursedOnline = approvedOrPaidLoans
-        .filter(l => (l.paymentMode || (l as any).disbursalMode || '').toString().toLowerCase() !== 'cash')
-        .reduce((acc, l) => acc + (l.approvedAmount || l.amount || 0), 0);
+      const totalLoansDisbursed = poolStats.totalLoanIssued;
+      const loansDisbursedCash = poolStats.loansDisbursedCash;
+      const loansDisbursedOnline = poolStats.loansDisbursedOnline;
 
-      // Outstanding Principal & Liquidity
-      const outstandingPrincipal = approvedLoans.reduce((acc, l) => {
-        const pList = paidLoanPayments.filter(p => p.loanId === l.id);
-        const paid = pList.reduce((pAcc, p) => pAcc + (p.amount || 0), 0);
-        return acc + Math.max(0, (l.approvedAmount || 0) - paid);
-      }, 0);
-
-      const totalGroupSavings = totalMemberContributions + loanInterestCollected;
-      const availableBalance = Math.max(0, totalGroupSavings - outstandingPrincipal);
+      const outstandingPrincipal = poolStats.outstandingPrincipal;
+      const totalGroupSavings = poolStats.totalSavings;
+      const availableBalance = poolStats.availableBalance;
 
       const totalGrossInflow = totalMemberContributions + totalLoanRepayments;
       const grossCashInflow = contribCash + totalLoanRepayCash;
       const grossOnlineInflow = contribOnline + totalLoanRepayOnline;
 
-      const netCashBalance = grossCashInflow - loansDisbursedCash;
-      const netOnlineBalance = grossOnlineInflow - loansDisbursedOnline;
+      const netCashBalance = poolStats.cashBalance;
+      const netOnlineBalance = poolStats.onlineBalance;
 
       const dateStrNow = format(new Date(), 'dd-MMM-yyyy hh:mm a');
 
@@ -7652,14 +7994,11 @@ export default function App() {
       const digitsOnly = query.replace(/\D/g, '');
 
       items = items.filter(l => {
-        const targetUser = allUsers.find(u => 
-          isLoanMatchUser(l, u) ||
-          (l.userId && u.uid === l.userId) || 
-          (l.userEmail && u.email.toLowerCase() === l.userEmail.toLowerCase())
-        );
+        const targetUser = findMemberForRecord(l, allUsers);
 
         // Member details
         if (targetUser?.displayName?.toLowerCase().includes(query)) return true;
+        if ((l as any).userName?.toLowerCase().includes(query)) return true;
         if (targetUser?.phoneNumber?.toLowerCase().includes(query)) return true;
         if (l.userEmail?.toLowerCase().includes(query)) return true;
 
@@ -7673,7 +8012,12 @@ export default function App() {
         if (!isPaid && (query.includes('activ') || query === 'pending' || query === 'approved')) return true;
 
         // Payment mode
-        if (l.paymentMode?.toLowerCase().includes(query)) return true;
+        const modeInfo = getLoanDisbursalBreakdown(l, getInferredPaymentMode(l));
+        if (
+          l.paymentMode?.toLowerCase().includes(query) ||
+          modeInfo.formattedMode.toLowerCase().includes(query) ||
+          (modeInfo.isSplit && 'split'.includes(query))
+        ) return true;
 
         // Date strings
         if (l.createdAt?.toDate) {
@@ -7731,10 +8075,10 @@ export default function App() {
       items = [...items].sort((a, b) => {
         switch (loanSortConfig.field) {
           case 'name':
-            const userA = allUsers.find(u => (a.userId && u.uid === a.userId) || (a.userEmail && u.email?.toLowerCase() === a.userEmail?.toLowerCase()));
-            const userB = allUsers.find(u => (b.userId && u.uid === b.userId) || (b.userEmail && u.email?.toLowerCase() === b.userEmail?.toLowerCase()));
-            const nameA = userA?.displayName || a.userEmail || '';
-            const nameB = userB?.displayName || b.userEmail || '';
+            const userA = findMemberForRecord(a, allUsers);
+            const userB = findMemberForRecord(b, allUsers);
+            const nameA = userA?.displayName || (a as any).userName || a.userEmail || '';
+            const nameB = userB?.displayName || (b as any).userName || b.userEmail || '';
             return loanSortConfig.direction === 'asc' ? nameA.localeCompare(nameB) : nameB.localeCompare(nameA);
           case 'amount':
             return loanSortConfig.direction === 'asc' ? a.amount - b.amount : b.amount - a.amount;
@@ -7814,21 +8158,16 @@ export default function App() {
   }, [loans]);
 
   const filteredLoanPayments = useMemo(() => {
-    let items = isAdmin ? [...loanPayments] : loanPayments.filter(p => 
-      (user?.uid && p.userId === user.uid) || 
-      (user?.email && p.userEmail?.toLowerCase() === user.email.toLowerCase())
-    );
+    let items = isAdmin ? [...loanPayments] : loanPayments.filter(p => isPaymentMatchUser(p, user, loans));
     if (isAdmin && searchQuery && searchQuery.trim()) {
       const query = searchQuery.trim().toLowerCase();
       const digitsOnly = query.replace(/\D/g, '');
 
       items = items.filter(p => {
-        const targetUser = allUsers.find(u => 
-          (p.userId && u.uid === p.userId) || 
-          (p.userEmail && u.email.toLowerCase() === p.userEmail.toLowerCase())
-        );
+        const targetUser = findMemberForRecord(p, allUsers);
 
         if (targetUser?.displayName?.toLowerCase().includes(query)) return true;
+        if ((p as any).userName?.toLowerCase().includes(query)) return true;
         if (targetUser?.email?.toLowerCase().includes(query)) return true;
         if (targetUser?.phoneNumber?.toLowerCase().includes(query)) return true;
 
@@ -8165,11 +8504,7 @@ export default function App() {
       if (typeof targetUserOrId === 'object' && targetUserOrId !== null) {
         targetUser = targetUserOrId;
       } else if (typeof targetUserOrId === 'string') {
-        targetUser = allUsers.find(u => 
-          (u.uid && u.uid === targetUserOrId) || 
-          (u.id && u.id === targetUserOrId) ||
-          (u.email && u.email.toLowerCase().trim() === targetUserOrId.toLowerCase().trim())
-        );
+        targetUser = findMemberByIdentifier(targetUserOrId);
       } else {
         targetUser = profile || (allUsers.length > 0 ? allUsers[0] : undefined);
       }
@@ -8352,11 +8687,7 @@ export default function App() {
   const handleDownloadReceipt = async (c: Contribution, targetMember?: UserProfile | null) => {
     try {
       setIsExportingReceiptPdf(true);
-      const member = targetMember || allUsers.find(u => 
-        isContribMatchUser(c, u) ||
-        (c.userId && u.uid === c.userId) || 
-        (c.userEmail && u.email.toLowerCase() === c.userEmail.toLowerCase())
-      ) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
+      const member = targetMember || findMemberForRecord(c, allUsers) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
 
       const { doc, fileName, receiptNumber } = generatePaymentReceiptPdfDoc({
         contribution: c,
@@ -8387,11 +8718,7 @@ export default function App() {
 
   const handlePrintReceipt = (c: Contribution, targetMember?: UserProfile | null) => {
     try {
-      const member = targetMember || allUsers.find(u => 
-        isContribMatchUser(c, u) ||
-        (c.userId && u.uid === c.userId) || 
-        (c.userEmail && u.email.toLowerCase() === c.userEmail.toLowerCase())
-      ) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
+      const member = targetMember || findMemberForRecord(c, allUsers) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
 
       const { doc, receiptNumber, fileName } = generatePaymentReceiptPdfDoc({
         contribution: c,
@@ -8424,12 +8751,7 @@ export default function App() {
   ) => {
     try {
       setIsExportingReceiptPdf(true);
-      const borrower = targetMember || allUsers.find(u => 
-        (options.loan.userId && u.uid === options.loan.userId) || 
-        (options.loan.userEmail && u.email.toLowerCase() === options.loan.userEmail.toLowerCase()) ||
-        (options.payment.userId && u.uid === options.payment.userId) ||
-        (options.payment.userEmail && u.email.toLowerCase() === options.payment.userEmail.toLowerCase())
-      ) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
+      const borrower = targetMember || findMemberForRecord(options.loan, allUsers) || findMemberForRecord(options.payment, allUsers) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
 
       const { doc, fileName, receiptNumber } = generateLoanReceiptPdfDoc({
         ...options,
@@ -8473,12 +8795,7 @@ export default function App() {
     targetMember?: UserProfile | null
   ) => {
     try {
-      const borrower = targetMember || allUsers.find(u => 
-        (options.loan.userId && u.uid === options.loan.userId) || 
-        (options.loan.userEmail && u.email.toLowerCase() === options.loan.userEmail.toLowerCase()) ||
-        (options.payment.userId && u.uid === options.payment.userId) ||
-        (options.payment.userEmail && u.email.toLowerCase() === options.payment.userEmail.toLowerCase())
-      ) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
+      const borrower = targetMember || findMemberForRecord(options.loan, allUsers) || findMemberForRecord(options.payment, allUsers) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
 
       const { doc, receiptNumber, fileName } = generateLoanReceiptPdfDoc({
         ...options,
@@ -8504,10 +8821,7 @@ export default function App() {
   ) => {
     try {
       setIsExportingReceiptPdf(true);
-      const targetMember = options.borrower || allUsers.find(u => 
-        (options.loan.userId && u.uid === options.loan.userId) || 
-        (options.loan.userEmail && u.email.toLowerCase() === options.loan.userEmail.toLowerCase())
-      ) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
+      const targetMember = options.borrower || findMemberForRecord(options.loan, allUsers) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
 
       const { doc, fileName, receiptNumber } = generateCumulativeLoanReceiptPdfDoc({
         loan: options.loan,
@@ -8548,10 +8862,7 @@ export default function App() {
     }
   ) => {
     try {
-      const targetMember = options.borrower || allUsers.find(u => 
-        (options.loan.userId && u.uid === options.loan.userId) || 
-        (options.loan.userEmail && u.email.toLowerCase() === options.loan.userEmail.toLowerCase())
-      ) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
+      const targetMember = options.borrower || findMemberForRecord(options.loan, allUsers) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
 
       const { doc, receiptNumber, fileName } = generateCumulativeLoanReceiptPdfDoc({
         loan: options.loan,
@@ -8572,11 +8883,7 @@ export default function App() {
   const handleEmailReceipt = async (c: Contribution, targetMember?: UserProfile | null) => {
     try {
       setIsEmailingReceipt(true);
-      const member = targetMember || allUsers.find(u => 
-        isContribMatchUser(c, u) ||
-        (c.userId && u.uid === c.userId) || 
-        (c.userEmail && u.email.toLowerCase() === c.userEmail.toLowerCase())
-      ) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
+      const member = targetMember || findMemberForRecord(c, allUsers) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
 
       const recipientEmail = (member?.email || c.userEmail || '').trim();
       if (!recipientEmail || recipientEmail === '-') {
@@ -8664,12 +8971,7 @@ export default function App() {
   ) => {
     try {
       setIsEmailingReceipt(true);
-      const borrower = targetMember || allUsers.find(u => 
-        (options.loan.userId && u.uid === options.loan.userId) || 
-        (options.loan.userEmail && u.email.toLowerCase() === options.loan.userEmail.toLowerCase()) ||
-        (options.payment.userId && u.uid === options.payment.userId) ||
-        (options.payment.userEmail && u.email.toLowerCase() === options.payment.userEmail.toLowerCase())
-      ) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
+      const borrower = targetMember || findMemberForRecord(options.loan, allUsers) || findMemberForRecord(options.payment, allUsers) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
 
       const recipientEmail = (borrower?.email || options.loan.userEmail || options.payment.userEmail || '').trim();
       if (!recipientEmail || recipientEmail === '-') {
@@ -8726,10 +9028,7 @@ export default function App() {
   ) => {
     try {
       setIsEmailingReceipt(true);
-      const targetMember = options.borrower || allUsers.find(u => 
-        (options.loan.userId && u.uid === options.loan.userId) || 
-        (options.loan.userEmail && u.email.toLowerCase() === options.loan.userEmail.toLowerCase())
-      ) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
+      const targetMember = options.borrower || findMemberForRecord(options.loan, allUsers) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
 
       const recipientEmail = (targetMember?.email || options.loan.userEmail || '').trim();
       if (!recipientEmail || recipientEmail === '-') {
@@ -8895,12 +9194,8 @@ export default function App() {
   // Safe resolution of member selected in Loan Projection Calculator
   const selectedProjectionUser = useMemo(() => {
     if (!projectionSelectedUserId) return null;
-    return allUsers.find(u => 
-      (u.uid && u.uid === projectionSelectedUserId) || 
-      ((u as any).id && (u as any).id === projectionSelectedUserId) || 
-      (u.email && u.email.toLowerCase().trim() === projectionSelectedUserId.toLowerCase().trim())
-    ) || null;
-  }, [allUsers, projectionSelectedUserId]);
+    return findMemberByIdentifier(projectionSelectedUserId) || null;
+  }, [allUsers, sortedMembers, projectionSelectedUserId]);
 
   const selectedProjectionMemberName = selectedProjectionUser 
     ? (getSafeMemberDisplayName(selectedProjectionUser) || selectedProjectionUser.displayName || selectedProjectionUser.email || 'Member')
@@ -9020,12 +9315,7 @@ ${scheduleHighlights}
           : sourceLoans.filter((l) => l.status === 'approved' || l.status === 'paid');
 
       const rows = filteredLoans.map((l, idx) => {
-        const targetUser = allUsers.find(
-          (u) =>
-            isLoanMatchUser(l, u) ||
-            (l.userId && u.uid === l.userId) ||
-            (l.userEmail && u.email.toLowerCase() === l.userEmail.toLowerCase())
-        );
+        const targetUser = findMemberForRecord(l, allUsers);
         const payments = loanPayments.filter((p) => p.loanId === l.id && p.status === 'paid');
         const principalPaid = payments.reduce((sum, p) => sum + (p.amount || 0), 0);
         const interestPaid = payments.reduce((sum, p) => sum + (p.interest || 0), 0);
@@ -9046,7 +9336,7 @@ ${scheduleHighlights}
           'Tenure (Mos)': l.installments || 10,
           'Status': l.status === 'paid' ? 'Settled' : l.status === 'approved' ? 'Active' : l.status === 'pending' ? 'Pending' : 'Declined',
           'Date': format(sanctionDate, 'dd MMM yyyy'),
-          'Mode': l.paymentMode || getInferredPaymentMode(l) || '-',
+          'Mode': getLoanDisbursalBreakdown(l, getInferredPaymentMode(l)).formattedMode || '-',
         };
       });
 
@@ -9176,7 +9466,7 @@ ${scheduleHighlights}
   };
 
   const settleLoanImmediately = async (loan: Loan) => {
-    const isOwner = loan.userId === user?.uid || (user?.email && loan.userEmail === user.email);
+    const isOwner = isLoanMatchUser(loan, user);
     if (profile?.role !== 'admin' && !isOwner) return;
     
     setIsSettlingPending(true);
@@ -9199,10 +9489,12 @@ ${scheduleHighlights}
         year: m.year,
         interest: m.interest
       }));
+      const targetUser = findMemberForRecord(loan, allUsers);
       const settlementDocRef = await addDoc(collection(db, 'loanPayments'), {
         loanId: loan.id,
         userId: loan.userId,
         userEmail: loan.userEmail,
+        userName: (loan as any).userName || targetUser?.displayName || '',
         month: settlementMonth,
         year: settlementYear,
         amount: settlePrincipal,
@@ -9221,9 +9513,6 @@ ${scheduleHighlights}
         await updateDoc(doc(db, 'loans', loan.id!), { status: 'paid' });
         
         createNotification(loan.userId, "Loan Settled", `Your loan of ₹${loan.approvedAmount?.toLocaleString('en-IN')} has been settled immediately.`, 'loan');
-        
-        // Get target user for notifications
-        const targetUser = allUsers.find(u => u.uid === loan.userId || u.email.toLowerCase() === loan.userEmail.toLowerCase());
         
         // Send Email via API
         if (targetUser?.email) {
@@ -9303,7 +9592,50 @@ ${scheduleHighlights}
   const approveLoan = async (loan: Loan) => {
     if (profile?.role !== 'admin') return;
     setApprovingLoanForPaymentMode(loan);
-    setSelectedDisbursalMode('Online');
+    if (loan.paymentMode === 'Cash + Online' || ((loan.cashAmount || 0) > 0 && (loan.onlineAmount || 0) > 0)) {
+      setSelectedDisbursalMode('Cash + Online');
+      const cashVal = Number(loan.cashAmount) || 0;
+      setSelectedDisbursalCashAmount(cashVal);
+      setSelectedDisbursalOnlineAmount(Number(loan.onlineAmount) || Math.max(0, loan.amount - cashVal));
+    } else {
+      setSelectedDisbursalMode(loan.paymentMode === 'Cash' ? 'Cash' : 'Online');
+      setSelectedDisbursalCashAmount(0);
+      setSelectedDisbursalOnlineAmount(0);
+    }
+  };
+
+  const handleDisbursalModeChange = (mode: 'Online' | 'Cash' | 'Cash + Online') => {
+    setSelectedDisbursalMode(mode);
+    if (mode === 'Cash + Online' && approvingLoanForPaymentMode) {
+      const total = Math.max(0, Math.round(Number(approvingLoanForPaymentMode.amount) || 0));
+      const availCash = Math.max(0, Math.round(financials.cashBalance || 0));
+      if (availCash > 0 && availCash < total) {
+        setSelectedDisbursalCashAmount(availCash);
+        setSelectedDisbursalOnlineAmount(total - availCash);
+      } else {
+        const halfCash = Math.floor(total / 2);
+        setSelectedDisbursalCashAmount(halfCash);
+        setSelectedDisbursalOnlineAmount(total - halfCash);
+      }
+    }
+  };
+
+  const handleDisbursalCashChange = (rawCash: number) => {
+    const cleanCash = Math.max(0, Math.round(Number(rawCash) || 0));
+    setSelectedDisbursalCashAmount(cleanCash);
+    const total = approvingLoanForPaymentMode?.amount || 0;
+    if (total > 0 && cleanCash <= total) {
+      setSelectedDisbursalOnlineAmount(total - cleanCash);
+    }
+  };
+
+  const handleDisbursalOnlineChange = (rawOnline: number) => {
+    const cleanOnline = Math.max(0, Math.round(Number(rawOnline) || 0));
+    setSelectedDisbursalOnlineAmount(cleanOnline);
+    const total = approvingLoanForPaymentMode?.amount || 0;
+    if (total > 0 && cleanOnline <= total) {
+      setSelectedDisbursalCashAmount(total - cleanOnline);
+    }
   };
 
   const approveLoanWithMode = async () => {
@@ -9315,6 +9647,25 @@ ${scheduleHighlights}
         return;
       }
 
+      const isSplitMode = selectedDisbursalMode === 'Cash + Online';
+      const finalCashAmt = isSplitMode ? Math.max(0, Math.round(Number(selectedDisbursalCashAmount) || 0)) : selectedDisbursalMode === 'Cash' ? loan.amount : 0;
+      const finalOnlineAmt = isSplitMode ? Math.max(0, Math.round(Number(selectedDisbursalOnlineAmount) || 0)) : selectedDisbursalMode === 'Online' ? loan.amount : 0;
+
+      if (isSplitMode) {
+        if (finalCashAmt <= 0 || finalOnlineAmt <= 0) {
+          notify('error', 'For Cash + Online mode, both Cash and Online amounts must be greater than ₹0.');
+          return;
+        }
+        if (finalCashAmt + finalOnlineAmt !== loan.amount) {
+          notify('error', `Cash (₹${finalCashAmt.toLocaleString('en-IN')}) + Online (₹${finalOnlineAmt.toLocaleString('en-IN')}) must equal Loan Amount (₹${loan.amount.toLocaleString('en-IN')}).`);
+          return;
+        }
+      }
+
+      const formattedModeDisplay = isSplitMode
+        ? `Cash + Online (Cash: ₹${finalCashAmt.toLocaleString('en-IN')} + Online: ₹${finalOnlineAmt.toLocaleString('en-IN')})`
+        : selectedDisbursalMode;
+
       // Approve this loan
       await updateDoc(doc(db, 'loans', loan.id!), {
         status: 'approved',
@@ -9322,22 +9673,21 @@ ${scheduleHighlights}
         interestRate: 0.5,
         approvedAt: serverTimestamp(),
         installments: Math.ceil(loan.amount / 5000), // 10 months for 50k
-        paymentMode: selectedDisbursalMode
+        paymentMode: selectedDisbursalMode,
+        cashAmount: finalCashAmt,
+        onlineAmount: finalOnlineAmt
       });
 
       // Notify user
-      createNotification(loan.userId, "Loan Approved", `Your loan of Rs. ${loan.amount} has been approved via ${selectedDisbursalMode}.`, 'loan');
+      createNotification(loan.userId, "Loan Approved", `Your loan of Rs. ${loan.amount} has been approved via ${formattedModeDisplay}.`, 'loan');
 
       // Automated WhatsApp notification to member on status change to 'approved'
-      const targetUser = allUsers.find(u => 
-        (loan.userId && (u.uid === loan.userId || u.id === loan.userId)) ||
-        (loan.userEmail && u.email?.toLowerCase().trim() === loan.userEmail.toLowerCase().trim())
-      );
+      const targetUser = findMemberForRecord(loan, allUsers);
       const waResult = triggerLoanStatusWhatsAppNotification(
-        { ...loan, status: 'approved', approvedAmount: loan.amount, paymentMode: selectedDisbursalMode },
+        { ...loan, status: 'approved', approvedAmount: loan.amount, paymentMode: selectedDisbursalMode, cashAmount: finalCashAmt, onlineAmount: finalOnlineAmt },
         targetUser,
         'approved',
-        { disbursalMode: selectedDisbursalMode, installments: Math.ceil(loan.amount / 5000) }
+        { disbursalMode: formattedModeDisplay, installments: Math.ceil(loan.amount / 5000) }
       );
       if (waResult.success) {
         setPendingWhatsAppModal(null);
@@ -9350,6 +9700,8 @@ ${scheduleHighlights}
         notify('success', "Loan approved successfully.");
       }
       setApprovingLoanForPaymentMode(null);
+      setSelectedDisbursalCashAmount(0);
+      setSelectedDisbursalOnlineAmount(0);
     } catch (err: any) {
       handleFirestoreError(err, OperationType.UPDATE, `loans/${loan.id}`);
     }
@@ -9368,10 +9720,7 @@ ${scheduleHighlights}
         createNotification(loan.userId, "Loan Application Declined", `Your loan of Rs. ${loan.amount} has been declined. Reason: ${reason}`, 'loan');
 
         // Automated WhatsApp notification to member on status change to 'declined'
-        const targetUser = allUsers.find(u => 
-          (loan.userId && (u.uid === loan.userId || u.id === loan.userId)) ||
-          (loan.userEmail && u.email?.toLowerCase().trim() === loan.userEmail.toLowerCase().trim())
-        );
+        const targetUser = findMemberForRecord(loan, allUsers);
         const waResult = triggerLoanStatusWhatsAppNotification(
           { ...loan, status: 'declined', declineReason: reason },
           targetUser,
@@ -9473,12 +9822,7 @@ ${scheduleHighlights}
       notify('success', "Loan payment approved.");
 
       // Trigger WhatsApp acknowledgment for the member
-      const targetUser = allUsers.find(u => 
-        (payment.userId && u.uid === payment.userId) || 
-        (payment.userEmail && u.email.toLowerCase() === payment.userEmail.toLowerCase()) ||
-        (loan && loan.userId && u.uid === loan.userId) ||
-        (loan && loan.userEmail && u.email.toLowerCase() === loan.userEmail.toLowerCase())
-      );
+      const targetUser = findMemberForRecord(payment, allUsers) || (loan ? findMemberForRecord(loan, allUsers) : undefined);
       if (targetUser) {
         triggerPaymentWhatsAppAcknowledgment({
           targetUser,
@@ -9619,6 +9963,7 @@ ${scheduleHighlights}
           loanId: loan.id,
           userId: user.uid,
           userEmail: user.email,
+          userName: profile.displayName || '',
           month,
           year,
           amount,
@@ -9669,6 +10014,14 @@ ${scheduleHighlights}
         !p.isExtraPrincipal
       );
 
+      const targetUser = findMemberForRecord(loan, allUsers) || (loan ? {
+        uid: loan.userId || '',
+        displayName: (loan as any).userName || 'Member',
+        email: loan.userEmail || '',
+        phoneNumber: loan.phoneNumber || (loan as any).phone,
+        role: 'member'
+      } as any : null);
+
       if (isExtraPrincipal) {
         const curCalMonth = new Date().getMonth() + 1;
         const curCalYear = new Date().getFullYear();
@@ -9685,6 +10038,7 @@ ${scheduleHighlights}
           loanId: loan.id,
           userId: loan.userId,
           userEmail: loan.userEmail,
+          userName: (loan as any).userName || targetUser?.displayName || '',
           month,
           year,
           amount,
@@ -9714,6 +10068,7 @@ ${scheduleHighlights}
           loanId: loan.id,
           userId: loan.userId,
           userEmail: loan.userEmail,
+          userName: (loan as any).userName || targetUser?.displayName || '',
           month,
           year,
           amount,
@@ -9765,17 +10120,6 @@ ${scheduleHighlights}
       setAdminManualRepayment(prev => ({ ...prev, isOpen: false }));
 
       // Trigger WhatsApp acknowledgment for the member
-      const targetUser = allUsers.find(u => 
-        (loan.userId && (u.uid === loan.userId || (u as any).id === loan.userId)) || 
-        (loan.userEmail && u.email?.toLowerCase().trim() === loan.userEmail.toLowerCase().trim()) ||
-        (loan.phoneNumber && u.phoneNumber && u.phoneNumber.replace(/\D/g, '') === loan.phoneNumber.replace(/\D/g, ''))
-      ) || (loan ? {
-        uid: loan.userId || '',
-        displayName: (loan as any).userName || 'Member',
-        email: loan.userEmail || '',
-        phoneNumber: loan.phoneNumber || (loan as any).phone,
-        role: 'member'
-      } as any : null);
       if (targetUser) {
         triggerPaymentWhatsAppAcknowledgment({
           targetUser,
@@ -9881,21 +10225,21 @@ ${scheduleHighlights}
       return;
     }
     
-    let targetU = preselectedUserId ? eligibleMembers.find(u => (u.uid === preselectedUserId || u.email === preselectedUserId)) : null;
+    let targetU = preselectedUserId ? (eligibleMembers.find(u => getMemberIdentifier(u) === preselectedUserId) || findMemberByIdentifier(preselectedUserId)) : null;
     if (!targetU) {
       // Find first member who has an unpaid contribution in current year
       const curYear = new Date().getFullYear();
       const curMo = new Date().getMonth() + 1;
       targetU = eligibleMembers.find(u => {
         const uContribs = contributions.filter(c => 
-          ((u.uid && c.userId === u.uid) || (u.email && c.userEmail?.toLowerCase() === u.email.toLowerCase())) &&
+          isContribMatchUser(c, u) &&
           c.year === curYear && c.status === 'paid'
         );
         return !uContribs.some(c => c.month === curMo);
       }) || eligibleMembers[0];
     }
 
-    const uid = targetU.uid || targetU.email;
+    const uid = getMemberIdentifier(targetU);
     setSelectedUserId(uid);
     setContribMemberSearch('');
     setIsContribMemberDropdownOpen(false);
@@ -9904,7 +10248,7 @@ ${scheduleHighlights}
     const curYear = new Date().getFullYear();
     const curMo = new Date().getMonth() + 1;
     const userContribs = contributions.filter(c => 
-      ((targetU.uid && c.userId === targetU.uid) || (targetU.email && c.userEmail?.toLowerCase() === targetU.email.toLowerCase())) &&
+      isContribMatchUser(c, targetU) &&
       c.year === curYear && c.status === 'paid'
     );
     const firstMissing = Array.from({ length: curMo }, (_, i) => i + 1).find(m => !userContribs.some(c => c.month === m));
@@ -9930,9 +10274,8 @@ ${scheduleHighlights}
     });
 
     const contribPaidCount = eligibleSocietyMembers.filter(u => {
-      const email = (u.email || '').toLowerCase().trim();
       return contributions.some(c => 
-        ((u.uid && c.userId === u.uid) || (email && c.userEmail?.toLowerCase().trim() === email)) &&
+        isContribMatchUser(c, u) &&
         c.month === targetMonth &&
         c.year === targetYear &&
         (c.status === 'paid' || !c.status)
@@ -9940,9 +10283,8 @@ ${scheduleHighlights}
     }).length;
     const contribDueCount = eligibleSocietyMembers.filter(u => {
       if (!isContributionDueForMemberInMonth(u, targetMonth, targetYear)) return false;
-      const email = (u.email || '').toLowerCase().trim();
       const isPaid = contributions.some(c =>
-        ((u.uid && c.userId === u.uid) || (email && c.userEmail?.toLowerCase().trim() === email)) &&
+        isContribMatchUser(c, u) &&
         c.month === targetMonth &&
         c.year === targetYear &&
         (c.status === 'paid' || !c.status)
@@ -9958,14 +10300,17 @@ ${scheduleHighlights}
 
     const isPaymentBelongingToLoan = (p: LoanPayment, loan: Loan): boolean => {
       if (p.loanId) return p.loanId === loan.id;
-      const isMatchUser = (loan.userId && p.userId === loan.userId) ||
-        (loan.userEmail && p.userEmail && loan.userEmail.toLowerCase().trim() === p.userEmail.toLowerCase().trim());
-      if (isMatchUser) return true;
-      const pEmail = (p.userEmail || '').toLowerCase().trim();
-      const lEmail = (loan.userEmail || '').toLowerCase().trim();
-      const isPraneshP = pEmail.includes('pranesh') || p.userId === 'imp5eagibVcvtfD5qleX4ISC1Nj2';
-      const isPraneshL = lEmail.includes('pranesh') || loan.userId === 'imp5eagibVcvtfD5qleX4ISC1Nj2';
-      return Boolean(isPraneshP && isPraneshL);
+      const pOwner = findMemberForRecord(p, allUsers);
+      const lOwner = findMemberForRecord(loan, allUsers);
+      if (pOwner && lOwner) {
+        return getMemberIdentifier(pOwner) === getMemberIdentifier(lOwner);
+      }
+      return isRecordMatchMember(p, {
+        uid: loan.userId && !loan.userId.includes('@') ? loan.userId : null,
+        id: loan.userId,
+        email: loan.userEmail,
+        displayName: loan.userName
+      }, allUsers);
     };
 
     let loanPaidCount = 0;
@@ -9977,7 +10322,10 @@ ${scheduleHighlights}
         p.year === targetYear && 
         (p.status === 'paid' || (p as any).amountPaid || p.amount)
       );
-      const distinctPaidLoans = new Set(monthlyPaidLoanPayments.map(p => p.loanId || p.userId || (p.userEmail || '').toLowerCase().trim()));
+      const distinctPaidLoans = new Set(monthlyPaidLoanPayments.map(p => {
+        const owner = findMemberForRecord(p, allUsers);
+        return p.loanId || (owner ? getMemberIdentifier(owner) : '') || p.userId || (p.userEmail || '').toLowerCase().trim();
+      }));
       loanPaidCount = distinctPaidLoans.size;
       loanDueCount = 0;
     } else {
@@ -10545,7 +10893,7 @@ ${scheduleHighlights}
         {!isAdmin && (
         <div className={cn(
           "grid gap-2.5 sm:gap-3.5 mb-6",
-          loans.some(l => l.status === 'approved' && ((user?.uid && l.userId === user.uid) || (user?.email && l.userEmail?.toLowerCase() === user.email?.toLowerCase())))
+          loans.some(l => l.status === 'approved' && isLoanMatchUser(l, user))
             ? (myAdvanceSummary.count > 0 ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 max-w-5xl" : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 max-w-4xl")
             : (myAdvanceSummary.count > 0 ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 max-w-4xl" : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 max-w-2xl"),
           isMobileVisual && "gap-2 sm:gap-2.5 mb-5"
@@ -11465,11 +11813,16 @@ ${scheduleHighlights}
                     ₹{financials.availableBalance.toLocaleString('en-IN')}
                   </div>
                 </div>
-                <div className="mt-2.5 pt-2 border-t border-cyan-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
-                  <span className="font-semibold text-slate-500 shrink-0">{t('liquidFunds')}</span>
-                  <span className="inline-flex items-center gap-1 font-bold text-emerald-600 whitespace-nowrap">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" /> {t('readyLabel')}
-                  </span>
+                <div className="mt-2.5 pt-2 border-t border-cyan-100/90 dark:border-cyan-900/60 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+                  <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="Cash in Hand" aria-label="Cash in Hand">
+                    <Banknote className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span className="font-black text-amber-700 dark:text-amber-400">₹{Math.round(financials.cashBalance).toLocaleString('en-IN')}</span>
+                  </div>
+                  <span className="text-slate-300 dark:text-slate-700 select-none">|</span>
+                  <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="Online / Bank Balance" aria-label="Online / Bank Balance">
+                    <Smartphone className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                    <span className="font-black text-indigo-700 dark:text-indigo-300">₹{Math.round(financials.onlineBalance).toLocaleString('en-IN')}</span>
+                  </div>
                 </div>
               </motion.div>
             </div>
@@ -11478,176 +11831,89 @@ ${scheduleHighlights}
           <div className="space-y-6">
             {/* Section 1: Member Management Actions (Admin only) */}
             {isAdmin && (
-              <div className="bg-white dark:bg-slate-900/60 rounded-2xl px-3.5 py-2.5 shadow-2xs border border-slate-200/90 dark:border-slate-700/80 relative z-30">
+              <div className="bg-white dark:bg-slate-900/60 rounded-2xl px-3.5 py-2.5 shadow-2xs border border-slate-200/90 dark:border-slate-700/80">
                 <div className="flex flex-wrap items-center gap-2">
-                  {/* Add Member Dropdown */}
-                  <div className="relative z-30">
-                    <button 
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setShowMemberRemindersDropdown(false);
-                        setShowAddMemberDropdown(prev => !prev);
-                      }}
-                      className="flex items-center justify-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs active:scale-95 cursor-pointer whitespace-nowrap"
-                    >
-                      <UserPlus className="w-3.5 h-3.5" />
-                      <span>Add Member</span>
-                      <ChevronDown className={cn("w-3.5 h-3.5 transition-transform duration-200", showAddMemberDropdown && "rotate-180")} />
-                    </button>
-                    
-                    {showAddMemberDropdown && (
-                      <>
-                        <div 
-                          className="fixed inset-0 z-40" 
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setShowAddMemberDropdown(false);
-                          }}
-                        />
-                        <div className="absolute left-0 top-full mt-1.5 w-60 bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200/90 dark:border-slate-700 py-1.5 z-50 divide-y divide-slate-100 dark:divide-slate-800 animate-in fade-in zoom-in-95 duration-150">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setAddMemberTab('individual');
-                              setIsAddingMember(true);
-                              setIsBulkAdding(false);
-                              setShowAddMemberDropdown(false);
-                            }}
-                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 transition-colors text-left group cursor-pointer"
-                          >
-                            <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 group-hover:bg-indigo-600 group-hover:text-white transition-colors flex items-center justify-center shrink-0">
-                              <UserPlus className="w-3.5 h-3.5" />
-                            </div>
-                            <div className="flex flex-col min-w-0">
-                              <span className="font-bold text-slate-900 dark:text-white group-hover:text-indigo-600 transition-colors">Add Individual</span>
-                              <span className="text-[10px] text-slate-400 font-normal">Add a single member manually with address</span>
-                            </div>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setAddMemberTab('bulk');
-                              setIsAddingMember(true);
-                              setIsBulkAdding(false);
-                              setShowAddMemberDropdown(false);
-                            }}
-                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 hover:text-emerald-600 transition-colors text-left group cursor-pointer"
-                          >
-                            <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white transition-colors flex items-center justify-center shrink-0">
-                              <FileSpreadsheet className="w-3.5 h-3.5" />
-                            </div>
-                            <div className="flex flex-col min-w-0">
-                              <span className="font-bold text-slate-900 dark:text-white group-hover:text-emerald-600 transition-colors">Bulk Upload (Excel)</span>
-                              <span className="text-[10px] text-slate-400 font-normal">Import multiple members via Excel</span>
-                            </div>
-                          </button>
-                        </div>
-                      </>
-                    )}
-                  </div>
+                  <CompactDropdownMenu
+                    label="Add Member"
+                    icon={<UserPlus className="w-3.5 h-3.5" />}
+                    variant="indigo"
+                    size="xs"
+                    align="left"
+                    menuWidthClass="w-60"
+                    title="Add a single member or bulk upload via Excel"
+                    items={[
+                      {
+                        id: 'member-add-individual',
+                        label: 'Add Individual',
+                        sublabel: 'Add a single member manually with address',
+                        icon: <UserPlus className="w-3.5 h-3.5" />,
+                        tone: 'indigo',
+                        onClick: () => {
+                          setAddMemberTab('individual');
+                          setIsAddingMember(true);
+                          setIsBulkAdding(false);
+                        },
+                      },
+                      {
+                        id: 'member-add-bulk',
+                        label: 'Bulk Upload (Excel)',
+                        sublabel: 'Import multiple members via Excel',
+                        icon: <FileSpreadsheet className="w-3.5 h-3.5" />,
+                        tone: 'emerald',
+                        onClick: () => {
+                          setAddMemberTab('bulk');
+                          setIsAddingMember(true);
+                          setIsBulkAdding(false);
+                        },
+                      },
+                    ]}
+                  />
 
-                  {/* Unified Reminders Dropdown (WhatsApp Batch & Email Reminders) */}
-                  <div className="relative z-30">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setShowAddMemberDropdown(false);
-                        setShowMemberRemindersDropdown(prev => !prev);
-                      }}
-                      className="flex items-center justify-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs active:scale-95 cursor-pointer whitespace-nowrap"
-                      title="Send WhatsApp or Email reminders to unpaid members"
-                    >
-                      {isTriggeringReminders ? (
-                        <div className="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
-                      ) : (
-                        <Bell className="w-3.5 h-3.5" />
-                      )}
-                      <span>{isTriggeringReminders ? 'Sending...' : 'Reminders'}</span>
-                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-700 text-emerald-100 border border-emerald-500/50 leading-none">
-                        {unpaidMembersForBatch.length}
-                      </span>
-                      <ChevronDown className={cn("w-3.5 h-3.5 transition-transform duration-200", showMemberRemindersDropdown && "rotate-180")} />
-                    </button>
-
-                    {showMemberRemindersDropdown && (
-                      <>
-                        <div
-                          className="fixed inset-0 z-40"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setShowMemberRemindersDropdown(false);
-                          }}
-                        />
-                        <div className="absolute left-0 top-full mt-1.5 w-64 bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200/90 dark:border-slate-700 py-1.5 z-50 divide-y divide-slate-100 dark:divide-slate-800 animate-in fade-in zoom-in-95 duration-150">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setShowMemberRemindersDropdown(false);
-                              openBatchReminder();
-                            }}
-                            className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 hover:text-emerald-700 transition-colors text-left group cursor-pointer"
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white transition-colors flex items-center justify-center shrink-0">
-                                <MessageSquare className="w-3.5 h-3.5" />
-                              </div>
-                              <div className="flex flex-col min-w-0">
-                                <span className="font-bold text-slate-900 dark:text-white group-hover:text-emerald-700 transition-colors">Batch WhatsApp</span>
-                                <span className="text-[10px] text-slate-400 font-normal">Send WhatsApp reminders</span>
-                              </div>
-                            </div>
-                            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
-                              {unpaidMembersForBatch.length}
-                            </span>
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={isTriggeringReminders || isSendingReport}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setShowMemberRemindersDropdown(false);
-                              setShowReminderConfirm(true);
-                            }}
-                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-blue-950/60 hover:text-blue-700 transition-colors text-left group cursor-pointer disabled:opacity-50"
-                          >
-                            <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 group-hover:bg-blue-600 group-hover:text-white transition-colors flex items-center justify-center shrink-0">
-                              {isTriggeringReminders ? (
-                                <div className="w-3.5 h-3.5 border-2 border-blue-300 border-t-blue-600 rounded-full animate-spin" />
-                              ) : (
-                                <Mail className="w-3.5 h-3.5" />
-                              )}
-                            </div>
-                            <div className="flex flex-col min-w-0">
-                              <span className="font-bold text-slate-900 dark:text-white group-hover:text-blue-700 transition-colors">
-                                {isTriggeringReminders ? 'Sending Emails...' : 'Email Reminders'}
-                              </span>
-                              <span className="text-[10px] text-slate-400 font-normal">Email members who haven&apos;t paid</span>
-                            </div>
-                          </button>
-                        </div>
-                      </>
-                    )}
-                  </div>
+                  <CompactDropdownMenu
+                    label={isTriggeringReminders ? 'Sending...' : 'Reminders'}
+                    icon={<Bell className="w-3.5 h-3.5" />}
+                    badge={unpaidMembersForBatch.length}
+                    variant="emerald"
+                    size="xs"
+                    align="left"
+                    menuWidthClass="w-64"
+                    loading={isTriggeringReminders}
+                    title="Send WhatsApp or Email reminders to unpaid members"
+                    items={[
+                      {
+                        id: 'member-rem-whatsapp',
+                        label: 'Batch WhatsApp',
+                        sublabel: 'Send WhatsApp reminders',
+                        badge: unpaidMembersForBatch.length,
+                        icon: <MessageSquare className="w-3.5 h-3.5" />,
+                        tone: 'emerald',
+                        onClick: openBatchReminder,
+                      },
+                      {
+                        id: 'member-rem-email',
+                        label: isTriggeringReminders ? 'Sending Emails...' : 'Email Reminders',
+                        sublabel: "Email members who haven't paid",
+                        icon: <Mail className="w-3.5 h-3.5" />,
+                        tone: 'blue',
+                        disabled: isTriggeringReminders || isSendingReport,
+                        onClick: () => setShowReminderConfirm(true),
+                      },
+                    ]}
+                  />
 
                   {/* Advance Payments Registry for Admin */}
-                  <button 
+                  <button
                     type="button"
                     onClick={() => {
                       setAdvanceSummarySearch('');
                       setShowAdvanceSummaryModal(true);
                     }}
-                    className="flex items-center justify-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-purple-50 via-indigo-50 to-purple-50 hover:from-purple-100 hover:to-indigo-100 text-purple-900 border border-purple-200/90 rounded-xl text-xs font-bold transition-all shadow-2xs active:scale-95 whitespace-nowrap cursor-pointer select-none"
+                    className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 bg-gradient-to-r from-purple-50 via-indigo-50 to-purple-50 hover:from-purple-100 hover:to-indigo-100 text-purple-900 dark:from-purple-950/60 dark:to-indigo-950/60 dark:text-purple-200 dark:border-purple-800 border border-purple-200/90 rounded-lg text-xs font-semibold transition-all shadow-2xs active:scale-95 whitespace-nowrap cursor-pointer select-none"
                     title="View members who have paid contributions in advance"
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-purple-600" />
+                    <Sparkles className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
                     <span>Advance Payments</span>
-                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-purple-600 text-white shadow-2xs leading-none">
+                    <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums bg-purple-600 text-white leading-none">
                       {membersAdvanceList.length}
                     </span>
                   </button>
@@ -11802,14 +12068,11 @@ ${scheduleHighlights}
                           isContributionDueForMemberInMonth(u, m, currentYear) &&
                           !userContribs.some(c => c.month === m && c.year === currentYear && c.status === 'paid')
                         );
-                      const hasActiveLoan = Boolean(
-                        (u.uid && activeLoanUserIdentifiers.has(u.uid)) ||
-                        (u.email && activeLoanUserIdentifiers.has(u.email.toLowerCase().trim())) ||
-                        (isPraneshMember(u) && (activeLoanUserIdentifiers.has(PRANESH_CANONICAL_UID) || activeLoanUserIdentifiers.has(PRANESH_CANONICAL_EMAIL)))
-                      );
+                      const hasActiveLoan = hasMemberActiveLoan(u);
+                      const normU = normalizeEmailAddress(u.email);
                       const memberAdvanceSummary = (u.uid && advanceSummaryMap.get(u.uid)) || 
                         ((u as any).id && advanceSummaryMap.get((u as any).id)) || 
-                        (u.email ? advanceSummaryMap.get(u.email.toLowerCase().trim()) : undefined) || 
+                        (normU && !sharedEmailsSet.has(normU) ? advanceSummaryMap.get(normU) : undefined) || 
                         { count: 0, totalAmount: 0, spanText: '', contribs: [] };
 
                       return (
@@ -11817,24 +12080,19 @@ ${scheduleHighlights}
                           initial={{ opacity: 0, y: 10 }}
                           animate={{ opacity: 1, y: 0 }}
                           transition={{ delay: idx * 0.05 }}
-                          key={`desktop-member-${u.id || u.uid || u.email.toLowerCase() || 'mem'}-${idx}`} 
+                          key={`desktop-member-${getMemberIdentifier(u) || 'mem'}-${idx}`} 
                           className="hover:bg-slate-50/80 transition-colors"
                         >
                           <td className="px-3 sm:px-3.5 py-3 border-r border-slate-200/60">
                             <span className="text-xs font-bold text-slate-400">{idx + 1}</span>
                           </td>
                           <td className="px-3 sm:px-3.5 py-3 border-r border-slate-200/60">
-                            <div className="flex items-center gap-2.5">
-                              <div className="w-8 h-8 bg-indigo-100 text-indigo-600 rounded-full flex items-center justify-center font-bold text-xs shrink-0">
-                                {u.displayName ? u.displayName[0].toUpperCase() : '?'}
-                              </div>
-                              <div className="flex flex-col min-w-0">
-                                <span className="text-sm font-semibold text-slate-900 truncate">{u.displayName || 'Unnamed'}</span>
-                                <span className="text-[11px] font-medium text-slate-400">
-                                  {(u.role || 'member').toUpperCase()}
-                                  {hasActiveLoan && <span className="text-amber-600 font-bold ml-0.5">(Loan)</span>}
-                                </span>
-                              </div>
+                            <div className="flex flex-col min-w-0">
+                              <span className="text-sm font-semibold text-slate-900 truncate">{u.displayName || 'Unnamed'}</span>
+                              <span className="text-[11px] font-medium text-slate-400">
+                                {(u.role || 'member').toUpperCase()}
+                                {hasActiveLoan && <span className="text-amber-600 font-bold ml-0.5">(Loan)</span>}
+                              </span>
                             </div>
                           </td>
                           <td className="px-3 sm:px-3.5 py-3 border-r border-slate-200/60">
@@ -11873,7 +12131,7 @@ ${scheduleHighlights}
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    const userId = u.uid || u.email;
+                                    const userId = getMemberIdentifier(u);
                                     setSelectedUserId(userId);
                                     const firstMissing = Array.from({ length: currentMonth }, (_, i) => i + 1)
                                       .find(m =>
@@ -11912,7 +12170,7 @@ ${scheduleHighlights}
                           </td>
                           <td className="px-3 py-3 text-center w-28 whitespace-nowrap">
                             {(() => {
-                              const memberKey = u.uid || u.email || `mem-${idx}`;
+                              const memberKey = getMemberIdentifier(u) || `mem-${idx}`;
                               const isMenuOpen = memberActionMenu?.memberKey === memberKey;
 
                               return (
@@ -12098,7 +12356,7 @@ ${scheduleHighlights}
                             onClick={(e) => {
                               e.stopPropagation();
                               setMemberActionMenu(null);
-                              setSelectedUserId(targetUser.uid || targetUser.email);
+                              setSelectedUserId(getMemberIdentifier(targetUser));
                               if (firstMissing) {
                                 setSelectedMonth(firstMissing);
                                 setSelectedYear(currentYear);
@@ -12148,9 +12406,10 @@ ${scheduleHighlights}
                       </button>
                       {(() => {
                         const targetUser = memberActionMenu.member;
+                        const normTargetEmail = normalizeEmailAddress(targetUser.email);
                         const summary = (targetUser.uid && advanceSummaryMap.get(targetUser.uid)) || 
                           ((targetUser as any).id && advanceSummaryMap.get((targetUser as any).id)) || 
-                          (targetUser.email ? advanceSummaryMap.get(targetUser.email.toLowerCase().trim()) : undefined);
+                          (normTargetEmail && !sharedEmailsSet.has(normTargetEmail) ? advanceSummaryMap.get(normTargetEmail) : undefined);
                         if (!summary || summary.count === 0) return null;
                         return (
                           <button
@@ -12206,7 +12465,7 @@ ${scheduleHighlights}
                           const targetUser = memberActionMenu.member;
                           setMemberActionMenu(null);
                           setEditingUser(targetUser);
-                          setOriginalEditingEmail(targetUser.uid || targetUser.email);
+                          setOriginalEditingEmail(getMemberIdentifier(targetUser));
                         }}
                         className="w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-amber-50 hover:text-amber-700 rounded-xl transition-colors cursor-pointer"
                       >
@@ -12223,7 +12482,7 @@ ${scheduleHighlights}
                         onClick={() => {
                           const targetUser = memberActionMenu.member;
                           setMemberActionMenu(null);
-                          setDeletingUserId(targetUser.uid || targetUser.email);
+                          setDeletingUserId(getMemberIdentifier(targetUser));
                         }}
                         className="w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 hover:text-red-700 rounded-xl transition-colors cursor-pointer"
                       >
@@ -12271,14 +12530,11 @@ ${scheduleHighlights}
                     isContributionDueForMemberInMonth(u, m, currentYear) &&
                     !userContribs.some(c => c.month === m && c.year === currentYear && c.status === 'paid')
                   );
-                const hasActiveLoan = Boolean(
-                  (u.uid && activeLoanUserIdentifiers.has(u.uid)) ||
-                  (u.email && activeLoanUserIdentifiers.has(u.email.toLowerCase().trim())) ||
-                  (isPraneshMember(u) && (activeLoanUserIdentifiers.has(PRANESH_CANONICAL_UID) || activeLoanUserIdentifiers.has(PRANESH_CANONICAL_EMAIL)))
-                );
+                const hasActiveLoan = hasMemberActiveLoan(u);
+                const normU = normalizeEmailAddress(u.email);
                 const memberAdvanceSummary = (u.uid && advanceSummaryMap.get(u.uid)) || 
                   ((u as any).id && advanceSummaryMap.get((u as any).id)) || 
-                  (u.email ? advanceSummaryMap.get(u.email.toLowerCase().trim()) : undefined) || 
+                  (normU && !sharedEmailsSet.has(normU) ? advanceSummaryMap.get(normU) : undefined) || 
                   { count: 0, totalAmount: 0, spanText: '', contribs: [] };
 
                 return (
@@ -12286,7 +12542,7 @@ ${scheduleHighlights}
                     initial={{ opacity: 0, y: 20 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: idx * 0.05 }}
-                    key={`mobile-member-${u.id || u.uid || u.email.toLowerCase() || 'mob'}-${idx}`}
+                    key={`mobile-member-${getMemberIdentifier(u) || 'mob'}-${idx}`}
                     className="bg-white p-6 rounded-3xl border border-slate-200 transition-all shadow-sm relative overflow-hidden"
                   >
                     <div className="absolute top-0 right-0 px-3 py-1 bg-slate-900 text-[10.5px] font-black text-white rounded-bl-xl border-b border-l border-slate-950 shadow-xs select-none tracking-wide">
@@ -12315,7 +12571,7 @@ ${scheduleHighlights}
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              const userId = u.uid || u.email;
+                              const userId = getMemberIdentifier(u);
                               setSelectedUserId(userId);
                               const firstMissing = Array.from({ length: currentMonth }, (_, i) => i + 1)
                                 .find(m =>
@@ -12457,7 +12713,7 @@ ${scheduleHighlights}
                     <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
                       {/* Member Actions */}
                       {(() => {
-                        const memberKey = u.uid || u.email || `mem-mob-${idx}`;
+                        const memberKey = getMemberIdentifier(u) || `mem-mob-${idx}`;
                         const isMenuOpen = memberActionMenu?.memberKey === memberKey;
                         return (
                           <button
@@ -12687,7 +12943,7 @@ ${scheduleHighlights}
                             </thead>
                             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                               {displayedLoans.map((l, idx) => {
-                                const targetUser = allUsers.find(u => isLoanMatchUser(l, u) || (l.userId && u.uid === l.userId) || (l.userEmail && u.email.toLowerCase() === l.userEmail.toLowerCase()));
+                                const targetUser = findMemberForRecord(l, allUsers);
                                 const loanSeq = getMemberLoanSequenceInfo(l, loans, allUsers);
                                 const isOldestPending = l.id === oldestPendingLoanId;
                                 const payments = loanPayments.filter(p => p.loanId === l.id);
@@ -12731,9 +12987,14 @@ ${scheduleHighlights}
                                       </div>
                                     </td>
                                     <td className="px-3.5 py-3 border-r border-slate-200/60 dark:border-slate-800">
-                                      <p className="text-xs text-slate-500 dark:text-slate-400 max-w-[190px] truncate" title={l.details}>
-                                        {l.details || 'No details'}
-                                      </p>
+                                      {(() => {
+                                        const displayDetails = l.details?.trim() === 'Admin Sanctioned Loan' ? 'Admin Sanctioned' : l.details;
+                                        return (
+                                          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-[190px] truncate" title={displayDetails}>
+                                            {displayDetails || 'No details'}
+                                          </p>
+                                        );
+                                      })()}
                                     </td>
                                     <td className="px-3.5 py-3 border-r border-slate-200/60 dark:border-slate-800">
                                       {l.status === 'pending' ? (
@@ -12764,12 +13025,33 @@ ${scheduleHighlights}
                                       </span>
                                     </td>
                                     <td className="px-3.5 py-3 border-r border-slate-200/60 dark:border-slate-800">
-                                      <span className={cn(
-                                        "text-xs font-bold",
-                                        (l.paymentMode || getInferredPaymentMode(l)) === 'Online' ? "text-indigo-600" : (l.paymentMode || getInferredPaymentMode(l)) === 'Cash' ? "text-amber-600" : "text-slate-400 italic"
-                                      )}>
-                                        {l.paymentMode || getInferredPaymentMode(l) || '-'}
-                                      </span>
+                                      {(() => {
+                                        const modeInfo = getLoanDisbursalBreakdown(l, getInferredPaymentMode(l));
+                                        if (modeInfo.isSplit) {
+                                          return (
+                                            <div className="flex flex-col gap-0.5">
+                                              <span className="text-xs font-bold text-teal-700 dark:text-teal-400 whitespace-nowrap">
+                                                Cash + Online
+                                              </span>
+                                              {modeInfo.compactBreakdown && (
+                                                <span className="text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                                                  <span className="text-amber-700 dark:text-amber-400">₹{modeInfo.cashAmount.toLocaleString('en-IN')} Cash</span>
+                                                  {' · '}
+                                                  <span className="text-indigo-600 dark:text-indigo-400">₹{modeInfo.onlineAmount.toLocaleString('en-IN')} Online</span>
+                                                </span>
+                                              )}
+                                            </div>
+                                          );
+                                        }
+                                        return (
+                                          <span className={cn(
+                                            "text-xs font-bold",
+                                            modeInfo.modeLabel === 'Online' ? "text-indigo-600 dark:text-indigo-400" : modeInfo.modeLabel === 'Cash' ? "text-amber-600 dark:text-amber-400" : "text-slate-400 italic"
+                                          )}>
+                                            {modeInfo.modeLabel || '-'}
+                                          </span>
+                                        );
+                                      })()}
                                     </td>
                                     <td className="px-3.5 py-3 text-right">
                                       <div className="flex items-center justify-end gap-1.5">
@@ -12868,7 +13150,7 @@ ${scheduleHighlights}
                           className="mb-1"
                         />
                         {displayedLoans.map((l, idx) => {
-                          const targetUser = allUsers.find(u => isLoanMatchUser(l, u) || (l.userId && u.uid === l.userId) || (l.userEmail && u.email.toLowerCase() === l.userEmail.toLowerCase()));
+                          const targetUser = findMemberForRecord(l, allUsers);
                           const loanSeq = getMemberLoanSequenceInfo(l, loans, allUsers);
                           const isOldestPending = l.id === oldestPendingLoanId;
                           const payments = loanPayments.filter(p => p.loanId === l.id);
@@ -12942,17 +13224,38 @@ ${scheduleHighlights}
                               {l.details && (
                                 <div className="mb-3 p-2.5 bg-slate-50 dark:bg-slate-800/50 rounded-xl">
                                   <p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Details</p>
-                                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">{l.details}</p>
+                                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                                    {l.details.trim() === 'Admin Sanctioned Loan' ? 'Admin Sanctioned' : l.details}
+                                  </p>
                                 </div>
                               )}
 
                               <div className="grid grid-cols-2 gap-4 mb-4">
-                                <div>
+                                <div className="col-span-2">
                                   <p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Mode</p>
-                                  <p className={cn(
-                                    "text-xs font-bold",
-                                    (l.paymentMode || getInferredPaymentMode(l)) === 'Online' ? "text-indigo-600" : (l.paymentMode || getInferredPaymentMode(l)) === 'Cash' ? "text-amber-600" : "text-slate-400 italic"
-                                  )}>{l.paymentMode || getInferredPaymentMode(l) || 'Pending'}</p>
+                                  {(() => {
+                                    const modeInfo = getLoanDisbursalBreakdown(l, getInferredPaymentMode(l));
+                                    if (modeInfo.isSplit) {
+                                      return (
+                                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                          <span className="text-xs font-bold text-teal-700 dark:text-teal-400">Cash + Online</span>
+                                          {modeInfo.compactBreakdown && (
+                                            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
+                                              (<span className="text-amber-700 dark:text-amber-400">₹{modeInfo.cashAmount.toLocaleString('en-IN')} Cash</span>
+                                              {' + '}
+                                              <span className="text-indigo-600 dark:text-indigo-400">₹{modeInfo.onlineAmount.toLocaleString('en-IN')} Online</span>)
+                                            </span>
+                                          )}
+                                        </div>
+                                      );
+                                    }
+                                    return (
+                                      <p className={cn(
+                                        "text-xs font-bold",
+                                        modeInfo.modeLabel === 'Online' ? "text-indigo-600 dark:text-indigo-400" : modeInfo.modeLabel === 'Cash' ? "text-amber-600 dark:text-amber-400" : "text-slate-400 italic"
+                                      )}>{modeInfo.modeLabel || 'Pending'}</p>
+                                    );
+                                  })()}
                                 </div>
                               </div>
 
@@ -13243,7 +13546,7 @@ ${scheduleHighlights}
                         </div>
                         <div className="space-y-3">
                           {filteredLoanPayments.filter(p => p.status === 'pending').map((p, idx) => {
-                            const targetUser = allUsers.find(u => u.uid === p.userId);
+                            const targetUser = findMemberForRecord(p, allUsers);
                             const uniqueKey = `pending-repayment-${p.id || 'repay'}-${p.userId || 'user'}-${idx}`;
                             return (
                               <div key={uniqueKey} className="bg-white p-4 rounded-2xl border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative overflow-hidden">
@@ -13252,11 +13555,11 @@ ${scheduleHighlights}
                                 </div>
                                 <div className="flex items-center gap-3">
                                   <div className="w-10 h-10 bg-amber-100 text-amber-600 rounded-xl flex items-center justify-center font-bold">
-                                    {targetUser?.displayName ? targetUser.displayName[0].toUpperCase() : '?'}
+                                    {(targetUser?.displayName || (p as any).userName) ? (targetUser?.displayName || (p as any).userName)[0].toUpperCase() : '?'}
                                   </div>
                                   <div>
                                     <div className="flex items-center gap-2 flex-wrap">
-                                      <p className="text-sm font-bold text-slate-900">{targetUser?.displayName || p.userId}</p>
+                                      <p className="text-sm font-bold text-slate-900">{targetUser?.displayName || (p as any).userName || p.userId}</p>
                                       {p.isExtraPrincipal && (
                                         <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-200">
                                           Extra Principal
@@ -13596,10 +13899,7 @@ ${scheduleHighlights}
                                     const loanSchedule = getAdjustedLoanSchedule(l, payments);
                                     const totalTenure = loanSchedule.filter(item => !item.isDefaultedMissed).length || loanSchedule.length;
                                     const paidInstallments = loanSchedule.filter(item => item.isPaid).length;
-                                    const targetUser = allUsers.find(u => 
-                                      (l.userId && u.uid === l.userId) || 
-                                      (l.userEmail && u.email.toLowerCase() === l.userEmail.toLowerCase())
-                                    );
+                                    const targetUser = findMemberForRecord(l, allUsers);
                                     const loanSeq = getMemberLoanSequenceInfo(l, loans, allUsers);
                                     
                                     const repayBreakdown = getLoanOverdueInterestBreakdown(l, payments, repaymentMonth, repaymentYear, getLoanSanctionDate(l));
@@ -13621,21 +13921,16 @@ ${scheduleHighlights}
                                             {idx + 1}
                                           </td>
                                           <td className="px-4 py-3.5 border-r border-slate-200/60">
-                                            <div className="flex items-center gap-3">
-                                              <div className="w-9 h-9 bg-indigo-100 text-indigo-600 rounded-2xl flex items-center justify-center font-bold text-sm shrink-0">
-                                                {targetUser?.displayName ? targetUser.displayName[0].toUpperCase() : '?'}
+                                            <div className="min-w-0">
+                                              <div className="flex items-center gap-1.5 flex-wrap">
+                                                <h4 className="font-bold text-slate-900 text-sm truncate">{targetUser?.displayName || l.userEmail}</h4>
+                                                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">
+                                                  {loanSeq.label}
+                                                </span>
                                               </div>
-                                              <div className="min-w-0">
-                                                <div className="flex items-center gap-1.5 flex-wrap">
-                                                  <h4 className="font-bold text-slate-900 text-sm truncate">{targetUser?.displayName || l.userEmail}</h4>
-                                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">
-                                                    {loanSeq.label}
-                                                  </span>
-                                                </div>
-                                                <p className="text-xs text-slate-500 truncate">
-                                                  {targetUser?.phoneNumber || l.userEmail || '-'}
-                                                </p>
-                                              </div>
+                                              <p className="text-xs text-slate-500 truncate">
+                                                {targetUser?.phoneNumber || l.userEmail || '-'}
+                                              </p>
                                             </div>
                                           </td>
                                           <td className="px-4 py-3.5 border-r border-slate-200/60">
@@ -14150,10 +14445,7 @@ ${scheduleHighlights}
                               const loanSchedule = getAdjustedLoanSchedule(l, payments);
                               const totalTenure = loanSchedule.filter(item => !item.isDefaultedMissed).length || loanSchedule.length;
                               const paidInstallments = loanSchedule.filter(item => item.isPaid).length;
-                              const targetUser = allUsers.find(u => 
-                                (l.userId && u.uid === l.userId) || 
-                                (l.userEmail && u.email.toLowerCase() === l.userEmail.toLowerCase())
-                              );
+                              const targetUser = findMemberForRecord(l, allUsers);
                               const loanSeq = getMemberLoanSequenceInfo(l, loans, allUsers);
                               
                               const repayBreakdown = getLoanOverdueInterestBreakdown(l, payments, repaymentMonth, repaymentYear, getLoanSanctionDate(l));
@@ -14189,21 +14481,16 @@ ${scheduleHighlights}
                                   </div>
                                   <div className="p-5 flex flex-col gap-4">
                                       <div className="flex items-start justify-between gap-2 pt-2">
-                                        <div className="flex items-center gap-3 min-w-0">
-                                          <div className="w-10 h-10 bg-indigo-100 text-indigo-600 rounded-2xl flex items-center justify-center font-bold text-base shrink-0">
-                                            {targetUser?.displayName ? targetUser.displayName[0].toUpperCase() : '?'}
+                                        <div className="min-w-0">
+                                          <div className="flex items-center gap-1.5 flex-wrap">
+                                            <h4 className="font-bold text-slate-900 text-sm truncate">{targetUser?.displayName || l.userEmail}</h4>
+                                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">
+                                              {loanSeq.label}
+                                            </span>
                                           </div>
-                                          <div className="min-w-0">
-                                            <div className="flex items-center gap-1.5 flex-wrap">
-                                              <h4 className="font-bold text-slate-900 text-sm truncate">{targetUser?.displayName || l.userEmail}</h4>
-                                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">
-                                                {loanSeq.label}
-                                              </span>
-                                            </div>
-                                            <p className="text-xs text-slate-500 truncate">
-                                              {targetUser?.phoneNumber || l.userEmail || '-'}
-                                            </p>
-                                          </div>
+                                          <p className="text-xs text-slate-500 truncate">
+                                            {targetUser?.phoneNumber || l.userEmail || '-'}
+                                          </p>
                                         </div>
                                       </div>
 
@@ -15768,12 +16055,24 @@ ${scheduleHighlights}
                                       <div className="flex items-center justify-between mb-2 pr-8">
                                          <div className="flex flex-col">
                                            <span className="text-sm font-bold text-slate-900">₹{l.amount.toLocaleString('en-IN')}</span>
-                                           <span className={cn(
-                                             "text-[10px] font-bold",
-                                             l.paymentMode === 'Online' ? "text-indigo-600" : l.paymentMode === 'Cash' ? "text-amber-600" : "text-slate-400 italic"
-                                           )}>
-                                             {l.paymentMode || 'Mode: Pending'}
-                                           </span>
+                                           {(() => {
+                                             const modeInfo = getLoanDisbursalBreakdown(l);
+                                             if (modeInfo.isSplit) {
+                                               return (
+                                                 <span className="text-[10px] font-bold text-teal-700">
+                                                   {modeInfo.formattedMode}
+                                                 </span>
+                                               );
+                                             }
+                                             return (
+                                               <span className={cn(
+                                                 "text-[10px] font-bold",
+                                                 modeInfo.modeLabel === 'Online' ? "text-indigo-600" : modeInfo.modeLabel === 'Cash' ? "text-amber-600" : "text-slate-400 italic"
+                                               )}>
+                                                 {modeInfo.modeLabel || 'Mode: Pending'}
+                                               </span>
+                                             );
+                                           })()}
                                          </div>
                                          <span className={cn(
                                           "text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md",
@@ -15916,20 +16215,6 @@ ${scheduleHighlights}
                 .filter(c => (c.paymentMethod || (c as any).paymentMode || 'online').toString().toLowerCase() !== 'cash')
                 .reduce((acc, c) => acc + (c.amount || 0), 0);
 
-              const monthlyBaseContribCash = monthlyPaidContributions
-                .filter(c => (c.paymentMethod || (c as any).paymentMode || 'online').toString().toLowerCase() === 'cash')
-                .reduce((acc, c) => acc + getContribSplit(c).base, 0);
-              const monthlyBaseContribOnline = monthlyPaidContributions
-                .filter(c => (c.paymentMethod || (c as any).paymentMode || 'online').toString().toLowerCase() !== 'cash')
-                .reduce((acc, c) => acc + getContribSplit(c).base, 0);
-
-              const monthlyLateFeesCash = monthlyPaidContributions
-                .filter(c => (c.paymentMethod || (c as any).paymentMode || 'online').toString().toLowerCase() === 'cash')
-                .reduce((acc, c) => acc + getContribSplit(c).lateFee, 0);
-              const monthlyLateFeesOnline = monthlyPaidContributions
-                .filter(c => (c.paymentMethod || (c as any).paymentMode || 'online').toString().toLowerCase() !== 'cash')
-                .reduce((acc, c) => acc + getContribSplit(c).lateFee, 0);
-
               const monthlyPaidLoanPayments = loanPayments.filter(p => 
                 p.status === 'paid' && 
                 p.month === collectionMonth && 
@@ -15956,11 +16241,7 @@ ${scheduleHighlights}
 
               // Member lookup and mapping for contributions
               const mappedContribs = monthlyPaidContributions.map((c, idx) => {
-                const mUser = allUsers.find(u => 
-                  isContribMatchUser(c, u) ||
-                  (u.uid && c.userId && u.uid === c.userId) || 
-                  (u.email && c.userEmail && u.email.toLowerCase().trim() === c.userEmail.toLowerCase().trim())
-                );
+                const mUser = findMemberForRecord(c, allUsers);
                 const userPhone = mUser?.phoneNumber || (mUser as any)?.phone || '';
                 const userEmail = mUser?.email || c.userEmail || '';
                 const memberName = getSafeMemberDisplayName(mUser, userPhone, userEmail) || mUser?.displayName || (c as any).userName || (c as any).displayName || (c.userEmail ? c.userEmail.split('@')[0] : 'Member');
@@ -16024,14 +16305,7 @@ ${scheduleHighlights}
               // Borrower lookup and mapping for loan repayments
               const mappedLoanPayments = monthlyPaidLoanPayments.map((p, idx) => {
                 const parentLoan = loans.find(l => l.id === p.loanId);
-                const borrower = allUsers.find(u => 
-                  isPaymentMatchUser(p, u, loans) ||
-                  (parentLoan && isLoanMatchUser(parentLoan, u)) ||
-                  (u.uid && parentLoan?.userId && u.uid === parentLoan.userId) ||
-                  (u.email && parentLoan?.userEmail && u.email.toLowerCase().trim() === parentLoan.userEmail.toLowerCase().trim()) ||
-                  (u.uid && p.userId && u.uid === p.userId) ||
-                  (u.email && p.userEmail && u.email.toLowerCase().trim() === p.userEmail.toLowerCase().trim())
-                );
+                const borrower = (parentLoan ? findMemberForRecord(parentLoan, allUsers) : undefined) || findMemberForRecord(p, allUsers);
                 const borrowerPhone = borrower?.phoneNumber || (borrower as any)?.phone || '';
                 const borrowerEmail = borrower?.email || parentLoan?.userEmail || p.userEmail || '';
                 const borrowerName = getSafeMemberDisplayName(borrower, borrowerPhone, borrowerEmail) || borrower?.displayName || (parentLoan as any)?.userName || parentLoan?.userEmail?.split('@')[0] || (p as any)?.userName || p.userEmail?.split('@')[0] || 'Borrower';
@@ -16303,157 +16577,124 @@ ${scheduleHighlights}
                       })()}
                     </div>
 
-                    {/* Collection Metrics Grid - Explicit Breakdown of Base vs Late Fees */}
+                    {/* Collection Metrics Grid - 3 Core Non-Overlapping Cards */}
                     {isMonthlyCollectionSummaryExpanded && (
-                      <div className={cn(
-                        "grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5 mt-4 sm:mt-5 max-w-full",
-                        monthlyLateFeesTotal > 0 
-                          ? "md:grid-cols-3 xl:grid-cols-5" 
-                          : "lg:grid-cols-4"
-                      )}>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-3.5 mt-4 sm:mt-5 max-w-full">
                         {/* Card 1: Total Received (Emerald) */}
-                        <div className="bg-gradient-to-br from-emerald-50/90 via-emerald-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-emerald-200/90 hover:border-emerald-400 hover:shadow-md hover:shadow-emerald-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
+                        <div className="bg-gradient-to-br from-emerald-50/90 via-emerald-50/40 to-white dark:from-emerald-950/35 dark:via-slate-900 dark:to-slate-900 p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-emerald-200/90 dark:border-emerald-800/70 hover:border-emerald-400 hover:shadow-md hover:shadow-emerald-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0 sm:col-span-2 lg:col-span-1">
                           <div>
                             <div className="flex items-center justify-between gap-1.5 mb-2.5">
                               <div className="w-7.5 h-7.5 rounded-xl bg-emerald-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                                 <IndianRupee className="w-4 h-4" />
                               </div>
-                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
+                              <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-100/90 dark:bg-emerald-950/80 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
                                 Total
                               </span>
                             </div>
-                            <h4 className="text-emerald-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Total Received</h4>
-                            <div className="mt-0.5 text-xl sm:text-2xl font-black text-emerald-700 tracking-tight truncate">
+                            <h4 className="text-emerald-950 dark:text-emerald-200 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Total Received</h4>
+                            <div className="mt-0.5 text-xl sm:text-2xl font-black text-emerald-700 dark:text-emerald-300 tracking-tight truncate">
                               ₹{grandTotalMonthlyReceived.toLocaleString("en-IN")}
                             </div>
+                            <p className="mt-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                              Contributions + Loan Repayments
+                            </p>
                           </div>
-                          <div className="mt-2.5 pt-2 border-t border-emerald-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+                          <div className="mt-2.5 pt-2 border-t border-emerald-100/90 dark:border-emerald-900/60 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
                             <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="By Cash" aria-label="By Cash">
                               <Banknote className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                              <span className="font-black text-amber-700">₹{grandTotalCashReceived.toLocaleString("en-IN")}</span>
+                              <span className="font-black text-amber-700 dark:text-amber-400">₹{grandTotalCashReceived.toLocaleString("en-IN")}</span>
                             </div>
-                            <span className="text-slate-300 select-none">|</span>
+                            <span className="text-slate-300 dark:text-slate-700 select-none">|</span>
                             <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="By Online" aria-label="By Online">
                               <Smartphone className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                              <span className="font-black text-indigo-700">₹{grandTotalOnlineReceived.toLocaleString("en-IN")}</span>
+                              <span className="font-black text-indigo-700 dark:text-indigo-300">₹{grandTotalOnlineReceived.toLocaleString("en-IN")}</span>
                             </div>
                           </div>
                         </div>
 
-                        {/* Card 2: Base Contributions (Indigo) */}
-                        <div className="bg-gradient-to-br from-indigo-50/90 via-indigo-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-indigo-200/90 hover:border-indigo-400 hover:shadow-md hover:shadow-indigo-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
+                        {/* Card 2: Contributions (Indigo — Base + Late Fees unified) */}
+                        <div className="bg-gradient-to-br from-indigo-50/90 via-indigo-50/40 to-white dark:from-indigo-950/35 dark:via-slate-900 dark:to-slate-900 p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-indigo-200/90 dark:border-indigo-800/70 hover:border-indigo-400 hover:shadow-md hover:shadow-indigo-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
                           <div>
                             <div className="flex items-center justify-between gap-1.5 mb-2.5">
                               <div className="w-7.5 h-7.5 rounded-xl bg-indigo-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                                 <Wallet className="w-4 h-4" />
                               </div>
-                              <span className="text-[10px] font-bold text-indigo-700 bg-indigo-100/90 border border-indigo-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
-                                {monthlyPaidContributions.length} Paid
-                              </span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {monthlyLateFeesTotal > 0 && (
+                                  <span className="text-[10px] font-bold text-rose-700 dark:text-rose-300 bg-rose-100/90 dark:bg-rose-950/70 border border-rose-200 dark:border-rose-800 px-1.5 py-0.5 rounded-md whitespace-nowrap">
+                                    {monthlyLateFeesCount} Late
+                                  </span>
+                                )}
+                                <span className="text-[10px] font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-100/90 dark:bg-indigo-950/80 border border-indigo-200 dark:border-indigo-800 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
+                                  {monthlyPaidContributions.length} Paid
+                                </span>
+                              </div>
                             </div>
-                            <h4 className="text-indigo-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Base Contributions</h4>
-                            <div className="mt-0.5 text-xl sm:text-2xl font-black text-indigo-950 tracking-tight truncate">
-                              ₹{monthlyBaseContributionsTotal.toLocaleString("en-IN")}
+                            <h4 className="text-indigo-950 dark:text-indigo-200 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Contributions</h4>
+                            <div className="mt-0.5 text-xl sm:text-2xl font-black text-indigo-950 dark:text-white tracking-tight truncate">
+                              ₹{monthlyContributionTotal.toLocaleString("en-IN")}
+                            </div>
+                            <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[11px] font-semibold">
+                              <span className="text-slate-600 dark:text-slate-300">
+                                Base: <span className="font-bold text-slate-800 dark:text-slate-100">₹{monthlyBaseContributionsTotal.toLocaleString("en-IN")}</span>
+                              </span>
+                              {monthlyLateFeesTotal > 0 && (
+                                <>
+                                  <span className="text-slate-300 dark:text-slate-700">·</span>
+                                  <span className="text-rose-700 dark:text-rose-400 font-bold">
+                                    Late: ₹{monthlyLateFeesTotal.toLocaleString("en-IN")}
+                                  </span>
+                                </>
+                              )}
                             </div>
                           </div>
-                          <div className="mt-2.5 pt-2 border-t border-indigo-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
-                            <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="Base Cash" aria-label="Base Cash">
+                          <div className="mt-2.5 pt-2 border-t border-indigo-100/90 dark:border-indigo-900/60 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+                            <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="Contributions Cash" aria-label="Contributions Cash">
                               <Banknote className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                              <span className="font-black text-amber-700">₹{monthlyBaseContribCash.toLocaleString("en-IN")}</span>
+                              <span className="font-black text-amber-700 dark:text-amber-400">₹{monthlyContribCashReceived.toLocaleString("en-IN")}</span>
                             </div>
-                            <span className="text-slate-300 select-none">|</span>
-                            <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="Base Online" aria-label="Base Online">
+                            <span className="text-slate-300 dark:text-slate-700 select-none">|</span>
+                            <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="Contributions Online" aria-label="Contributions Online">
                               <Smartphone className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                              <span className="font-black text-indigo-700">₹{monthlyBaseContribOnline.toLocaleString("en-IN")}</span>
+                              <span className="font-black text-indigo-700 dark:text-indigo-300">₹{monthlyContribOnlineReceived.toLocaleString("en-IN")}</span>
                             </div>
                           </div>
                         </div>
 
-                        {/* Card 3: Late Fees (Rose) - Only shown when late payments / penalties occur */}
-                        {monthlyLateFeesTotal > 0 && (
-                          <div className="bg-gradient-to-br from-rose-50/90 via-rose-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-rose-200/90 hover:border-rose-400 hover:shadow-md hover:shadow-rose-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
-                            <div>
-                              <div className="flex items-center justify-between gap-1.5 mb-2.5">
-                                <div className="w-7.5 h-7.5 rounded-xl bg-rose-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                                  <AlertCircle className="w-4 h-4" />
-                                </div>
-                                <span className="text-[10px] font-bold text-rose-700 bg-rose-100/90 border border-rose-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
-                                  {monthlyLateFeesCount} {monthlyLateFeesCount === 1 ? 'Penalty' : 'Penalties'}
-                                </span>
-                              </div>
-                              <h4 className="text-rose-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Late Fees</h4>
-                              <div className="mt-0.5 text-xl sm:text-2xl font-black text-rose-700 tracking-tight truncate">
-                                ₹{monthlyLateFeesTotal.toLocaleString("en-IN")}
-                              </div>
-                            </div>
-                            <div className="mt-2.5 pt-2 border-t border-rose-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
-                              <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="Late Cash" aria-label="Late Cash">
-                                <Banknote className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                                <span className="font-black text-amber-700">₹{monthlyLateFeesCash.toLocaleString("en-IN")}</span>
-                              </div>
-                              <span className="text-slate-300 select-none">|</span>
-                              <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="Late Online" aria-label="Late Online">
-                                <Smartphone className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                                <span className="font-black text-indigo-700">₹{monthlyLateFeesOnline.toLocaleString("en-IN")}</span>
-                              </div>
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Card 4: Loan Repayments (Purple) */}
-                        <div className="bg-gradient-to-br from-purple-50/90 via-purple-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-purple-200/90 hover:border-purple-400 hover:shadow-md hover:shadow-purple-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
+                        {/* Card 3: Loan Repayments (Purple — Total + Principal & Interest split unified) */}
+                        <div className="bg-gradient-to-br from-purple-50/90 via-purple-50/40 to-white dark:from-purple-950/35 dark:via-slate-900 dark:to-slate-900 p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-purple-200/90 dark:border-purple-800/70 hover:border-purple-400 hover:shadow-md hover:shadow-purple-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
                           <div>
                             <div className="flex items-center justify-between gap-1.5 mb-2.5">
                               <div className="w-7.5 h-7.5 rounded-xl bg-purple-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                                 <Coins className="w-4 h-4" />
                               </div>
-                              <span className="text-[10px] font-bold text-purple-700 bg-purple-100/90 border border-purple-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
+                              <span className="text-[10px] font-bold text-purple-700 dark:text-purple-300 bg-purple-100/90 dark:bg-purple-950/80 border border-purple-200 dark:border-purple-800 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
                                 {monthlyPaidLoanPayments.length} Paid
                               </span>
                             </div>
-                            <h4 className="text-purple-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Loan Repayments</h4>
-                            <div className="mt-0.5 text-xl sm:text-2xl font-black text-purple-950 tracking-tight truncate">
+                            <h4 className="text-purple-950 dark:text-purple-200 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Loan Repayments</h4>
+                            <div className="mt-0.5 text-xl sm:text-2xl font-black text-purple-950 dark:text-white tracking-tight truncate">
                               ₹{monthlyLoanTotalCollected.toLocaleString("en-IN")}
                             </div>
-                          </div>
-                          <div className="mt-2.5 pt-2 border-t border-purple-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
-                            <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="By Cash" aria-label="By Cash">
-                              <Banknote className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                              <span className="font-black text-amber-700">₹{monthlyLoanCashReceived.toLocaleString("en-IN")}</span>
-                            </div>
-                            <span className="text-slate-300 select-none">|</span>
-                            <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="By Online" aria-label="By Online">
-                              <Smartphone className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                              <span className="font-black text-indigo-700">₹{monthlyLoanOnlineReceived.toLocaleString("en-IN")}</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Card 5: Principal & Interest Split (Amber) */}
-                        <div className="bg-gradient-to-br from-amber-50/90 via-amber-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-amber-200/90 hover:border-amber-400 hover:shadow-md hover:shadow-amber-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
-                          <div>
-                            <div className="flex items-center justify-between gap-1.5 mb-2.5">
-                              <div className="w-7.5 h-7.5 rounded-xl bg-amber-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                                <Percent className="w-4 h-4" />
-                              </div>
-                              <span className="text-[10px] font-bold text-amber-800 bg-amber-100/90 border border-amber-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
-                                Split
+                            <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[11px] font-semibold">
+                              <span className="text-slate-600 dark:text-slate-300">
+                                Prin: <span className="font-bold text-slate-800 dark:text-slate-100">₹{monthlyLoanPrincipalCollected.toLocaleString("en-IN")}</span>
+                              </span>
+                              <span className="text-slate-300 dark:text-slate-700">·</span>
+                              <span className="text-amber-700 dark:text-amber-400 font-bold">
+                                Int: ₹{monthlyLoanInterestCollected.toLocaleString("en-IN")}
                               </span>
                             </div>
-                            <h4 className="text-amber-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Principal &amp; Interest</h4>
-                            <div className="mt-0.5 text-xl sm:text-2xl font-black text-amber-700 tracking-tight truncate">
-                              ₹{monthlyLoanTotalCollected.toLocaleString("en-IN")}
-                            </div>
                           </div>
-                          <div className="mt-2.5 pt-2 border-t border-amber-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
-                            <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="Principal Collected">
-                              <span className="font-semibold text-slate-500">Prin:</span>
-                              <span className="font-black text-slate-700">₹{monthlyLoanPrincipalCollected.toLocaleString("en-IN")}</span>
+                          <div className="mt-2.5 pt-2 border-t border-purple-100/90 dark:border-purple-900/60 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+                            <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="By Cash" aria-label="By Cash">
+                              <Banknote className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                              <span className="font-black text-amber-700 dark:text-amber-400">₹{monthlyLoanCashReceived.toLocaleString("en-IN")}</span>
                             </div>
-                            <span className="text-slate-300 select-none">|</span>
-                            <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="Interest Collected">
-                              <span className="font-semibold text-slate-500">Int:</span>
-                              <span className="font-black text-amber-700">₹{monthlyLoanInterestCollected.toLocaleString("en-IN")}</span>
+                            <span className="text-slate-300 dark:text-slate-700 select-none">|</span>
+                            <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="By Online" aria-label="By Online">
+                              <Smartphone className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                              <span className="font-black text-indigo-700 dark:text-indigo-300">₹{monthlyLoanOnlineReceived.toLocaleString("en-IN")}</span>
                             </div>
                           </div>
                         </div>
@@ -16982,7 +17223,7 @@ ${scheduleHighlights}
                   })()}
 
                   {isAdmin && appliedFilter && (
-                    <div className="mt-6 pt-6 border-t border-indigo-100/90 flex flex-wrap gap-4">
+                    <div className="mt-3.5 pt-3.5 border-t border-indigo-100/90 dark:border-slate-800 flex flex-wrap items-center gap-2">
                       {(() => {
                         const filtered = contributions.filter(c => 
                           (appliedFilter.month === 'all' ? true : c.month === appliedFilter.month) && 
@@ -16998,60 +17239,93 @@ ${scheduleHighlights}
                         
                         return (
                           <>
-                            <button 
+                            <button
+                              type="button"
                               onClick={() => setPaymentMethodFilter(prev => prev === 'online' ? 'all' : 'online')}
                               className={cn(
-                                "px-4 py-2.5 rounded-2xl border-2 transition-all text-left active:scale-95 shadow-2xs",
-                                paymentMethodFilter === 'online' 
-                                  ? "bg-emerald-600 border-emerald-600 text-white shadow-md shadow-emerald-200" 
-                                  : "bg-emerald-50/90 border-emerald-200/90 text-emerald-700 hover:bg-emerald-100"
+                                "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap select-none",
+                                paymentMethodFilter === 'online'
+                                  ? "bg-emerald-600 border-emerald-600 text-white shadow-xs"
+                                  : "bg-emerald-50/90 border-emerald-200/90 text-emerald-800 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:border-emerald-800 dark:text-emerald-200"
                               )}
+                              title="Filter online contributions"
                             >
-                              <p className={cn("text-[10px] font-bold uppercase tracking-wider", paymentMethodFilter === 'online' ? "text-emerald-50" : "text-emerald-800")}>Online Payments</p>
-                              <p className={cn("text-lg font-black", paymentMethodFilter === 'online' ? "text-white" : "text-emerald-700")}>{online}</p>
+                              <span>Online</span>
+                              <span className={cn(
+                                "px-1.5 py-0.5 rounded-md text-[11px] font-black font-mono tabular-nums leading-none",
+                                paymentMethodFilter === 'online'
+                                  ? "bg-emerald-700 text-white"
+                                  : "bg-emerald-200/70 text-emerald-900 dark:bg-emerald-900 dark:text-emerald-100"
+                              )}>
+                                {online}
+                              </span>
                             </button>
-                            <button 
+
+                            <button
+                              type="button"
                               onClick={() => setPaymentMethodFilter(prev => prev === 'cash' ? 'all' : 'cash')}
                               className={cn(
-                                "px-4 py-2.5 rounded-2xl border-2 transition-all text-left active:scale-95 shadow-2xs",
-                                paymentMethodFilter === 'cash' 
-                                  ? "bg-amber-600 border-amber-600 text-white shadow-md shadow-amber-200" 
-                                  : "bg-amber-50/90 border-amber-200/90 text-amber-700 hover:bg-amber-100"
+                                "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap select-none",
+                                paymentMethodFilter === 'cash'
+                                  ? "bg-amber-600 border-amber-600 text-white shadow-xs"
+                                  : "bg-amber-50/90 border-amber-200/90 text-amber-800 hover:bg-amber-100 dark:bg-amber-950/50 dark:border-amber-800 dark:text-amber-200"
                               )}
+                              title="Filter cash contributions"
                             >
-                              <p className={cn("text-[10px] font-bold uppercase tracking-wider", paymentMethodFilter === 'cash' ? "text-amber-50" : "text-amber-800")}>Cash Payments</p>
-                              <p className={cn("text-lg font-black", paymentMethodFilter === 'cash' ? "text-white" : "text-amber-700")}>{cash}</p>
+                              <span>Cash</span>
+                              <span className={cn(
+                                "px-1.5 py-0.5 rounded-md text-[11px] font-black font-mono tabular-nums leading-none",
+                                paymentMethodFilter === 'cash'
+                                  ? "bg-amber-700 text-white"
+                                  : "bg-amber-200/70 text-amber-900 dark:bg-amber-900 dark:text-amber-100"
+                              )}>
+                                {cash}
+                              </span>
                             </button>
-                            <button 
+
+                            <button
+                              type="button"
                               onClick={() => setPaymentMethodFilter(prev => prev === 'advance' ? 'all' : 'advance')}
                               className={cn(
-                                "px-4 py-2.5 rounded-2xl border-2 transition-all text-left active:scale-95 shadow-2xs",
-                                paymentMethodFilter === 'advance' 
-                                  ? "bg-purple-600 border-purple-600 text-white shadow-md shadow-purple-200" 
-                                  : "bg-purple-50/90 border-purple-200/90 text-purple-700 hover:bg-purple-100"
+                                "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap select-none",
+                                paymentMethodFilter === 'advance'
+                                  ? "bg-purple-600 border-purple-600 text-white shadow-xs"
+                                  : "bg-purple-50/90 border-purple-200/90 text-purple-800 hover:bg-purple-100 dark:bg-purple-950/50 dark:border-purple-800 dark:text-purple-200"
                               )}
+                              title="Filter advance contributions"
                             >
-                              <div className="flex items-center gap-1">
-                                <Sparkles className={cn("w-3 h-3", paymentMethodFilter === 'advance' ? "text-purple-200" : "text-purple-600")} />
-                                <p className={cn("text-[10px] font-bold uppercase tracking-wider", paymentMethodFilter === 'advance' ? "text-purple-50" : "text-purple-800")}>
-                                  Advance ({advanceCount})
-                                </p>
-                              </div>
-                              <p className={cn("text-lg font-black", paymentMethodFilter === 'advance' ? "text-white" : "text-purple-700")}>
+                              <Sparkles className={cn("w-3 h-3 shrink-0", paymentMethodFilter === 'advance' ? "text-purple-200" : "text-purple-600 dark:text-purple-400")} />
+                              <span>Advance ({advanceCount})</span>
+                              <span className={cn(
+                                "px-1.5 py-0.5 rounded-md text-[11px] font-black font-mono tabular-nums leading-none",
+                                paymentMethodFilter === 'advance'
+                                  ? "bg-purple-700 text-white"
+                                  : "bg-purple-200/70 text-purple-900 dark:bg-purple-900 dark:text-purple-100"
+                              )}>
                                 ₹{advanceTotal.toLocaleString('en-IN')}
-                              </p>
+                              </span>
                             </button>
-                            <button 
+
+                            <button
+                              type="button"
                               onClick={() => setPaymentMethodFilter('all')}
                               className={cn(
-                                "px-4 py-2.5 rounded-2xl border-2 transition-all text-left active:scale-95 shadow-2xs",
-                                paymentMethodFilter === 'all' 
-                                  ? "bg-indigo-600 border-indigo-600 text-white shadow-md shadow-indigo-200" 
-                                  : "bg-indigo-50/90 border-indigo-200/90 text-indigo-700 hover:bg-indigo-100"
+                                "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap select-none",
+                                paymentMethodFilter === 'all'
+                                  ? "bg-indigo-600 border-indigo-600 text-white shadow-xs"
+                                  : "bg-indigo-50/90 border-indigo-200/90 text-indigo-800 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:border-indigo-800 dark:text-indigo-200"
                               )}
+                              title="Show all contributions"
                             >
-                              <p className={cn("text-[10px] font-bold uppercase tracking-wider", paymentMethodFilter === 'all' ? "text-indigo-50" : "text-indigo-800")}>Total Amount</p>
-                              <p className={cn("text-lg font-black", paymentMethodFilter === 'all' ? "text-white" : "text-indigo-700")}>₹{total.toLocaleString('en-IN')}</p>
+                              <span>Total</span>
+                              <span className={cn(
+                                "px-1.5 py-0.5 rounded-md text-[11px] font-black font-mono tabular-nums leading-none",
+                                paymentMethodFilter === 'all'
+                                  ? "bg-indigo-700 text-white"
+                                  : "bg-indigo-200/70 text-indigo-900 dark:bg-indigo-900 dark:text-indigo-100"
+                              )}>
+                                ₹{total.toLocaleString('en-IN')}
+                              </span>
                             </button>
                           </>
                         );
@@ -17134,11 +17408,7 @@ ${scheduleHighlights}
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {sortedContributions.map((c, idx) => {
-                          const targetUser = allUsers.find(u => 
-                            isContribMatchUser(c, u) ||
-                            (c.userId && u.uid === c.userId) || 
-                            (c.userEmail && u.email.toLowerCase() === c.userEmail.toLowerCase())
-                          );
+                          const targetUser = findMemberForRecord(c, allUsers);
                           return (
                             <motion.tr 
                               initial={{ opacity: 0, y: 10 }}
@@ -17303,11 +17573,7 @@ ${scheduleHighlights}
                   />
                   <div className="space-y-4 overflow-y-auto max-h-[75vh] pr-1">
                     {sortedContributions.map((c, idx) => {
-                    const member = allUsers.find(u => 
-                      isContribMatchUser(c, u) ||
-                      (c.userId && u.uid === c.userId) || 
-                      (c.userEmail && u.email.toLowerCase() === c.userEmail.toLowerCase())
-                    );
+                    const member = findMemberForRecord(c, allUsers);
                     const memberPhone = member?.phoneNumber || (member as any)?.phone || '';
                     const memberEmail = member?.email || c.userEmail || '';
                     const memberName = getSafeMemberDisplayName(member, memberPhone, memberEmail) || member?.displayName || (c as any).userName || (c.userEmail ? c.userEmail.split('@')[0] : 'Member');
@@ -18562,7 +18828,7 @@ ${scheduleHighlights}
                     onClick={toggleSelectAllBatchMembers}
                     className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
                   >
-                    {filteredBatchMembers.filter(u => Boolean(u.phoneNumber || (u as any).phone)).every(u => selectedBatchMemberIds.includes(u.uid || u.email)) && filteredBatchMembers.filter(u => Boolean(u.phoneNumber || (u as any).phone)).length > 0 ? (
+                    {filteredBatchMembers.filter(u => Boolean(u.phoneNumber || (u as any).phone)).every(u => selectedBatchMemberIds.includes(getMemberIdentifier(u))) && filteredBatchMembers.filter(u => Boolean(u.phoneNumber || (u as any).phone)).length > 0 ? (
                       <>
                         <CheckSquare className="w-3.5 h-3.5 text-emerald-600" />
                         <span>Deselect All</span>
@@ -18667,7 +18933,7 @@ ${scheduleHighlights}
                   </div>
                 ) : (
                   filteredBatchMembers.map(member => {
-                    const memberKey = member.uid || member.email;
+                    const memberKey = getMemberIdentifier(member);
                     const isSelected = selectedBatchMemberIds.includes(memberKey);
                     const isSent = sentBatchMemberIds.includes(memberKey);
                     const rawPhone = member.phoneNumber || (member as any).phone;
@@ -20086,7 +20352,7 @@ ${scheduleHighlights}
                       <button
                         key={`admin-loan-quick-amt-${amt}`}
                         type="button"
-                        onClick={() => setAdminLoanAmount(amt)}
+                        onClick={() => handleAdminLoanAmountChange(amt)}
                         className={cn(
                           "flex-1 min-w-[60px] py-1 px-2 rounded-lg text-xs font-bold transition-all border cursor-pointer text-center",
                           adminLoanAmount === amt 
@@ -20104,7 +20370,7 @@ ${scheduleHighlights}
                       type="number" 
                       max={100000}
                       value={adminLoanAmount || ''}
-                      onChange={(e) => setAdminLoanAmount(Number(e.target.value))}
+                      onChange={(e) => handleAdminLoanAmountChange(Number(e.target.value))}
                       className="w-full py-2 pl-7 pr-3 bg-slate-50 focus:bg-white rounded-xl border border-slate-200 text-slate-900 font-bold text-xs sm:text-sm focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all"
                       placeholder="Enter custom amount (up to ₹1,00,000)"
                     />
@@ -20134,7 +20400,7 @@ ${scheduleHighlights}
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Loan Date</label>
                     <input 
-                      type="date"
+                      type="date" 
                       value={loanDate}
                       onChange={(e) => setLoanDate(e.target.value)}
                       className="w-full py-2 px-3 bg-slate-50 focus:bg-white rounded-xl border border-slate-200 text-slate-900 font-medium text-xs sm:text-sm focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all"
@@ -20142,64 +20408,164 @@ ${scheduleHighlights}
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Payment Mode</label>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Initial Status</label>
                     <div className="grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
-                        onClick={() => setAdminLoanPaymentMode('Online')}
+                        onClick={() => setAdminLoanStatus('approved')}
                         className={cn(
-                          "py-2 px-2 rounded-xl text-xs font-bold transition-all border flex items-center justify-center gap-1 cursor-pointer",
-                          adminLoanPaymentMode === 'Online' 
-                            ? "bg-indigo-600 text-white border-indigo-600 shadow-xs" 
+                          "py-2 px-2.5 rounded-xl text-xs font-bold transition-all border flex items-center justify-center gap-1 cursor-pointer",
+                          adminLoanStatus === 'approved' 
+                            ? "bg-emerald-600 text-white border-emerald-600 shadow-xs" 
                             : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
                         )}
                       >
-                        <Zap className="w-3.5 h-3.5" /> Online
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Approved
                       </button>
                       <button
                         type="button"
-                        onClick={() => setAdminLoanPaymentMode('Cash')}
+                        onClick={() => setAdminLoanStatus('pending')}
                         className={cn(
-                          "py-2 px-2 rounded-xl text-xs font-bold transition-all border flex items-center justify-center gap-1 cursor-pointer",
-                          adminLoanPaymentMode === 'Cash' 
+                          "py-2 px-2.5 rounded-xl text-xs font-bold transition-all border flex items-center justify-center gap-1 cursor-pointer",
+                          adminLoanStatus === 'pending' 
                             ? "bg-amber-600 text-white border-amber-600 shadow-xs" 
                             : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
                         )}
                       >
-                        <Banknote className="w-3.5 h-3.5" /> Cash
+                        <Clock className="w-3.5 h-3.5" /> Pending
                       </button>
                     </div>
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Initial Status</label>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-slate-700">Payment Mode</label>
+                    <span className="text-[10px] font-semibold text-slate-400 tabular-nums">
+                      Cash Pool: ₹{Math.round(financials.cashBalance || 0).toLocaleString('en-IN')} · Online: ₹{Math.round(financials.onlineBalance || 0).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setAdminLoanStatus('approved')}
+                      onClick={() => handleAdminLoanPaymentModeChange('Online')}
                       className={cn(
-                        "py-2 px-3 rounded-xl text-xs font-bold transition-all border flex items-center justify-center gap-1.5 cursor-pointer",
-                        adminLoanStatus === 'approved' 
-                          ? "bg-emerald-600 text-white border-emerald-600 shadow-xs" 
+                        "py-2 px-2 rounded-xl text-xs font-bold transition-all border flex items-center justify-center gap-1 cursor-pointer",
+                        adminLoanPaymentMode === 'Online' 
+                          ? "bg-indigo-600 text-white border-indigo-600 shadow-xs" 
                           : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
                       )}
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Approved
+                      <Zap className="w-3.5 h-3.5" /> Online
                     </button>
                     <button
                       type="button"
-                      onClick={() => setAdminLoanStatus('pending')}
+                      onClick={() => handleAdminLoanPaymentModeChange('Cash')}
                       className={cn(
-                        "py-2 px-3 rounded-xl text-xs font-bold transition-all border flex items-center justify-center gap-1.5 cursor-pointer",
-                        adminLoanStatus === 'pending' 
+                        "py-2 px-2 rounded-xl text-xs font-bold transition-all border flex items-center justify-center gap-1 cursor-pointer",
+                        adminLoanPaymentMode === 'Cash' 
                           ? "bg-amber-600 text-white border-amber-600 shadow-xs" 
                           : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
                       )}
                     >
-                      <Clock className="w-3.5 h-3.5" /> Pending
+                      <Banknote className="w-3.5 h-3.5" /> Cash
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAdminLoanPaymentModeChange('Cash + Online')}
+                      className={cn(
+                        "py-2 px-2 rounded-xl text-xs font-bold transition-all border flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap",
+                        adminLoanPaymentMode === 'Cash + Online' 
+                          ? "bg-teal-600 text-white border-teal-600 shadow-xs" 
+                          : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                      )}
+                    >
+                      <Layers className="w-3.5 h-3.5 shrink-0" /> Cash + Online
                     </button>
                   </div>
+
+                  {adminLoanPaymentMode === 'Cash + Online' && (
+                    <div className="mt-2.5 p-3 rounded-2xl bg-teal-50/60 border border-teal-200/90 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-[11px] font-bold text-teal-900">Split Disbursal Breakdown</span>
+                        {financials.cashBalance > 0 && financials.cashBalance < adminLoanAmount && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const availCash = Math.round(financials.cashBalance);
+                              setAdminLoanCashAmount(availCash);
+                              setAdminLoanOnlineAmount(Math.max(0, adminLoanAmount - availCash));
+                            }}
+                            className="text-[10.5px] font-bold text-teal-700 hover:text-teal-900 bg-white hover:bg-teal-50 border border-teal-200 px-2 py-0.5 rounded-lg transition-colors cursor-pointer"
+                          >
+                            Use Cash in Hand (₹{Math.round(financials.cashBalance).toLocaleString('en-IN')})
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="flex items-center justify-between text-[11px] font-bold text-amber-800 mb-1">
+                            <span className="flex items-center gap-1"><Banknote className="w-3 h-3" /> Cash (₹)</span>
+                          </label>
+                          <div className="relative">
+                            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-amber-600 font-bold text-xs">₹</span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={adminLoanAmount}
+                              value={adminLoanCashAmount || ''}
+                              onChange={(e) => handleAdminLoanCashChange(Number(e.target.value))}
+                              className="w-full py-1.5 pl-6 pr-2.5 bg-white rounded-xl border border-amber-200 text-slate-900 font-bold text-xs sm:text-sm focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none tabular-nums"
+                              placeholder="0"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="flex items-center justify-between text-[11px] font-bold text-indigo-800 mb-1">
+                            <span className="flex items-center gap-1"><Zap className="w-3 h-3" /> Online (₹)</span>
+                          </label>
+                          <div className="relative">
+                            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-indigo-600 font-bold text-xs">₹</span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={adminLoanAmount}
+                              value={adminLoanOnlineAmount || ''}
+                              onChange={(e) => handleAdminLoanOnlineChange(Number(e.target.value))}
+                              className="w-full py-1.5 pl-6 pr-2.5 bg-white rounded-xl border border-indigo-200 text-slate-900 font-bold text-xs sm:text-sm focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none tabular-nums"
+                              placeholder="0"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {(() => {
+                        const splitSum = (Number(adminLoanCashAmount) || 0) + (Number(adminLoanOnlineAmount) || 0);
+                        const isBalanced = splitSum === adminLoanAmount && adminLoanCashAmount > 0 && adminLoanOnlineAmount > 0;
+                        return (
+                          <div className={cn(
+                            "flex items-center justify-between text-[11px] font-semibold px-2.5 py-1.5 rounded-xl border",
+                            isBalanced
+                              ? "bg-emerald-50/90 border-emerald-200 text-emerald-800"
+                              : "bg-rose-50/90 border-rose-200 text-rose-700"
+                          )}>
+                            <span>
+                              {isBalanced
+                                ? `Split matched: ₹${adminLoanCashAmount.toLocaleString('en-IN')} Cash + ₹${adminLoanOnlineAmount.toLocaleString('en-IN')} Online`
+                                : adminLoanCashAmount <= 0 || adminLoanOnlineAmount <= 0
+                                ? 'Both Cash and Online amounts must be > ₹0'
+                                : `Total ₹${splitSum.toLocaleString('en-IN')} ≠ Loan ₹${adminLoanAmount.toLocaleString('en-IN')}`}
+                            </span>
+                            <span className="font-bold tabular-nums shrink-0 ml-2">
+                              ₹{splitSum.toLocaleString('en-IN')} / ₹{adminLoanAmount.toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
                 </div>
 
                 {/* Core Unnati Rule Note */}
@@ -20263,10 +20629,7 @@ ${scheduleHighlights}
                 <div>
                   <p className="text-xs font-bold text-slate-400 uppercase mb-1">Member</p>
                   <p className="font-bold text-slate-900">
-                    {allUsers.find(u => 
-                      (editingContribution.userId && u.uid === editingContribution.userId) || 
-                      (editingContribution.userEmail && u.email.toLowerCase() === editingContribution.userEmail.toLowerCase())
-                    )?.displayName || editingContribution.userEmail.split('@')[0]}
+                    {findMemberForRecord(editingContribution, allUsers)?.displayName || (editingContribution as any).userName || editingContribution.userEmail.split('@')[0]}
                   </p>
                 </div>
                 <div>
@@ -20291,6 +20654,7 @@ ${scheduleHighlights}
                   <label className="block text-sm font-bold text-slate-700 mb-2">Status</label>
                   <div className="flex gap-2">
                     <button 
+                      type="button"
                       onClick={() => setEditingContribution({ ...editingContribution, status: 'paid' })}
                       className={cn(
                         "flex-1 py-3 rounded-xl font-bold border transition-all",
@@ -20302,6 +20666,7 @@ ${scheduleHighlights}
                       Paid
                     </button>
                     <button 
+                      type="button"
                       onClick={() => setEditingContribution({ ...editingContribution, status: 'pending' })}
                       className={cn(
                         "flex-1 py-3 rounded-xl font-bold border transition-all",
@@ -20311,6 +20676,38 @@ ${scheduleHighlights}
                       )}
                     >
                       Pending
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-bold text-slate-700 mb-2">Payment Mode</label>
+                  <div className="flex gap-2">
+                    <button 
+                      type="button"
+                      onClick={() => setEditingContribution({ ...editingContribution, paymentMethod: 'online' })}
+                      className={cn(
+                        "flex-1 py-3 rounded-xl font-bold border transition-all flex items-center justify-center gap-1.5",
+                        (editingContribution.paymentMethod || 'online') !== 'cash'
+                          ? "bg-indigo-600 text-white border-indigo-600 shadow-lg shadow-indigo-100" 
+                          : "bg-white text-slate-600 border-slate-200 hover:border-indigo-200"
+                      )}
+                    >
+                      <Smartphone className="w-4 h-4" />
+                      Online
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={() => setEditingContribution({ ...editingContribution, paymentMethod: 'cash' })}
+                      className={cn(
+                        "flex-1 py-3 rounded-xl font-bold border transition-all flex items-center justify-center gap-1.5",
+                        editingContribution.paymentMethod === 'cash'
+                          ? "bg-amber-600 text-white border-amber-600 shadow-lg shadow-amber-100" 
+                          : "bg-white text-slate-600 border-slate-200 hover:border-amber-200"
+                      )}
+                    >
+                      <Banknote className="w-4 h-4" />
+                      Cash
                     </button>
                   </div>
                 </div>
@@ -20714,11 +21111,7 @@ ${scheduleHighlights}
         {/* Member Payment Receipt Preview & Print Modal */}
         {selectedReceiptContribution && (() => {
           const c = selectedReceiptContribution;
-          const targetMember = allUsers.find(u => 
-            isContribMatchUser(c, u) ||
-            (c.userId && u.uid === c.userId) || 
-            (c.userEmail && u.email.toLowerCase() === c.userEmail.toLowerCase())
-          ) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
+          const targetMember = findMemberForRecord(c, allUsers) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
 
           const rawName = targetMember?.displayName || (c as any).userName || c.userEmail?.split('@')[0] || 'Member';
           const memberPhone = targetMember?.phoneNumber || (targetMember as any)?.phone || '-';
@@ -20976,12 +21369,7 @@ ${scheduleHighlights}
             paidPaymentsInMonth = []
           } = selectedReceiptLoanPayment;
 
-          const targetMember = allUsers.find(u => 
-            (l.userId && u.uid === l.userId) || 
-            (l.userEmail && u.email.toLowerCase() === l.userEmail.toLowerCase()) ||
-            (p.userId && u.uid === p.userId) ||
-            (p.userEmail && u.email.toLowerCase() === p.userEmail.toLowerCase())
-          ) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
+          const targetMember = findMemberForRecord(l, allUsers) || findMemberForRecord(p, allUsers) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
 
           const rawName = targetMember?.displayName || l.userName || (p as any)?.userName || l.userEmail?.split('@')[0] || 'Borrower';
           const memberPhone = targetMember?.phoneNumber || (targetMember as any)?.phone || l.phoneNumber || '-';
@@ -21239,10 +21627,7 @@ ${scheduleHighlights}
             targetUser: passedTargetUser
           } = selectedCumulativeLoanReceipt;
 
-          const targetMember = passedTargetUser || allUsers.find(u => 
-            (l.userId && u.uid === l.userId) || 
-            (l.userEmail && u.email.toLowerCase() === l.userEmail.toLowerCase())
-          ) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
+          const targetMember = passedTargetUser || findMemberForRecord(l, allUsers) || (user ? { displayName: user.displayName || '', email: user.email || '', phoneNumber: (user as any).phoneNumber || '' } as UserProfile : null);
 
           const rawName = targetMember?.displayName || l.userName || l.userEmail?.split('@')[0] || 'Borrower';
           const memberPhone = targetMember?.phoneNumber || (targetMember as any)?.phone || l.phoneNumber || '-';
@@ -21718,14 +22103,12 @@ ${scheduleHighlights}
                       </div>
 
                       {(() => {
-                        const selectedMemberObj = eligibleSocietyMembers.find(u => (u.uid === selectedUserId || u.email === selectedUserId));
-                        const getMemberMonthContribStatus = (u: UserProfile | { uid?: string; email?: string; joinDate?: string }): { label: string; code: 'paid' | 'due' | 'future' } => {
+                        const selectedMemberObj = selectedUserId ? (eligibleSocietyMembers.find(u => getMemberIdentifier(u) === selectedUserId) || findMemberByIdentifier(selectedUserId)) : undefined;
+                        const getMemberMonthContribStatus = (u: UserProfile | { uid?: string; id?: string; email?: string; displayName?: string; joinDate?: string }): { label: string; code: 'paid' | 'due' | 'future' } => {
                           const m = selectedMonth || (new Date().getMonth() + 1);
                           const y = selectedYear || (new Date().getFullYear());
-                          const uid = u.uid;
-                          const email = (u.email || '').toLowerCase().trim();
                           const isPaid = contributions.some(c => 
-                            ((uid && c.userId === uid) || (email && c.userEmail?.toLowerCase().trim() === email)) &&
+                            isContribMatchUser(c, u) &&
                             c.month === m &&
                             c.year === y &&
                             (c.status === 'paid' || !c.status)
@@ -21823,12 +22206,12 @@ ${scheduleHighlights}
                                       <p className="text-center py-3 text-xs text-slate-400 font-medium">No matching members</p>
                                     ) : (
                                       filteredContribMembers.map((u, uidx) => {
-                                        const uid = u.uid || u.email;
+                                        const uid = getMemberIdentifier(u);
                                         const isSelected = selectedUserId === uid;
                                         const statusInfo = getMemberMonthContribStatus(u);
                                         return (
                                           <button
-                                            key={`contrib-member-opt-${u.email?.toLowerCase() || 'email'}-${uidx}`}
+                                            key={`contrib-member-opt-${uid || uidx}`}
                                             type="button"
                                             onClick={() => {
                                               setSelectedUserId(uid);
@@ -21838,7 +22221,7 @@ ${scheduleHighlights}
                                               const curYear = selectedYear || new Date().getFullYear();
                                               const curMo = new Date().getMonth() + 1;
                                               const uContribs = contributions.filter(c => 
-                                                ((u.uid && c.userId === u.uid) || (u.email && c.userEmail?.toLowerCase() === u.email.toLowerCase())) &&
+                                                isContribMatchUser(c, u) &&
                                                 c.year === curYear && c.status === 'paid'
                                               );
                                               const firstMissing = Array.from({ length: curMo }, (_, i) => i + 1).find(
@@ -22351,7 +22734,7 @@ ${scheduleHighlights}
                       >
                         <Banknote className="w-4 h-4" />
                         <span>
-                          Record Cash (₹${multiMonthBreakdown.totalAmount.toLocaleString('en-IN')})
+                          Record Cash (₹{multiMonthBreakdown.totalAmount.toLocaleString('en-IN')})
                         </span>
                       </button>
                     )
@@ -23341,10 +23724,7 @@ ${scheduleHighlights}
                       {(() => {
                         const qLoan = loanBorrowerSearch.toLowerCase().trim();
                         const filteredActiveLoans = !qLoan ? activeLoans : activeLoans.filter(al => {
-                          const u = allUsers.find(usr => 
-                            (al.userId && usr.uid === al.userId) || 
-                            (al.userEmail && usr.email.toLowerCase() === al.userEmail.toLowerCase())
-                          );
+                          const u = findMemberForRecord(al, allUsers);
                           const seq = getMemberLoanSequenceInfo(al, loans, allUsers);
                           const name = (u?.displayName || '').toLowerCase();
                           const phone = (u?.phoneNumber || '').toLowerCase();
@@ -23379,10 +23759,7 @@ ${scheduleHighlights}
                           return { label: 'Due', code: 'due' };
                         };
 
-                        const selectedBorrower = allUsers.find(usr => 
-                          (loan.userId && usr.uid === loan.userId) || 
-                          (loan.userEmail && usr.email.toLowerCase() === loan.userEmail.toLowerCase())
-                        );
+                        const selectedBorrower = findMemberForRecord(loan, allUsers);
                         const selectedSeq = getMemberLoanSequenceInfo(loan, loans, allUsers);
                         const selectedPList = loanPayments.filter(p => p.loanId === loan.id && p.status === 'paid');
                         const selectedPaidAmt = selectedPList.reduce((acc, p) => acc + (p.amount || 0), 0);
@@ -23511,10 +23888,7 @@ ${scheduleHighlights}
                                         <p className="text-center py-3 text-xs text-slate-400 font-medium">No matching borrowers found</p>
                                       ) : (
                                         filteredActiveLoans.map(al => {
-                                          const u = allUsers.find(usr => 
-                                            (al.userId && usr.uid === al.userId) || 
-                                            (al.userEmail && usr.email.toLowerCase() === al.userEmail.toLowerCase())
-                                          );
+                                          const u = findMemberForRecord(al, allUsers);
                                           const seq = getMemberLoanSequenceInfo(al, loans, allUsers);
                                           const pList = loanPayments.filter(p => p.loanId === al.id && p.status === 'paid');
                                           const pd = pList.reduce((acc, p) => acc + (p.amount || 0), 0);
@@ -23869,62 +24243,154 @@ ${scheduleHighlights}
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="relative bg-white w-full max-w-md rounded-[3rem] shadow-2xl p-8"
+              className="relative bg-white w-full max-w-md rounded-[2.25rem] shadow-2xl p-6 sm:p-8 max-h-[92vh] overflow-y-auto"
             >
-              <div className="w-20 h-20 bg-indigo-50 text-indigo-600 rounded-full flex items-center justify-center mx-auto mb-6">
-                <CheckCircle2 className="w-10 h-10" />
+              <div className="w-16 h-16 bg-indigo-50 text-indigo-600 rounded-full flex items-center justify-center mx-auto mb-4">
+                <CheckCircle2 className="w-8 h-8" />
               </div>
-              <h3 className="text-2xl font-black text-slate-900 text-center mb-2">Loan Disbursal</h3>
-              <p className="text-slate-500 text-center mb-8">Please select the payment mode for this loan disbursal.</p>
+              <h3 className="text-xl sm:text-2xl font-black text-slate-900 text-center mb-1.5">Loan Disbursal</h3>
+              <p className="text-xs sm:text-sm text-slate-500 text-center mb-2">
+                Select payment mode for <span className="font-bold text-slate-800">₹{approvingLoanForPaymentMode.amount.toLocaleString('en-IN')}</span> disbursal.
+              </p>
+              <p className="text-[11px] text-slate-400 text-center font-semibold mb-5 tabular-nums">
+                Cash Pool: ₹{Math.round(financials.cashBalance || 0).toLocaleString('en-IN')} · Online: ₹{Math.round(financials.onlineBalance || 0).toLocaleString('en-IN')}
+              </p>
               
-              <div className="grid grid-cols-2 gap-4 mb-8">
+              <div className="grid grid-cols-3 gap-2.5 mb-5">
                 <button 
-                  onClick={() => setSelectedDisbursalMode('Online')}
+                  type="button"
+                  onClick={() => handleDisbursalModeChange('Online')}
                   className={cn(
-                    "flex flex-col items-center gap-3 p-6 rounded-[2rem] border-2 transition-all",
+                    "flex flex-col items-center gap-2 p-4 rounded-2xl border-2 transition-all cursor-pointer",
                     selectedDisbursalMode === 'Online' 
                       ? "bg-indigo-50 border-indigo-600 text-indigo-600" 
                       : "bg-white border-slate-100 text-slate-400 hover:border-slate-200"
                   )}
                 >
                   <div className={cn(
-                    "p-3 rounded-2xl",
+                    "p-2.5 rounded-xl",
                     selectedDisbursalMode === 'Online' ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-400"
                   )}>
-                    <Zap className="w-6 h-6" />
+                    <Zap className="w-5 h-5" />
                   </div>
-                  <span className="text-sm font-bold">Online</span>
+                  <span className="text-xs font-bold">Online</span>
                 </button>
 
                 <button 
-                  onClick={() => setSelectedDisbursalMode('Cash')}
+                  type="button"
+                  onClick={() => handleDisbursalModeChange('Cash')}
                   className={cn(
-                    "flex flex-col items-center gap-3 p-6 rounded-[2rem] border-2 transition-all",
+                    "flex flex-col items-center gap-2 p-4 rounded-2xl border-2 transition-all cursor-pointer",
                     selectedDisbursalMode === 'Cash' 
                       ? "bg-amber-50 border-amber-600 text-amber-600" 
                       : "bg-white border-slate-100 text-slate-400 hover:border-slate-200"
                   )}
                 >
                   <div className={cn(
-                    "p-3 rounded-2xl",
+                    "p-2.5 rounded-xl",
                     selectedDisbursalMode === 'Cash' ? "bg-amber-600 text-white" : "bg-slate-100 text-slate-400"
                   )}>
-                    <Banknote className="w-6 h-6" />
+                    <Banknote className="w-5 h-5" />
                   </div>
-                  <span className="text-sm font-bold">Cash</span>
+                  <span className="text-xs font-bold">Cash</span>
+                </button>
+
+                <button 
+                  type="button"
+                  onClick={() => handleDisbursalModeChange('Cash + Online')}
+                  className={cn(
+                    "flex flex-col items-center gap-2 p-4 rounded-2xl border-2 transition-all cursor-pointer",
+                    selectedDisbursalMode === 'Cash + Online' 
+                      ? "bg-teal-50 border-teal-600 text-teal-700" 
+                      : "bg-white border-slate-100 text-slate-400 hover:border-slate-200"
+                  )}
+                >
+                  <div className={cn(
+                    "p-2.5 rounded-xl",
+                    selectedDisbursalMode === 'Cash + Online' ? "bg-teal-600 text-white" : "bg-slate-100 text-slate-400"
+                  )}>
+                    <Layers className="w-5 h-5" />
+                  </div>
+                  <span className="text-xs font-bold text-center leading-tight">Cash + Online</span>
                 </button>
               </div>
+
+              {selectedDisbursalMode === 'Cash + Online' && (
+                <div className="mb-5 p-3.5 rounded-2xl bg-teal-50/70 border border-teal-200 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-xs font-bold text-teal-900">Split Amounts</span>
+                    {financials.cashBalance > 0 && financials.cashBalance < approvingLoanForPaymentMode.amount && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const availCash = Math.round(financials.cashBalance);
+                          setSelectedDisbursalCashAmount(availCash);
+                          setSelectedDisbursalOnlineAmount(Math.max(0, approvingLoanForPaymentMode.amount - availCash));
+                        }}
+                        className="text-[10.5px] font-bold text-teal-700 hover:text-teal-900 bg-white border border-teal-200 px-2 py-0.5 rounded-lg cursor-pointer"
+                      >
+                        Use Cash in Hand (₹{Math.round(financials.cashBalance).toLocaleString('en-IN')})
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-amber-800 mb-1">Cash (₹)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={approvingLoanForPaymentMode.amount}
+                        value={selectedDisbursalCashAmount || ''}
+                        onChange={(e) => handleDisbursalCashChange(Number(e.target.value))}
+                        className="w-full py-2 px-3 bg-white rounded-xl border border-amber-200 text-slate-900 font-bold text-xs sm:text-sm outline-none focus:border-amber-500 tabular-nums"
+                        placeholder="0"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-indigo-800 mb-1">Online (₹)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={approvingLoanForPaymentMode.amount}
+                        value={selectedDisbursalOnlineAmount || ''}
+                        onChange={(e) => handleDisbursalOnlineChange(Number(e.target.value))}
+                        className="w-full py-2 px-3 bg-white rounded-xl border border-indigo-200 text-slate-900 font-bold text-xs sm:text-sm outline-none focus:border-indigo-500 tabular-nums"
+                        placeholder="0"
+                      />
+                    </div>
+                  </div>
+                  {(() => {
+                    const total = approvingLoanForPaymentMode.amount;
+                    const splitSum = (Number(selectedDisbursalCashAmount) || 0) + (Number(selectedDisbursalOnlineAmount) || 0);
+                    const isBalanced = splitSum === total && selectedDisbursalCashAmount > 0 && selectedDisbursalOnlineAmount > 0;
+                    return (
+                      <p className={cn(
+                        "text-[11px] font-semibold px-2.5 py-1.5 rounded-xl border",
+                        isBalanced
+                          ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                          : "bg-rose-50 border-rose-200 text-rose-700"
+                      )}>
+                        {isBalanced
+                          ? `Split matched: ₹${selectedDisbursalCashAmount.toLocaleString('en-IN')} Cash + ₹${selectedDisbursalOnlineAmount.toLocaleString('en-IN')} Online`
+                          : `Must split across Cash (> ₹0) + Online (> ₹0) = ₹${total.toLocaleString('en-IN')}`}
+                      </p>
+                    );
+                  })()}
+                </div>
+              )}
               
-              <div className="flex gap-4">
+              <div className="flex gap-3">
                 <button 
+                  type="button"
                   onClick={() => setApprovingLoanForPaymentMode(null)}
-                  className="flex-1 py-4 bg-slate-100 text-slate-600 font-bold rounded-2xl hover:bg-slate-200 transition-all"
+                  className="flex-1 py-3.5 bg-slate-100 text-slate-600 font-bold rounded-2xl hover:bg-slate-200 transition-all cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button 
+                  type="button"
                   onClick={approveLoanWithMode}
-                  className="flex-1 py-4 bg-indigo-600 text-white font-bold rounded-2xl hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100"
+                  className="flex-1 py-3.5 bg-indigo-600 text-white font-bold rounded-2xl hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100 cursor-pointer"
                 >
                   Save
                 </button>

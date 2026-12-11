@@ -207,7 +207,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
         title: 'Dividend Pay',
         sidebarMeta: `.xlsx · Print PDF`,
         formatLabel: 'Spreadsheet (.xlsx) & Quick Print',
-        description: 'Annual member dividend payout rounded off to lower ₹10.',
+        description: 'Annual member dividend payout rounded to lower ₹10.',
         icon: Coins,
       },
       {
@@ -216,8 +216,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
         title: 'Master Report',
         sidebarMeta: '.xlsx · All Years',
         formatLabel: 'Spreadsheet (.xlsx)',
-        description:
-          'Consolidated member summary report covering all member subscriptions, personal balances, loan commitments, and complete trust financial records across all recorded years.',
+        description: 'All-years member savings, balances, and loan summary.',
         icon: FileSpreadsheet,
       },
       {
@@ -226,8 +225,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
         title: 'Balance Sheet',
         sidebarMeta: '.xlsx · Audit Statement',
         formatLabel: 'Audit Statement (.xlsx)',
-        description:
-          'Comprehensive audited trust balance sheet workbook featuring trust summary, member inflows, liquid cash vs bank reconciliation, and asset & liability ledger.',
+        description: 'Audited trust assets, cash vs bank reconciliation, and loan pool.',
         icon: Scale,
       },
       {
@@ -236,8 +234,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
         title: 'Monthly Report',
         sidebarMeta: `.xlsx · ${selectedMonthLabel} ${collectionYear}`,
         formatLabel: 'Cycle Statement (.xlsx)',
-        description:
-          'Monthly collections statement detailing member subscriptions, loan repayment installments, interest split, cash vs online modes, and verified transaction receipts.',
+        description: 'Monthly subscriptions, EMI split, and cash vs online ledger.',
         icon: Calendar,
       },
       {
@@ -246,8 +243,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
         title: 'All Member Statements',
         sidebarMeta: `.zip · ${totalMembersCount} members`,
         formatLabel: 'Archive (.zip)',
-        description:
-          'Generates and packages individual PDF financial statements (savings, loan portfolio, and repayment records) for all group members into a single compressed ZIP archive.',
+        description: 'Individual PDF statements for all members in one ZIP archive.',
         icon: Archive,
       },
       {
@@ -256,8 +252,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
         title: 'Loan Portfolio & Balances',
         sidebarMeta: 'PDF · Quick Print',
         formatLabel: 'PDF & Quick Print',
-        description:
-          'Generates an A4 landscape print-ready PDF audit statement of all member loans, showing sanctioned amounts, installments paid, pending principal, interest received from members, monthly dues, and real-time statuses.',
+        description: 'Sanctioned loans, paid EMIs, pending principal & interest balances.',
         icon: FileText,
       },
       {
@@ -266,8 +261,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
         title: 'Send Backup',
         sidebarMeta: 'Email Dispatch · SMTP',
         formatLabel: 'Email Dispatch',
-        description:
-          'Instantly compiles the full financial ledger, member database, active loan portfolios, and collection logs, securely dispatching an offsite backup package.',
+        description: 'Emails full financial ledger, members & loan logs backup.',
         icon: Mail,
       },
     ],
@@ -314,9 +308,9 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
     switch (report.id) {
       case 'dividend-pay':
         return (
-          <div className="space-y-5" id={`report-card-${report.id}`}>
+          <div className="space-y-4" id={`report-card-${report.id}`}>
             {!compact && (
-              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
                 {knText(report.description)}
               </p>
             )}
@@ -512,33 +506,12 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
 
       case 'master':
         return (
-          <div className="space-y-5" id={`report-card-${report.id}`}>
+          <div className="space-y-4" id={`report-card-${report.id}`}>
             {!compact && (
-              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
                 {knText(report.description)}
               </p>
             )}
-
-            <div className="border-t border-b border-slate-200 dark:border-slate-700/80 divide-y divide-slate-200/80 dark:divide-slate-700/80 text-sm">
-              <div className="py-2.5 flex items-center justify-between gap-4">
-                <span className="text-slate-500 dark:text-slate-400">{knText('Workbook Structure')}</span>
-                <span className="font-medium text-slate-900 dark:text-white text-right">
-                  {knText('Multi-sheet consolidated workbook')}
-                </span>
-              </div>
-              <div className="py-2.5 flex items-center justify-between gap-4">
-                <span className="text-slate-500 dark:text-slate-400">{knText('Member Coverage')}</span>
-                <span className="font-medium text-slate-900 dark:text-white text-right">
-                  {knText('Payment status, subscriptions & loan totals')}
-                </span>
-              </div>
-              <div className="py-2.5 flex items-center justify-between gap-4">
-                <span className="text-slate-500 dark:text-slate-400">{knText('Formatting')}</span>
-                <span className="font-medium text-slate-900 dark:text-white text-right">
-                  {knText('Automatic column styling & official trust header')}
-                </span>
-              </div>
-            </div>
 
             <div className="pt-1">
               <button
@@ -558,33 +531,12 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
 
       case 'balance-sheet':
         return (
-          <div className="space-y-5" id={`report-card-${report.id}`}>
+          <div className="space-y-4" id={`report-card-${report.id}`}>
             {!compact && (
-              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
                 {knText(report.description)}
               </p>
             )}
-
-            <div className="border-t border-b border-slate-200 dark:border-slate-700/80 divide-y divide-slate-200/80 dark:divide-slate-700/80 text-sm">
-              <div className="py-2.5 flex items-center justify-between gap-4">
-                <span className="text-slate-500 dark:text-slate-400">{knText('Treasury Verification')}</span>
-                <span className="font-medium text-slate-900 dark:text-white text-right">
-                  {knText('Real-time liquid cash vs bank reconciliation')}
-                </span>
-              </div>
-              <div className="py-2.5 flex items-center justify-between gap-4">
-                <span className="text-slate-500 dark:text-slate-400">{knText('Loan Pool Ledger')}</span>
-                <span className="font-medium text-slate-900 dark:text-white text-right">
-                  {knText('Cumulative interest earnings & principal pool')}
-                </span>
-              </div>
-              <div className="py-2.5 flex items-center justify-between gap-4">
-                <span className="text-slate-500 dark:text-slate-400">{knText('Statement Grade')}</span>
-                <span className="font-medium text-slate-900 dark:text-white text-right">
-                  {knText('Auditor-ready trust net worth reconciliation')}
-                </span>
-              </div>
-            </div>
 
             <div className="pt-1">
               <button
@@ -604,9 +556,9 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
 
       case 'monthly':
         return (
-          <div className="space-y-5" id={`report-card-${report.id}`}>
+          <div className="space-y-4" id={`report-card-${report.id}`}>
             {!compact && (
-              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
                 {knText(report.description)}
               </p>
             )}
@@ -655,21 +607,6 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
               </div>
             </div>
 
-            <div className="border-t border-b border-slate-200 dark:border-slate-700/80 divide-y divide-slate-200/80 dark:divide-slate-700/80 text-sm">
-              <div className="py-2.5 flex items-center justify-between gap-4">
-                <span className="text-slate-500 dark:text-slate-400">{knText('Selected Cycle')}</span>
-                <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white">
-                  {knText(selectedMonthLabel)} {collectionYear}
-                </span>
-              </div>
-              <div className="py-2.5 flex items-center justify-between gap-4">
-                <span className="text-slate-500 dark:text-slate-400">{knText('Included Breakdown')}</span>
-                <span className="font-medium text-slate-900 dark:text-white text-right">
-                  {knText('Subscriptions, principal & interest split, cash vs online')}
-                </span>
-              </div>
-            </div>
-
             <div className="pt-1">
               <button
                 type="button"
@@ -688,30 +625,18 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
 
       case 'member-statements':
         return (
-          <div className="space-y-5" id={`report-card-${report.id}`}>
+          <div className="space-y-4" id={`report-card-${report.id}`}>
             {!compact && (
-              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
                 {knText(report.description)}
               </p>
             )}
 
-            <div className="border-t border-b border-slate-200 dark:border-slate-700/80 divide-y divide-slate-200/80 dark:divide-slate-700/80 text-sm">
+            <div className="border-t border-b border-slate-200 dark:border-slate-700/80 text-sm">
               <div className="py-2.5 flex items-center justify-between gap-4">
                 <span className="text-slate-500 dark:text-slate-400">{knText('Eligible Members')}</span>
                 <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white">
                   {totalMembersCount}
-                </span>
-              </div>
-              <div className="py-2.5 flex items-center justify-between gap-4">
-                <span className="text-slate-500 dark:text-slate-400">{knText('Statement Scope')}</span>
-                <span className="font-medium text-slate-900 dark:text-white text-right">
-                  {knText('Savings contributions, loans & repayment logs')}
-                </span>
-              </div>
-              <div className="py-2.5 flex items-center justify-between gap-4">
-                <span className="text-slate-500 dark:text-slate-400">{knText('Output Packaging')}</span>
-                <span className="font-medium text-slate-900 dark:text-white text-right">
-                  {knText('Compressed ZIP archive with named PDFs')}
                 </span>
               </div>
             </div>
@@ -774,9 +699,9 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
 
       case 'loan-list':
         return (
-          <div className="space-y-5" id={`report-card-${report.id}`}>
+          <div className="space-y-4" id={`report-card-${report.id}`}>
             {!compact && (
-              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
                 {knText(report.description)}
               </p>
             )}
@@ -810,21 +735,6 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                     </button>
                   );
                 })}
-              </div>
-            </div>
-
-            <div className="border-t border-b border-slate-200 dark:border-slate-700/80 divide-y divide-slate-200/80 dark:divide-slate-700/80 text-sm">
-              <div className="py-2.5 flex items-center justify-between gap-4">
-                <span className="text-slate-500 dark:text-slate-400">{knText('Page Layout')}</span>
-                <span className="font-medium text-slate-900 dark:text-white text-right">
-                  {knText('A4 Landscape print-ready PDF')}
-                </span>
-              </div>
-              <div className="py-2.5 flex items-center justify-between gap-4">
-                <span className="text-slate-500 dark:text-slate-400">{knText('Ledger Columns')}</span>
-                <span className="font-medium text-slate-900 dark:text-white text-right">
-                  {knText('Member, sanction date, tenure, pending principal & interest')}
-                </span>
               </div>
             </div>
 
@@ -896,30 +806,18 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
 
       case 'backup':
         return (
-          <div className="space-y-5" id={`report-card-${report.id}`}>
+          <div className="space-y-4" id={`report-card-${report.id}`}>
             {!compact && (
-              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
                 {knText(report.description)}
               </p>
             )}
 
-            <div className="border-t border-b border-slate-200 dark:border-slate-700/80 divide-y divide-slate-200/80 dark:divide-slate-700/80 text-sm">
+            <div className="border-t border-b border-slate-200 dark:border-slate-700/80 text-sm">
               <div className="py-2.5 flex items-center justify-between gap-4 flex-wrap">
                 <span className="text-slate-500 dark:text-slate-400">{knText('Recipient')}</span>
                 <span className="font-mono text-xs sm:text-sm font-semibold text-slate-900 dark:text-white">
                   jpvenu2000@gmail.com
-                </span>
-              </div>
-              <div className="py-2.5 flex items-center justify-between gap-4">
-                <span className="text-slate-500 dark:text-slate-400">{knText('Transport')}</span>
-                <span className="font-medium text-slate-900 dark:text-white text-right">
-                  {knText('Encrypted SMTP Transport')}
-                </span>
-              </div>
-              <div className="py-2.5 flex items-center justify-between gap-4">
-                <span className="text-slate-500 dark:text-slate-400">{knText('Package Contents')}</span>
-                <span className="font-medium text-slate-900 dark:text-white text-right">
-                  {knText('Financial ledger, members, loans & collection logs')}
                 </span>
               </div>
             </div>
@@ -1074,14 +972,9 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-xs overflow-hidden">
         {/* Top Utility Strip */}
         <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-4 flex-wrap">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
-              {knText('Reports & Exports')}
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {knText('7 utilities · Excel statements, PDF archives & offsite backup')}
-            </p>
-          </div>
+          <h2 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
+            {knText('Reports & Exports')}
+          </h2>
         </div>
 
         {isDesktop ? (

@@ -2,7 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { format } from 'date-fns';
 import { Contribution, Loan, LoanPayment, UserProfile } from '../types';
-import { getSafeMemberDisplayName, isPraneshMember } from './utils';
+import { getSafeMemberDisplayName, findMemberForRecord, isRecordMatchMember } from './utils';
 
 export interface MonthlyCollectionPdfOptions {
   month: number; // 1-12
@@ -350,11 +350,7 @@ export function generateMonthlyCollectionPdfDoc(options: MonthlyCollectionPdfOpt
   const hasLateFees = monthlyLateFeesTotal > 0;
 
   const memberRows = monthlyPaidContributions.map((c, idx) => {
-    const member = allUsers.find(u =>
-      (u.uid && c.userId && u.uid === c.userId) ||
-      (u.email && c.userEmail && u.email.toLowerCase().trim() === c.userEmail.toLowerCase().trim()) ||
-      (isPraneshMember(c) && isPraneshMember(u))
-    );
+    const member = findMemberForRecord(c, allUsers);
     const rawMemberName = member?.displayName || (c as any).userName || (c as any).displayName || (c.userEmail ? c.userEmail.split('@')[0] : `Member ${idx + 1}`);
     const memberPhone = member?.phoneNumber || (member as any)?.phone || '';
     const memberName = getSafeMemberDisplayName(rawMemberName, memberPhone, c.userEmail || member?.email);
@@ -511,23 +507,22 @@ export function generateMonthlyCollectionPdfDoc(options: MonthlyCollectionPdfOpt
 
   const loanRepaymentRows = monthlyPaidLoanPayments.map((p, idx) => {
     const parentLoan = loans.find(l => l.id === p.loanId);
-    const borrower = allUsers.find(u =>
-      (u.uid && parentLoan?.userId && u.uid === parentLoan.userId) ||
-      (u.email && parentLoan?.userEmail && u.email.toLowerCase().trim() === parentLoan.userEmail.toLowerCase().trim()) ||
-      (u.uid && p.userId && u.uid === p.userId) ||
-      (u.email && p.userEmail && u.email.toLowerCase().trim() === p.userEmail.toLowerCase().trim()) ||
-      ((isPraneshMember(p) || (parentLoan && isPraneshMember(parentLoan))) && isPraneshMember(u))
-    );
+    const borrower = findMemberForRecord(parentLoan || p, allUsers);
     const rawBorrowerName = borrower?.displayName || (parentLoan as any)?.userName || parentLoan?.userEmail?.split('@')[0] || (p as any)?.userName || p.userEmail?.split('@')[0] || `Borrower ${idx + 1}`;
     const borrowerPhone = borrower?.phoneNumber || (borrower as any)?.phone || '';
     const borrowerName = getSafeMemberDisplayName(rawBorrowerName, borrowerPhone, parentLoan?.userEmail || p.userEmail || borrower?.email);
 
     // Annotate with L# for all borrowers (L#1, L#2, etc.) irrespective of loan count
     const borrowerLoans = loans.filter(l =>
-      (borrower && ((l.userId && (l.userId === borrower.uid || l.userId === borrower.id)) || (l.userEmail && borrower.email && l.userEmail.toLowerCase().trim() === borrower.email.toLowerCase().trim()))) ||
-      (parentLoan && ((l.userId && l.userId === parentLoan.userId) || (l.userEmail && parentLoan.userEmail && l.userEmail.toLowerCase().trim() === parentLoan.userEmail.toLowerCase().trim()))) ||
-      (p.userId && l.userId === p.userId) ||
-      (p.userEmail && l.userEmail && l.userEmail.toLowerCase().trim() === p.userEmail.toLowerCase().trim())
+      borrower
+        ? isRecordMatchMember(l, borrower, allUsers)
+        : isRecordMatchMember(
+            l,
+            parentLoan
+              ? { userId: parentLoan.userId, email: parentLoan.userEmail, displayName: (parentLoan as any).userName }
+              : { userId: p.userId, email: p.userEmail, displayName: (p as any).userName },
+            allUsers
+          )
     );
     const getSanctionTime = (l: Loan): number => {
       const lAny = l as any;

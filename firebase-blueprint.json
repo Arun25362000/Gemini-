@@ -44,7 +44,10 @@
         "interestRate": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "approvedAt": { "type": "string", "format": "date-time" },
-        "installments": { "type": "integer" }
+        "installments": { "type": "integer" },
+        "paymentMode": { "type": "string" },
+        "cashAmount": { "type": "number" },
+        "onlineAmount": { "type": "number" }
       },
       "required": ["userId", "amount", "status", "createdAt"]
     },

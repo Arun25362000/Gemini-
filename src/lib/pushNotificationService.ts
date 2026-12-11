@@ -4,7 +4,7 @@ import { Capacitor } from '@capacitor/core';
 import { AppLauncher } from '@capacitor/app-launcher';
 import { Browser } from '@capacitor/browser';
 import { Loan, LoanPayment, UserProfile, AppNotification, Contribution } from '../types';
-import { isContributionDueForMemberInMonth } from './utils';
+import { isContributionDueForMemberInMonth, isRecordMatchMember } from './utils';
 
 export const isPushSupported = (): boolean => {
   return typeof window !== 'undefined' && 'Notification' in window;
@@ -224,7 +224,12 @@ export const triggerLoanStatusWhatsAppNotification = (
   let message = '';
 
   if (status === 'approved') {
-    const disbursalMode = details?.disbursalMode || loan.paymentMode || 'Online Bank Transfer';
+    const splitCash = Number((loan as any).cashAmount) || 0;
+    const splitOnline = Number((loan as any).onlineAmount) || 0;
+    const isSplit = splitCash > 0 && splitOnline > 0;
+    const disbursalMode = details?.disbursalMode || (isSplit
+      ? `Cash + Online (Cash: ₹${splitCash.toLocaleString('en-IN')} + Online: ₹${splitOnline.toLocaleString('en-IN')})`
+      : (loan.paymentMode || 'Online Bank Transfer'));
     const installments = details?.installments || loan.installments || Math.ceil((loan.approvedAmount || loan.amount) / 5000) || 10;
 
     message = `*UNNATI TRUST - Loan Application Approved* 🎉\n\n` +
@@ -294,7 +299,8 @@ export const checkAndTriggerMonthlyContributionPushReminder = async (
   currentUser: { uid: string; email?: string | null; displayName?: string | null; role?: string; joinDate?: string | null },
   contributions: Contribution[],
   db: Firestore,
-  createInAppNotification: (userId: string, title: string, message: string, type: AppNotification['type'], link?: string) => Promise<void>
+  createInAppNotification: (userId: string, title: string, message: string, type: AppNotification['type'], link?: string) => Promise<void>,
+  allUsers: UserProfile[] = []
 ): Promise<{ triggered: boolean; reason?: string }> => {
   // Administrators (unnati) must NOT receive reminders
   if (isExemptAdministrator(currentUser)) {
@@ -316,14 +322,11 @@ export const checkAndTriggerMonthlyContributionPushReminder = async (
     return { triggered: false, reason: 'Contribution reminders only happen on the 5th of each month (between 1st and 10th)' };
   }
 
-  const userEmail = (currentUser.email || '').toLowerCase().trim();
   const userId = currentUser.uid;
 
   // Check if contribution of ₹1,000 already recorded for current month & year (direct or via advance)
   const hasContribution = contributions.some(c => {
-    const matchId = c.userId === userId;
-    const matchEmail = !!c.userEmail && c.userEmail.toLowerCase().trim() === userEmail;
-    if (!(matchId || matchEmail) || c.status !== 'paid') return false;
+    if (!isRecordMatchMember(c, currentUser, allUsers) || c.status !== 'paid') return false;
     if (c.month === currentMonth && c.year === currentYear) return true;
     if (c.isAdvance && c.coveredMonths?.some(cm => cm.month === currentMonth && cm.year === currentYear)) return true;
     return false;
@@ -371,7 +374,8 @@ export const checkAndTriggerLoanRepaymentDuePushReminder = async (
   loans: Loan[],
   loanPayments: LoanPayment[],
   db: Firestore,
-  createInAppNotification: (userId: string, title: string, message: string, type: AppNotification['type'], link?: string) => Promise<void>
+  createInAppNotification: (userId: string, title: string, message: string, type: AppNotification['type'], link?: string) => Promise<void>,
+  allUsers: UserProfile[] = []
 ): Promise<{ triggered: boolean; cycle?: '5th' | '9th'; reason?: string }> => {
   // Administrators (unnati) must NOT receive reminders
   if (isExemptAdministrator(currentUser)) {
@@ -392,12 +396,11 @@ export const checkAndTriggerLoanRepaymentDuePushReminder = async (
   const cycleName: '5th' | '9th' = dayOfMonth === 9 ? '9th' : '5th';
   const is9thCycle = dayOfMonth === 9;
 
-  const userEmail = (currentUser.email || '').toLowerCase().trim();
   const userId = currentUser.uid;
 
   // Filter active loans for this user whose repayment has started (loans recorded in current/future month start next month)
   const activeLoans = loans.filter(l => {
-    const isOwner = l.userId === userId || (!!l.userEmail && l.userEmail.toLowerCase().trim() === userEmail);
+    const isOwner = isRecordMatchMember(l, currentUser, allUsers);
     if (!isOwner || l.status !== 'approved') return false;
 
     // Check sanction date: when a loan is recorded in a month, repayment starts next month
@@ -454,7 +457,7 @@ export const checkAndTriggerLoanRepaymentDuePushReminder = async (
 
   // Check if user has recorded loan payment for current month (direct or via advance)
   const hasPaidForCurrentMonth = loanPayments.some(p => {
-    const isUserPayment = p.userId === userId || (!!p.userEmail && p.userEmail.toLowerCase().trim() === userEmail);
+    const isUserPayment = isRecordMatchMember(p, currentUser, allUsers);
     const matchesLoan = activeLoans.some(l => l.id === p.loanId);
     if (!(isUserPayment || matchesLoan) || p.status !== 'paid') return false;
     if (p.month === currentMonth && p.year === currentYear) return true;

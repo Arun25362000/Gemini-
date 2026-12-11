@@ -4,7 +4,7 @@ import {
 } from 'recharts';
 import { HandCoins, TrendingUp, Calendar, CheckCircle2, Users, UserCheck, ChevronDown, ChevronUp, CircleDot, Wallet, FileSpreadsheet, Loader2, Layers } from 'lucide-react';
 import { UserProfile, Contribution, Loan, LoanPayment } from '../types';
-import { cn } from '../lib/utils';
+import { cn, findMemberForRecord, isRecordMatchMember, getMemberIdentifier } from '../lib/utils';
 import { useAppPreferences } from '../lib/i18n';
 import {
   exportGraphLoanSanctionsRepaymentsExcel,
@@ -234,10 +234,7 @@ const Graphs: React.FC<GraphsProps> = ({
       .map((u, uidx) => {
         // Includes BOTH 'approved' (active) and 'paid' (closed) loans
         const userApprovedLoans = loans.filter(l => {
-          const isUserMatch = (
-            (l.userEmail && u.email && l.userEmail.toLowerCase() === u.email.toLowerCase()) || 
-            (l.userId && u.uid && l.userId === u.uid)
-          );
+          const isUserMatch = isRecordMatchMember(l, u, allUsers);
           const isStatusMatch = l.status === 'approved' || l.status === 'paid';
           const sanctionYear = getLoanSanctionDate(l).getFullYear();
           return isUserMatch && isStatusMatch && sanctionYear === selectedYear;
@@ -251,12 +248,11 @@ const Graphs: React.FC<GraphsProps> = ({
         const userYearPaidPayments = loanPayments
           .filter(p => {
             const loan = loans.find(l => l.id === p.loanId);
-            const isUserLoan = (
-              (loan?.userEmail && u.email && loan.userEmail.toLowerCase() === u.email.toLowerCase()) || 
-              (loan?.userId && u.uid && loan.userId === u.uid)
-            );
+            const isUserLoan = loan
+              ? isRecordMatchMember(loan, u, allUsers)
+              : isRecordMatchMember(p, u, allUsers);
             const pYear = p.year || (p.timestamp?.toDate ? p.timestamp.toDate().getFullYear() : new Date().getFullYear());
-            return isUserLoan && (loan?.status === 'approved' || loan?.status === 'paid') && p.status === 'paid' && pYear === selectedYear;
+            return isUserLoan && (!loan || loan.status === 'approved' || loan.status === 'paid') && p.status === 'paid' && pYear === selectedYear;
           });
 
         const totalPrincipalRepaid = userYearPaidPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
@@ -272,7 +268,7 @@ const Graphs: React.FC<GraphsProps> = ({
         }, 0);
 
         const baseName = u.displayName || `Member ${uidx + 1}`;
-        const uniqueId = `${u.uid || u.email || 'loan-user'}-${uidx}`;
+        const uniqueId = `${getMemberIdentifier(u) || 'loan-user'}-${uidx}`;
         
         return {
           name: baseName,
@@ -324,16 +320,13 @@ const Graphs: React.FC<GraphsProps> = ({
       const monthLabel = `${MONTH_NAMES[month]} ${year}`;
       const amount = l.approvedAmount || l.amount || 0;
       
-      const user = allUsers.find(u => 
-        (u.uid && l.userId && u.uid === l.userId) || 
-        (u.email && l.userEmail && u.email.toLowerCase() === l.userEmail.toLowerCase())
-      );
+      const user = findMemberForRecord(l, allUsers);
       let memberName = user?.displayName || (l as any).userName || l.userEmail?.split('@')[0] || `Member ${idx + 1}`;
       memberName = memberName.split(/[@(]/)[0].trim();
 
       list.push({
         id: l.id || `loan-${idx}`,
-        memberId: l.userId || l.userEmail || `mem-${idx}`,
+        memberId: getMemberIdentifier(user) || l.userId || l.userEmail || `mem-${idx}`,
         memberName,
         email: l.userEmail || '',
         amount,
@@ -499,14 +492,15 @@ const Graphs: React.FC<GraphsProps> = ({
 
     const isPaymentBelongingToLoan = (p: LoanPayment, loan: Loan): boolean => {
       if (p.loanId) return p.loanId === loan.id;
-      const isMatchUser = (loan.userId && p.userId === loan.userId) ||
-        (loan.userEmail && p.userEmail && loan.userEmail.toLowerCase().trim() === p.userEmail.toLowerCase().trim());
-      if (isMatchUser) return true;
-      const pEmail = (p.userEmail || '').toLowerCase().trim();
-      const lEmail = (loan.userEmail || '').toLowerCase().trim();
-      const isPraneshP = pEmail.includes('pranesh') || p.userId === 'imp5eagibVcvtfD5qleX4ISC1Nj2';
-      const isPraneshL = lEmail.includes('pranesh') || loan.userId === 'imp5eagibVcvtfD5qleX4ISC1Nj2';
-      return Boolean(isPraneshP && isPraneshL);
+      const pMember = findMemberForRecord(p, allUsers);
+      const lMember = findMemberForRecord(loan, allUsers);
+      if (pMember && lMember) {
+        return getMemberIdentifier(pMember) === getMemberIdentifier(lMember);
+      }
+      if (lMember) {
+        return isRecordMatchMember(p, lMember, allUsers);
+      }
+      return isRecordMatchMember(p, { userId: loan.userId, email: loan.userEmail, displayName: (loan as any).userName }, allUsers);
     };
 
     const eligibleMembers = allUsers.filter(u => {
@@ -533,10 +527,7 @@ const Graphs: React.FC<GraphsProps> = ({
       );
 
       const subscriptionPaidCount = eligibleMembers.filter(user => {
-        return monthlyPaidContribs.some(c =>
-          (c.userId && user.uid && c.userId === user.uid) ||
-          (c.userEmail && user.email && c.userEmail.toLowerCase().trim() === user.email.toLowerCase().trim())
-        );
+        return monthlyPaidContribs.some(c => isRecordMatchMember(c, user, allUsers));
       }).length;
 
       // Loans Paid count for month m (matching Monthly Collection Summary exactly)

@@ -5,7 +5,7 @@ import {
   BarChart2, FileDown, Printer, FileSpreadsheet
 } from 'lucide-react';
 import { Loan, LoanPayment, UserProfile } from '../types';
-import { cn } from '../lib/utils';
+import { cn, findMemberForRecord } from '../lib/utils';
 import { MobileQuickSort, MobileSortOption } from './MobileQuickSort';
 import { LoanPrincipalInterestChart } from './LoanPrincipalInterestChart';
 import { useAppPreferences } from '../lib/i18n';
@@ -190,10 +190,7 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
       const month = date.getMonth() + 1;
 
       // Find user info
-      const user = allUsers.find(u => 
-        (u.uid && loan.userId && u.uid === loan.userId) || 
-        (u.email && loan.userEmail && u.email.toLowerCase() === loan.userEmail.toLowerCase())
-      );
+      const user = findMemberForRecord(loan, allUsers);
       let memberName = user?.displayName || (loan as any).userName || loan.userEmail?.split('@')[0] || `Member ${idx + 1}`;
       memberName = memberName.split(/[@(]/)[0].trim();
       const memberEmail = user?.email || loan.userEmail || '';
@@ -823,19 +820,9 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
                             {lIdx + 1}
                           </td>
                           <td className="px-2.5 sm:px-3 py-3 w-36 sm:w-44 max-w-[170px] border-r border-slate-200/60">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <div className={cn(
-                                'w-6.5 h-6.5 rounded-full flex items-center justify-center font-bold text-[11px] shrink-0 border',
-                                isSelectedLoan
-                                  ? 'bg-purple-600 text-white border-purple-700 shadow-xs'
-                                  : 'bg-indigo-50 border-indigo-100 text-indigo-600'
-                              )}>
-                                {item.memberName.charAt(0).toUpperCase()}
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <p className="font-bold text-slate-900 dark:text-slate-100 truncate text-xs" title={knName(item.memberName)}>{knName(item.memberName)}</p>
-                                <p className="text-[10px] text-slate-400 font-normal truncate" title={item.memberPhone || item.memberEmail}>{item.memberPhone || item.memberEmail}</p>
-                              </div>
+                            <div className="min-w-0">
+                              <p className="font-bold text-slate-900 dark:text-slate-100 truncate text-xs" title={knName(item.memberName)}>{knName(item.memberName)}</p>
+                              <p className="text-[10px] text-slate-400 font-normal truncate" title={item.memberPhone || item.memberEmail}>{item.memberPhone || item.memberEmail}</p>
                             </div>
                           </td>
                           <td className="px-3 sm:px-3.5 py-3 w-28 sm:w-32 border-r border-slate-200/60 tabular-nums">
@@ -1049,19 +1036,9 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
                                         )}
                                       >
                                         <div className="flex items-center justify-between gap-2 mb-2">
-                                          <div className="flex items-center gap-2 min-w-0">
-                                            <div className={cn(
-                                              'w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs shrink-0 border',
-                                              isSelectedLoan
-                                                ? 'bg-purple-600 text-white border-purple-700 shadow-xs'
-                                                : 'bg-indigo-50 border-indigo-100 text-indigo-600'
-                                            )}>
-                                              {item.memberName.charAt(0).toUpperCase()}
-                                            </div>
-                                            <div className="min-w-0">
-                                              <p className="font-bold text-slate-900 dark:text-slate-100 text-xs truncate">{knName(item.memberName)}</p>
-                                              <p className="text-[10px] text-slate-400 truncate">{item.memberPhone || item.memberEmail}</p>
-                                            </div>
+                                          <div className="min-w-0">
+                                            <p className="font-bold text-slate-900 dark:text-slate-100 text-xs truncate">{knName(item.memberName)}</p>
+                                            <p className="text-[10px] text-slate-400 truncate">{item.memberPhone || item.memberEmail}</p>
                                           </div>
                                           <span className={cn(
                                             'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase border shrink-0',

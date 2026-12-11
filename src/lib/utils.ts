@@ -307,3 +307,555 @@ export function isContributionDueForMemberInMonth(
   const { startMonth, startYear } = getMemberContributionStart(user?.joinDate);
   return targetYear > startYear || (targetYear === startYear && targetMonth >= startMonth);
 }
+
+/**
+ * Normalizes a member display name for comparison / duplicate detection
+ * without altering the stored display string.
+ */
+export function normalizeMemberName(name?: string | null): string {
+  if (!name) return '';
+  return String(name)
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+/**
+ * Returns the canonical unique identifier for a member (preferring Firebase UID,
+ * then Firestore document ID, then normalized email).
+ */
+export function getMemberIdentifier(
+  u?: { uid?: string | null; id?: string | null; email?: string | null } | null
+): string {
+  if (!u) return '';
+  if (u.uid && String(u.uid).trim()) return String(u.uid).trim();
+  if (u.id && String(u.id).trim()) return String(u.id).trim();
+  return normalizeEmailAddress(u.email);
+}
+
+/**
+ * Computes the set of normalized emails that are shared by 2 or more distinct members.
+ */
+export function getSharedEmailSet(
+  allUsers: Array<{ email?: string | null }> = []
+): Set<string> {
+  const counts = new Map<string, number>();
+  allUsers.forEach(u => {
+    const email = normalizeEmailAddress(u?.email);
+    if (!email) return;
+    counts.set(email, (counts.get(email) || 0) + 1);
+  });
+  const shared = new Set<string>();
+  counts.forEach((count, email) => {
+    if (count > 1) shared.add(email);
+  });
+  return shared;
+}
+
+type MatchableMember = {
+  uid?: string | null;
+  id?: string | null;
+  userId?: string | null;
+  email?: string | null;
+  userEmail?: string | null;
+  displayName?: string | null;
+  userName?: string | null;
+  phoneNumber?: string | null;
+};
+
+type MatchableRecord = {
+  userId?: string | null;
+  userEmail?: string | null;
+  email?: string | null;
+  userName?: string | null;
+  displayName?: string | null;
+  phoneNumber?: string | null;
+};
+
+/**
+ * Finds the exact member from allUsers that owns a contribution, loan, or payment record,
+ * safely disambiguating members who share the same email or mobile number.
+ */
+export function findMemberForRecord<T extends MatchableMember>(
+  record?: MatchableRecord | null,
+  allUsers: T[] = []
+): T | undefined {
+  if (!record || !allUsers || allUsers.length === 0) return undefined;
+
+  if (isPraneshMember(record as any)) {
+    const pranesh = allUsers.find(u => isPraneshMember(u as any));
+    if (pranesh) return pranesh;
+  }
+
+  const recId = record.userId ? String(record.userId).trim() : '';
+  if (recId && !recId.includes('@')) {
+    const byId = allUsers.find(u => (u.uid && u.uid === recId) || (u.id && u.id === recId));
+    if (byId) return byId;
+  }
+
+  const recEmail = normalizeEmailAddress(record.userEmail || record.email);
+  const recName = normalizeMemberName(record.userName || record.displayName);
+
+  if (recEmail) {
+    const emailMatches = allUsers.filter(u => normalizeEmailAddress(u.email) === recEmail);
+    if (emailMatches.length === 1) {
+      return emailMatches[0];
+    }
+    if (emailMatches.length > 1) {
+      if (recName) {
+        const nameMatch = emailMatches.find(
+          u => normalizeMemberName(getSafeMemberDisplayName(u, u.phoneNumber, u.email) || u.displayName) === recName ||
+               normalizeMemberName(u.displayName) === recName
+        );
+        if (nameMatch) return nameMatch;
+      }
+      // If recId wasn't a matched doc id (e.g. a sibling record without userName), avoid false match if recId belongs elsewhere;
+      // otherwise return first matching member for pure legacy email-only records.
+      if (!recId || recId.includes('@')) {
+        return emailMatches[0];
+      }
+    }
+  }
+
+  if (recName) {
+    const byName = allUsers.find(
+      u => normalizeMemberName(u.displayName) === recName ||
+           normalizeMemberName(getSafeMemberDisplayName(u, u.phoneNumber, u.email)) === recName
+    );
+    if (byName) return byName;
+  }
+
+  return undefined;
+}
+
+/**
+ * Determines whether a record (contribution, loan, payment) belongs to targetUser.
+ * When allUsers is provided (or siblings share an email), disambiguates via uid/docId and userName
+ * so family members sharing the same email or mobile remain isolated.
+ */
+export function isRecordMatchMember(
+  record?: MatchableRecord | null,
+  targetUser?: MatchableMember | null,
+  allUsers: MatchableMember[] = []
+): boolean {
+  if (!record || !targetUser) return false;
+
+  if (isPraneshMember(record as any) && isPraneshMember(targetUser as any)) {
+    return true;
+  }
+
+  const fallbackTargetId = targetUser.userId && !String(targetUser.userId).includes('@') ? String(targetUser.userId).trim() : '';
+  const targetUid = targetUser.uid ? String(targetUser.uid).trim() : fallbackTargetId;
+  const targetDocId = targetUser.id ? String(targetUser.id).trim() : fallbackTargetId;
+  const recId = record.userId ? String(record.userId).trim() : '';
+
+  // 1. Direct unique ID match
+  if (recId && !recId.includes('@')) {
+    if ((targetUid && recId === targetUid) || (targetDocId && recId === targetDocId)) {
+      return true;
+    }
+    // If record explicitly references a different known member ID, never match another sibling by email
+    if (allUsers.length > 0) {
+      const ownerById = allUsers.find(u => (u.uid && u.uid === recId) || (u.id && u.id === recId));
+      if (ownerById) {
+        return false;
+      }
+    }
+  }
+
+  const targetEmail = normalizeEmailAddress(targetUser.email || targetUser.userEmail);
+  const recEmail = normalizeEmailAddress(record.userEmail || record.email);
+  const targetName = normalizeMemberName(targetUser.displayName || targetUser.userName);
+  const recName = normalizeMemberName(record.userName || record.displayName);
+
+  // If record has no email at all, check email-in-userId legacy fallback
+  if (!recEmail && recId && recId.includes('@') && normalizeEmailAddress(recId) === targetEmail) {
+    // Handle below under same email rule
+  } else if (!targetEmail || recEmail !== targetEmail) {
+    return false;
+  }
+
+  // Same email: check if multiple members share this email
+  const sameEmailUsers = allUsers.filter(u => normalizeEmailAddress(u.email) === targetEmail);
+  const isSharedEmail = sameEmailUsers.length > 1;
+
+  if (isSharedEmail) {
+    // If record has a non-email userId and targetUser has a different uid/id, reject when target already has an ID
+    if (recId && !recId.includes('@') && (targetUid || targetDocId)) {
+      return false;
+    }
+    // Disambiguate using recorded userName when present
+    if (recName && targetName) {
+      return recName === targetName;
+    }
+    // Legacy email-only record with no userName and no non-email userId: attribute only to primary/first member
+    const targetKey = getMemberIdentifier(targetUser);
+    const firstKey = getMemberIdentifier(sameEmailUsers[0]);
+    return Boolean(targetKey && firstKey && targetKey === firstKey);
+  }
+
+  // Unique email: if record carries an explicit non-email userId that mismatches BOTH uid and docId
+  // and targetUser already has a uid (authenticated), be careful not to steal another doc if userName explicitly mismatches
+  if (recName && targetName && recName !== targetName && recId && !recId.includes('@') && targetUid && recId !== targetUid && targetDocId !== recId) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * Normalizes raw Excel header names so case, spacing, punctuation, or trailing spaces
+ * never cause columns like "Phone Number" or "Date of Joining" to be missed.
+ */
+function normalizeExcelHeaderKey(key: string): string {
+  return String(key || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_.\-/]+/g, ' ');
+}
+
+export function normalizeExcelRow(row: Record<string, any>): Record<string, any> {
+  const map: Record<string, any> = {};
+  if (!row || typeof row !== 'object') return map;
+  Object.keys(row).forEach(k => {
+    const norm = normalizeExcelHeaderKey(k);
+    if (norm && !(norm in map)) {
+      map[norm] = row[k];
+    }
+    const compact = norm.replace(/\s+/g, '');
+    if (compact && !(compact in map)) {
+      map[compact] = row[k];
+    }
+  });
+  return map;
+}
+
+export function getExcelCell(normalizedRow: Record<string, any>, aliases: string[]): any {
+  for (const alias of aliases) {
+    const norm = normalizeExcelHeaderKey(alias);
+    if (norm in normalizedRow && normalizedRow[norm] !== undefined && normalizedRow[norm] !== null && String(normalizedRow[norm]).trim() !== '') {
+      return normalizedRow[norm];
+    }
+    const compact = norm.replace(/\s+/g, '');
+    if (compact in normalizedRow && normalizedRow[compact] !== undefined && normalizedRow[compact] !== null && String(normalizedRow[compact]).trim() !== '') {
+      return normalizedRow[compact];
+    }
+  }
+  return '';
+}
+
+export function formatExcelPhoneValue(raw: any): string {
+  if (raw === undefined || raw === null || raw === '') return '';
+  if (typeof raw === 'number') {
+    if (!isFinite(raw)) return '';
+    return String(Math.trunc(raw));
+  }
+  return String(raw).trim();
+}
+
+export interface LoanDisbursalBreakdown {
+  modeLabel: 'Online' | 'Cash' | 'Cash + Online' | null;
+  isSplit: boolean;
+  cashAmount: number;
+  onlineAmount: number;
+  formattedMode: string;
+  compactBreakdown: string;
+}
+
+export function getLoanDisbursalBreakdown(
+  loan: {
+    amount?: number;
+    approvedAmount?: number;
+    paymentMode?: string | null;
+    paymentMethod?: string | null;
+    disbursalMode?: string | null;
+    cashAmount?: number | null;
+    onlineAmount?: number | null;
+  },
+  inferredMode?: 'Online' | 'Cash' | 'Cash + Online' | null
+): LoanDisbursalBreakdown {
+  const total = Math.max(0, Number(loan.approvedAmount ?? loan.amount ?? 0) || 0);
+  const rawMode = (loan.paymentMode || loan.paymentMethod || loan.disbursalMode || inferredMode || '').trim();
+  const lowerMode = rawMode.toLowerCase();
+
+  const hasExplicitCash = typeof loan.cashAmount === 'number' && !Number.isNaN(loan.cashAmount) && loan.cashAmount > 0;
+  const hasExplicitOnline = typeof loan.onlineAmount === 'number' && !Number.isNaN(loan.onlineAmount) && loan.onlineAmount > 0;
+
+  if (hasExplicitCash && hasExplicitOnline) {
+    const cashAmount = Math.round(Number(loan.cashAmount));
+    const onlineAmount = Math.round(Number(loan.onlineAmount));
+    const compactBreakdown = `Cash ₹${cashAmount.toLocaleString('en-IN')} + Online ₹${onlineAmount.toLocaleString('en-IN')}`;
+    return {
+      modeLabel: 'Cash + Online',
+      isSplit: true,
+      cashAmount,
+      onlineAmount,
+      formattedMode: `Cash + Online (${compactBreakdown})`,
+      compactBreakdown,
+    };
+  }
+
+  if (lowerMode === 'cash' || (hasExplicitCash && !hasExplicitOnline)) {
+    const cashAmount = hasExplicitCash ? Math.round(Number(loan.cashAmount)) : total;
+    return {
+      modeLabel: 'Cash',
+      isSplit: false,
+      cashAmount,
+      onlineAmount: 0,
+      formattedMode: 'Cash',
+      compactBreakdown: '',
+    };
+  }
+
+  if (lowerMode === 'online' || (hasExplicitOnline && !hasExplicitCash)) {
+    const onlineAmount = hasExplicitOnline ? Math.round(Number(loan.onlineAmount)) : total;
+    return {
+      modeLabel: 'Online',
+      isSplit: false,
+      cashAmount: 0,
+      onlineAmount,
+      formattedMode: 'Online',
+      compactBreakdown: '',
+    };
+  }
+
+  if (lowerMode.includes('cash') && lowerMode.includes('online')) {
+    const cashAmount = Math.max(0, Math.round(Number(loan.cashAmount) || 0));
+    const onlineAmount = Math.max(0, Math.round(Number(loan.onlineAmount) || 0));
+    const compactBreakdown =
+      cashAmount > 0 || onlineAmount > 0
+        ? `Cash ₹${cashAmount.toLocaleString('en-IN')} + Online ₹${onlineAmount.toLocaleString('en-IN')}`
+        : '';
+    return {
+      modeLabel: 'Cash + Online',
+      isSplit: true,
+      cashAmount,
+      onlineAmount,
+      formattedMode: compactBreakdown ? `Cash + Online (${compactBreakdown})` : 'Cash + Online',
+      compactBreakdown,
+    };
+  }
+
+  return {
+    modeLabel: null,
+    isSplit: false,
+    cashAmount: 0,
+    onlineAmount: total,
+    formattedMode: '-',
+    compactBreakdown: '',
+  };
+}
+
+export const LIQUID_POOL_CALIBRATION_VERSION = '2026-12-11-cash30875-online12500';
+export const LIQUID_POOL_BASELINE_CASH = 30875;
+export const LIQUID_POOL_BASELINE_ONLINE = 12500;
+
+export interface LiquidPoolCalibration {
+  cashOffset: number;
+  onlineOffset: number;
+  version: string;
+}
+
+export interface FinancialPoolStats {
+  totalSavings: number;
+  totalCollected: number;
+  availableBalance: number;
+  outstandingPrincipal: number;
+  totalInterest: number;
+  totalLoanIssued: number;
+  totalLoanPaid: number;
+  contribCash: number;
+  contribCashCount: number;
+  contribOnline: number;
+  contribOnlineCount: number;
+  loanPrincipalCash: number;
+  loanPrincipalOnline: number;
+  loanInterestCash: number;
+  loanInterestOnline: number;
+  loanRepayCash: number;
+  loanRepayOnline: number;
+  loansDisbursedCash: number;
+  loansDisbursedOnline: number;
+  rawCashBalance: number;
+  rawOnlineBalance: number;
+  cashBalance: number;
+  onlineBalance: number;
+  paidContributionsCount: number;
+  paidLoanPaymentsCount: number;
+  approvedOrPaidLoansCount: number;
+  approvedLoansCount: number;
+}
+
+function resolveRecordYear(record: { year?: any; timestamp?: any }): number {
+  const numYear = Number(record?.year);
+  if (Number.isFinite(numYear) && numYear > 0) return numYear;
+  if (record?.timestamp && typeof record.timestamp.toDate === 'function') {
+    const dt = record.timestamp.toDate();
+    if (dt instanceof Date && !isNaN(dt.getTime())) {
+      return dt.getFullYear();
+    }
+  }
+  return 0;
+}
+
+export function filterValidLoanPayments<T extends { month?: any; year?: any; amount?: any; interest?: any }>(payments: T[]): T[] {
+  return payments.filter(p => {
+    const isApr2026 = Number(p.month) === 4 && Number(p.year) === 2026;
+    const amt = Number(p.amount) || 0;
+    const intr = Number(p.interest) || 0;
+    const total = amt + intr;
+    const isTestPayment = isApr2026 && (total === 20100 || amt === 20100 || amt === 20000);
+    return !isTestPayment;
+  });
+}
+
+export function computeFinancialPoolStats(params: {
+  contributions: Array<{
+    status?: string;
+    year?: any;
+    timestamp?: any;
+    amount?: any;
+    paymentMethod?: string | null;
+    paymentMode?: string | null;
+  }>;
+  loanPayments: Array<{
+    loanId?: string;
+    status?: string;
+    year?: any;
+    timestamp?: any;
+    amount?: any;
+    interest?: any;
+    paymentMethod?: string | null;
+    paymentMode?: string | null;
+  }>;
+  loans: Array<{
+    id?: string;
+    status?: string;
+    amount?: any;
+    approvedAmount?: any;
+    paymentMode?: string | null;
+    paymentMethod?: string | null;
+    disbursalMode?: string | null;
+    cashAmount?: number | null;
+    onlineAmount?: number | null;
+    [key: string]: any;
+  }>;
+  calibration?: LiquidPoolCalibration | null;
+  inferLoanMode?: (loan: any) => 'Online' | 'Cash' | 'Cash + Online' | null;
+}): FinancialPoolStats {
+  const { contributions, loanPayments, loans, calibration, inferLoanMode } = params;
+
+  const paidContributions = contributions.filter(
+    c => c.status === 'paid' && resolveRecordYear(c) >= 2026
+  );
+
+  const approvedOrPaidLoans = loans.filter(
+    l => l.status === 'approved' || l.status === 'paid'
+  );
+  const activeLoanIds = new Set(approvedOrPaidLoans.map(l => l.id).filter(Boolean));
+  const paidLoanPayments = loanPayments.filter(
+    p => p.status === 'paid' && p.loanId && activeLoanIds.has(p.loanId) && resolveRecordYear(p) >= 2026
+  );
+
+  const totalCollected = paidContributions.reduce((acc, c) => acc + (Number(c.amount) || 0), 0);
+  const totalInterest = paidLoanPayments.reduce((acc, p) => acc + (Number(p.interest) || 0), 0);
+  const totalPrincipalPaid = paidLoanPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+
+  const approvedLoans = loans.filter(l => l.status === 'approved');
+  const outstandingPrincipal = approvedLoans.reduce((acc, l) => {
+    const payments = paidLoanPayments.filter(p => p.loanId === l.id);
+    const paidOfThisLoan = payments.reduce((pAcc, p) => pAcc + (Number(p.amount) || 0), 0);
+    const loanPrincipal = Number(l.approvedAmount ?? l.amount ?? 0) || 0;
+    return acc + Math.max(0, loanPrincipal - paidOfThisLoan);
+  }, 0);
+
+  const totalSavings = totalCollected + totalInterest;
+  const availableBalance = Math.max(0, totalSavings - outstandingPrincipal);
+
+  let contribCash = 0;
+  let contribCashCount = 0;
+  let contribOnline = 0;
+  let contribOnlineCount = 0;
+  paidContributions.forEach(c => {
+    const amt = Number(c.amount) || 0;
+    const mode = String(c.paymentMethod || c.paymentMode || 'online').trim().toLowerCase();
+    if (mode === 'cash') {
+      contribCash += amt;
+      contribCashCount += 1;
+    } else {
+      contribOnline += amt;
+      contribOnlineCount += 1;
+    }
+  });
+
+  let loanPrincipalCash = 0;
+  let loanPrincipalOnline = 0;
+  let loanInterestCash = 0;
+  let loanInterestOnline = 0;
+  paidLoanPayments.forEach(p => {
+    const principal = Number(p.amount) || 0;
+    const interest = Number(p.interest) || 0;
+    const mode = String(p.paymentMode || p.paymentMethod || 'Online').trim().toLowerCase();
+    if (mode === 'cash') {
+      loanPrincipalCash += principal;
+      loanInterestCash += interest;
+    } else {
+      loanPrincipalOnline += principal;
+      loanInterestOnline += interest;
+    }
+  });
+
+  const loanRepayCash = loanPrincipalCash + loanInterestCash;
+  const loanRepayOnline = loanPrincipalOnline + loanInterestOnline;
+
+  let loansDisbursedCash = 0;
+  let loansDisbursedOnline = 0;
+  let totalLoanIssued = 0;
+  approvedOrPaidLoans.forEach(l => {
+    const breakdown = getLoanDisbursalBreakdown(l, inferLoanMode ? inferLoanMode(l) : undefined);
+    loansDisbursedCash += breakdown.cashAmount;
+    loansDisbursedOnline += breakdown.onlineAmount;
+    totalLoanIssued += Number(l.approvedAmount ?? l.amount ?? 0) || 0;
+  });
+
+  const rawCashBalance = (contribCash + loanRepayCash) - loansDisbursedCash;
+  const rawOnlineBalance = (contribOnline + loanRepayOnline) - loansDisbursedOnline;
+
+  const cashBalance = calibration
+    ? rawCashBalance + (Number(calibration.cashOffset) || 0)
+    : LIQUID_POOL_BASELINE_CASH;
+  const onlineBalance = calibration
+    ? rawOnlineBalance + (Number(calibration.onlineOffset) || 0)
+    : LIQUID_POOL_BASELINE_ONLINE;
+
+  return {
+    totalSavings,
+    totalCollected,
+    availableBalance,
+    outstandingPrincipal,
+    totalInterest,
+    totalLoanIssued,
+    totalLoanPaid: totalPrincipalPaid,
+    contribCash,
+    contribCashCount,
+    contribOnline,
+    contribOnlineCount,
+    loanPrincipalCash,
+    loanPrincipalOnline,
+    loanInterestCash,
+    loanInterestOnline,
+    loanRepayCash,
+    loanRepayOnline,
+    loansDisbursedCash,
+    loansDisbursedOnline,
+    rawCashBalance,
+    rawOnlineBalance,
+    cashBalance,
+    onlineBalance,
+    paidContributionsCount: paidContributions.length,
+    paidLoanPaymentsCount: paidLoanPayments.length,
+    approvedOrPaidLoansCount: approvedOrPaidLoans.length,
+    approvedLoansCount: approvedLoans.length,
+  };
+}
+

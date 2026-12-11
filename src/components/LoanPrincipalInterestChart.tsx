@@ -5,7 +5,7 @@ import {
   ChevronLeft, ChevronRight, TrendingUp
 } from 'lucide-react';
 import { Loan, LoanPayment, UserProfile } from '../types';
-import { cn, getSafeMemberDisplayName } from '../lib/utils';
+import { cn, getSafeMemberDisplayName, findMemberForRecord, isRecordMatchMember, getMemberIdentifier } from '../lib/utils';
 import { useAppPreferences } from '../lib/i18n';
 
 export interface LoanPrincipalInterestChartProps {
@@ -79,15 +79,12 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
 
   // Helper: Calculate chronological loan sequence number (L#1, L#2) for each member
   const getMemberLoanSequenceNumber = (targetLoan: Loan): number => {
-    const targetUser = allUsers.find(u => 
-      (targetLoan.userId && u.uid === targetLoan.userId) || 
-      (targetLoan.userEmail && u.email && u.email.toLowerCase().trim() === targetLoan.userEmail.toLowerCase().trim())
-    );
+    const targetUser = findMemberForRecord(targetLoan, allUsers);
     const memberLoans = loans.filter(l => 
       (l.status === 'approved' || l.status === 'paid') && (
-        (targetUser && targetUser.uid && l.userId === targetUser.uid) ||
-        (targetLoan.userId && l.userId === targetLoan.userId) ||
-        (targetLoan.userEmail && l.userEmail && l.userEmail.toLowerCase().trim() === targetLoan.userEmail.toLowerCase().trim())
+        targetUser
+          ? isRecordMatchMember(l, targetUser, allUsers)
+          : isRecordMatchMember(l, { userId: targetLoan.userId, email: targetLoan.userEmail, displayName: (targetLoan as any).userName }, allUsers)
       )
     );
 
@@ -157,14 +154,15 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
   const collectionCounts = useMemo(() => {
     const isPaymentBelongingToLoan = (p: LoanPayment, loan: Loan): boolean => {
       if (p.loanId) return p.loanId === loan.id;
-      const isMatchUser = (loan.userId && p.userId === loan.userId) ||
-        (loan.userEmail && p.userEmail && loan.userEmail.toLowerCase().trim() === p.userEmail.toLowerCase().trim());
-      if (isMatchUser) return true;
-      const pEmail = (p.userEmail || '').toLowerCase().trim();
-      const lEmail = (loan.userEmail || '').toLowerCase().trim();
-      const isPraneshP = pEmail.includes('pranesh') || p.userId === 'imp5eagibVcvtfD5qleX4ISC1Nj2';
-      const isPraneshL = lEmail.includes('pranesh') || loan.userId === 'imp5eagibVcvtfD5qleX4ISC1Nj2';
-      return Boolean(isPraneshP && isPraneshL);
+      const pMember = findMemberForRecord(p, allUsers);
+      const lMember = findMemberForRecord(loan, allUsers);
+      if (pMember && lMember) {
+        return getMemberIdentifier(pMember) === getMemberIdentifier(lMember);
+      }
+      if (lMember) {
+        return isRecordMatchMember(p, lMember, allUsers);
+      }
+      return isRecordMatchMember(p, { userId: loan.userId, email: loan.userEmail, displayName: (loan as any).userName }, allUsers);
     };
 
     const activeLoansForCollection = loans.filter(loan => {
@@ -214,7 +212,7 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
       loanPaidCount,
       loanDueCount
     };
-  }, [loans, loanPayments, currentCalMonth, currentCalYear]);
+  }, [loans, loanPayments, allUsers, currentCalMonth, currentCalYear]);
 
   // Helper to determine dropdown status for each active loan member: Paid, Due, or Starts <Month>
   const getLoanMonthStatus = (loan: Loan): { label: string; code: 'paid' | 'due' | 'future' } => {
@@ -281,11 +279,8 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
     const currentMonthStatus = getLoanMonthStatus(currentLoan);
 
     // Member display info
-    const borrower = allUsers.find(u => 
-      (currentLoan.userId && u.uid === currentLoan.userId) || 
-      (currentLoan.userEmail && u.email.toLowerCase() === currentLoan.userEmail.toLowerCase())
-    );
-    const memberName = getSafeMemberDisplayName(borrower || currentLoan.userEmail, borrower?.phoneNumber, borrower?.email);
+    const borrower = findMemberForRecord(currentLoan, allUsers);
+    const memberName = getSafeMemberDisplayName(borrower || (currentLoan as any).userName || currentLoan.userEmail, borrower?.phoneNumber, borrower?.email);
 
     const percentRepaid = sanctionedAmount > 0 
       ? Math.min(100, Math.max(0, (repaidPrincipalAllTime / sanctionedAmount) * 100)) 
@@ -321,11 +316,8 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
     if (!searchFilter.trim()) return activeLoans;
     const term = searchFilter.toLowerCase().trim();
     return activeLoans.filter((l) => {
-      const borrower = allUsers.find(u => 
-        (l.userId && u.uid === l.userId) || 
-        (l.userEmail && u.email.toLowerCase() === l.userEmail.toLowerCase())
-      );
-      const name = getSafeMemberDisplayName(borrower || l.userEmail, borrower?.phoneNumber, borrower?.email).toLowerCase();
+      const borrower = findMemberForRecord(l, allUsers);
+      const name = getSafeMemberDisplayName(borrower || (l as any).userName || l.userEmail, borrower?.phoneNumber, borrower?.email).toLowerCase();
       const status = getLoanMonthStatus(l).label.toLowerCase();
       return name.includes(term) || status.includes(term) || (l.id && l.id.toLowerCase().includes(term));
     });
@@ -534,11 +526,8 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
                       <p className="text-center py-3 text-xs text-slate-400 font-medium">{knText('No matching active loans')}</p>
                     ) : (
                       filteredActiveLoans.map((l) => {
-                        const borrower = allUsers.find(u => 
-                          (l.userId && u.uid === l.userId) || 
-                          (l.userEmail && u.email.toLowerCase() === l.userEmail.toLowerCase())
-                        );
-                        const name = getSafeMemberDisplayName(borrower || l.userEmail, borrower?.phoneNumber, borrower?.email);
+                        const borrower = findMemberForRecord(l, allUsers);
+                        const name = getSafeMemberDisplayName(borrower || (l as any).userName || l.userEmail, borrower?.phoneNumber, borrower?.email);
                         const statusInfo = getLoanMonthStatus(l);
                         const seq = getMemberLoanSequenceNumber(l);
                         const isSelected = stats.loan.id === l.id;

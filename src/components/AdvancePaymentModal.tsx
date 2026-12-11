@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { UserProfile, Loan, LoanPayment, Contribution } from '../types';
-import { cn } from '../lib/utils';
+import { cn, getMemberIdentifier, isRecordMatchMember, normalizeEmailAddress } from '../lib/utils';
 import { useAppPreferences } from '../lib/i18n';
 
 interface AdvancePaymentModalProps {
@@ -117,23 +117,19 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
   // Find target user profile
   const targetUser = useMemo(() => {
     if (!selectedUserId) return null;
-    return allUsers.find(u => 
-      u.uid === selectedUserId || 
-      (u.id && u.id === selectedUserId) || 
-      (u.email && u.email.toLowerCase() === selectedUserId.toLowerCase())
-    ) || null;
+    const byId = allUsers.find(u => u.uid === selectedUserId || (u.id && u.id === selectedUserId));
+    if (byId) return byId;
+    const normSel = normalizeEmailAddress(selectedUserId);
+    return allUsers.find(u => normSel && normalizeEmailAddress(u.email) === normSel) || null;
   }, [allUsers, selectedUserId]);
 
   // Find target user active loan
   const targetLoan = useMemo(() => {
     if (!targetUser) return null;
-    const uid = targetUser.uid || targetUser.id;
-    const email = (targetUser.email || '').toLowerCase().trim();
     return loans.find(l => 
-      l.status === 'approved' && 
-      (l.userId === uid || (l.userEmail && l.userEmail.toLowerCase().trim() === email))
+      l.status === 'approved' && isRecordMatchMember(l, targetUser, allUsers)
     ) || null;
-  }, [loans, targetUser]);
+  }, [loans, targetUser, allUsers]);
 
   // If user has no active loan, fallback stream to 'contribution'
   React.useEffect(() => {
@@ -168,12 +164,9 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
   // Check if target user has paid contribution for a given month/year
   const isContributionPaid = (month: number, year: number): boolean => {
     if (!targetUser) return false;
-    const uid = targetUser.uid || targetUser.id;
-    const email = (targetUser.email || '').toLowerCase().trim();
 
     return contributions.some(c => {
-      const match = c.userId === uid || (c.userEmail && c.userEmail.toLowerCase().trim() === email);
-      if (!match) return false;
+      if (!isRecordMatchMember(c, targetUser, allUsers)) return false;
       const isPaid = c.status === 'paid';
       if (!isPaid) return false;
       if (c.month === month && c.year === year) return true;
@@ -467,11 +460,14 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
                 }}
                 className="w-full py-2.5 px-3 bg-slate-50 hover:bg-slate-100/70 focus:bg-white rounded-xl border border-slate-200 text-slate-900 font-medium text-xs sm:text-sm focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all cursor-pointer"
               >
-                {allUsers.filter(u => u.email?.toLowerCase() !== 'unnati.finance2026@gmail.com').map((u, idx) => (
-                  <option key={`adv-user-opt-${u.uid || u.email || idx}`} value={u.uid || u.email}>
-                    {u.displayName ? knName(u.displayName) : u.email} {u.phoneNumber ? `(${u.phoneNumber})` : ''}
-                  </option>
-                ))}
+                {allUsers.filter(u => u.email?.toLowerCase() !== 'unnati.finance2026@gmail.com').map((u, idx) => {
+                  const val = getMemberIdentifier(u);
+                  return (
+                    <option key={`adv-user-opt-${val || idx}`} value={val}>
+                      {u.displayName ? knName(u.displayName) : u.email} {u.phoneNumber ? `(${u.phoneNumber})` : ''}
+                    </option>
+                  );
+                })}
               </select>
             </div>
           )}
