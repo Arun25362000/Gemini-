@@ -410,9 +410,18 @@ export function findMemberForRecord<T extends MatchableMember>(
         if (nameMatch) return nameMatch;
       }
       // If recId wasn't a matched doc id (e.g. a sibling record without userName), avoid false match if recId belongs elsewhere;
-      // otherwise return first matching member for pure legacy email-only records.
+      // otherwise return the earliest-joined / authenticated matching member for pure legacy email-only records.
       if (!recId || recId.includes('@')) {
-        return emailMatches[0];
+        const sortedMatches = [...emailMatches].sort((a, b) => {
+          const aHasUid = a.uid && !String(a.uid).includes('@') ? 0 : 1;
+          const bHasUid = b.uid && !String(b.uid).includes('@') ? 0 : 1;
+          if (aHasUid !== bHasUid) return aHasUid - bHasUid;
+          const aStart = getMemberContributionStart((a as any).joinDate).startYear;
+          const bStart = getMemberContributionStart((b as any).joinDate).startYear;
+          if (aStart !== bStart) return aStart - bStart;
+          return String((a as any).joinDate || '9999').localeCompare(String((b as any).joinDate || '9999'));
+        });
+        return sortedMatches[0];
       }
     }
   }
@@ -488,9 +497,18 @@ export function isRecordMatchMember(
     if (recName && targetName) {
       return recName === targetName;
     }
-    // Legacy email-only record with no userName and no non-email userId: attribute only to primary/first member
+    // Legacy email-only record with no userName and no non-email userId: attribute only to primary/earliest member
+    const sortedSameEmail = [...sameEmailUsers].sort((a, b) => {
+      const aHasUid = a.uid && !String(a.uid).includes('@') ? 0 : 1;
+      const bHasUid = b.uid && !String(b.uid).includes('@') ? 0 : 1;
+      if (aHasUid !== bHasUid) return aHasUid - bHasUid;
+      const aStart = getMemberContributionStart((a as any).joinDate).startYear;
+      const bStart = getMemberContributionStart((b as any).joinDate).startYear;
+      if (aStart !== bStart) return aStart - bStart;
+      return String((a as any).joinDate || '9999').localeCompare(String((b as any).joinDate || '9999'));
+    });
     const targetKey = getMemberIdentifier(targetUser);
-    const firstKey = getMemberIdentifier(sameEmailUsers[0]);
+    const firstKey = getMemberIdentifier(sortedSameEmail[0]);
     return Boolean(targetKey && firstKey && targetKey === firstKey);
   }
 

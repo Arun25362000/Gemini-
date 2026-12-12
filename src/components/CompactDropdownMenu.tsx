@@ -321,8 +321,10 @@ export const CompactDropdownMenu: React.FC<CompactDropdownMenuProps> = ({
                         await item.onClick();
                       }}
                       className={cn(
-                        'w-full flex items-center justify-between gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors text-left group cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
-                        tone.hoverText
+                        'w-full flex items-center justify-between gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors text-left',
+                        item.disabled
+                          ? 'opacity-45 cursor-not-allowed'
+                          : cn('group cursor-pointer', tone.hoverText)
                       )}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -330,14 +332,19 @@ export const CompactDropdownMenu: React.FC<CompactDropdownMenuProps> = ({
                           <div
                             className={cn(
                               'w-7 h-7 rounded-lg transition-colors flex items-center justify-center shrink-0',
-                              tone.iconBg
+                              item.disabled
+                                ? 'bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500'
+                                : tone.iconBg
                             )}
                           >
                             {item.icon}
                           </div>
                         )}
                         <div className="flex flex-col min-w-0">
-                          <span className="font-bold text-slate-900 dark:text-slate-100 truncate">
+                          <span className={cn(
+                            'font-bold truncate',
+                            item.disabled ? 'text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-slate-100'
+                          )}>
                             {item.label}
                           </span>
                           {item.sublabel && (

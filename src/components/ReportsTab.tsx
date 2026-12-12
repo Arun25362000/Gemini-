@@ -437,13 +437,20 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                 </div>
               )}
 
-              <div className="py-2.5 flex items-center justify-between gap-4">
+              <div className="py-2.5 flex items-baseline justify-between gap-4 flex-wrap">
                 <span className="text-slate-600 dark:text-slate-300 font-medium">
-                  {knText('Registered Members')}
+                  {knText('Eligible Members')}
                 </span>
-                <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white">
-                  {dividendCalculation.totalRegisteredMembers}
-                </span>
+                <div className="text-right">
+                  <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white">
+                    {dividendCalculation.eligibleMembersCount}
+                  </span>
+                  {dividendCalculation.excludedMembersCount > 0 && (
+                    <span className="block text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                      {dividendCalculation.excludedMembersCount} ₹0 {knText('contrib. excluded')} · {dividendCalculation.totalRegisteredMembers} {knText('total')}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="py-2.5 flex items-center justify-between gap-4">
@@ -477,7 +484,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                 disabled={
                   isExportingDividendExcel ||
                   isPrintingDividend ||
-                  dividendCalculation.totalRegisteredMembers === 0
+                  dividendCalculation.eligibleMembersCount === 0
                 }
                 loading={isExportingDividendExcel || isPrintingDividend}
                 title={knText('Export Dividend Payout Report')}

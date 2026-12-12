@@ -3,7 +3,7 @@ import autoTable from 'jspdf-autotable';
 import { format } from 'date-fns';
 import XLSX from 'xlsx-js-style';
 import { UserProfile, Contribution, Loan, LoanPayment } from '../types';
-import { getSafeMemberDisplayName, GURURAJ_PHONE, GURURAJ_EMAIL, GURURAJ_ENGLISH_NAME, getMemberIdentifier, isRecordMatchMember } from './utils';
+import { getSafeMemberDisplayName, GURURAJ_PHONE, GURURAJ_EMAIL, GURURAJ_ENGLISH_NAME, getMemberIdentifier, isRecordMatchMember, getMemberContributionStart } from './utils';
 
 export const SYSTEM_ADMIN_EMAIL = 'unnati.finance2026@gmail.com';
 
@@ -55,10 +55,21 @@ export interface MemberDividendRow {
   status: string;
 }
 
+export interface ExcludedDividendMember {
+  memberId: string;
+  memberName: string;
+  joinDate: string;
+  paidAmountYear: number;
+  reason: string;
+}
+
 export interface DividendCalculationResult {
   targetYear: number | 'all';
   isAllTime: boolean;
   totalRegisteredMembers: number;
+  eligibleMembersCount: number;
+  excludedMembersCount: number;
+  excludedMembers: ExcludedDividendMember[];
   loanInterestEarned: number;
   bankInterest: number;
   totalInterestEarned: number;
@@ -76,9 +87,10 @@ export interface DividendCalculationResult {
 }
 
 /**
- * Calculates the exact dividend distribution for registered members.
+ * Calculates the exact dividend distribution for eligible contributing members.
+ * Newly added / zero-contribution members (paidAmountYear <= 0 for the period) are excluded.
  * Core Formula:
- * Dividend Per Member = Total Interest Earned ÷ Total Registered Members
+ * Dividend Per Member = Net Dividend Pool ÷ Eligible Contributing Members
  * Rounded off using floor to lower Rs 10 for cash disbursement with exact denomination breakdown.
  */
 export function calculateDividendPayout(params: {
@@ -95,11 +107,16 @@ export function calculateDividendPayout(params: {
   const safeBankInterest = Math.max(0, Number(bankInterest) || 0);
   const safeExpenses = Math.max(0, Number(expenses) || 0);
 
-  // 1. Registered Members: all members excluding system robot administrator
+  // 1. Registered Members: all society members excluding system administrator account
   const registeredUsers = allUsers
     .filter(u => {
       const email = (u.email || '').toLowerCase().trim();
-      return email !== SYSTEM_ADMIN_EMAIL.toLowerCase() && !email.includes('unnati.finance2026');
+      const name = (u.displayName || '').toLowerCase().trim();
+      return (
+        email !== SYSTEM_ADMIN_EMAIL.toLowerCase() &&
+        !email.includes('unnati.finance2026') &&
+        name !== 'unnati'
+      );
     })
     .sort((a, b) => {
       const nameA = getSafeMemberDisplayName(a) || a.displayName || a.email || '';
@@ -131,16 +148,7 @@ export function calculateDividendPayout(params: {
   const totalInterestEarned = loanInterestEarned + safeBankInterest;
   const netDividendPool = Math.max(0, totalInterestEarned - safeExpenses);
 
-  // 3. Exact dividend per member calculation & lower Rs 10 rounding (floor)
-  const exactDividendPerMember = totalRegisteredMembers > 0 
-    ? (netDividendPool / totalRegisteredMembers) 
-    : 0;
-
-  // Round off to lower Rs 10 using floor (e.g. 197.92 -> 190) so total payout never exceeds available net dividend pool
-  const dividendPerMember = Math.floor(exactDividendPerMember / 10) * 10;
-  const totalDividendDistributed = dividendPerMember * totalRegisteredMembers;
-
-  // 4. Inflows & loans context for the target year
+  // 3. Inflows & loans context for the target year (evaluated BEFORE dividing pool)
   const relevantContributions = contributions.filter(c => {
     if (c.status !== 'paid') return false;
     if (isAllTime) return true;
@@ -152,10 +160,6 @@ export function calculateDividendPayout(params: {
   });
   const totalSavingsCorpusYear = relevantContributions.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
 
-  const dividendPercentage = totalSavingsCorpusYear > 0
-    ? (totalDividendDistributed / totalSavingsCorpusYear) * 100
-    : 0;
-
   const relevantLoans = loans.filter(l => {
     if (l.status !== 'approved' && l.status !== 'paid') return false;
     if (isAllTime) return true;
@@ -165,13 +169,48 @@ export function calculateDividendPayout(params: {
   });
   const totalSanctionedLoansYear = relevantLoans.reduce((sum, l) => sum + (l.approvedAmount || l.amount || 0), 0);
 
-  // 5. Build member-by-member dividend rows with denominations
-  const members: MemberDividendRow[] = registeredUsers.map((u, idx) => {
-    const uEmail = (u.email || '').toLowerCase().trim();
+  // 4. Concrete Eligibility Check:
+  // Only members with positive paid contributions in the target dividend period qualify.
+  // Newly added members (whose contribution is Rs 0, or whose contribution cycle starts in a future year) are excluded.
+  interface EvaluatedMember {
+    user: UserProfile;
+    memberName: string;
+    email: string;
+    phone: string;
+    paidMonthsCountYear: number;
+    paidAmountYear: number;
+    interestPaidByMemberYear: number;
+  }
 
+  const eligibleEntries: EvaluatedMember[] = [];
+  const excludedMembers: ExcludedDividendMember[] = [];
+
+  registeredUsers.forEach((u) => {
+    const uEmail = (u.email || '').toLowerCase().trim();
     const userContribs = relevantContributions.filter(c => isRecordMatchMember(c, u, allUsers));
     const paidMonthsCountYear = userContribs.length;
     const paidAmountYear = userContribs.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
+
+    const rawName = getSafeMemberDisplayName(u) || u.displayName || uEmail.split('@')[0] || 'Member';
+    const isGururaj = uEmail === GURURAJ_EMAIL || (u.phoneNumber && u.phoneNumber.replace(/\D/g, '').endsWith(GURURAJ_PHONE));
+    const memberName = isGururaj ? GURURAJ_ENGLISH_NAME : rawName;
+    const phone = isGururaj ? GURURAJ_PHONE : (u.phoneNumber || (u as any).phone || 'N/A');
+
+    const { startYear } = getMemberContributionStart(u.joinDate);
+    const startsInFutureYear = !isAllTime && startYear > Number(targetYear);
+
+    if (paidAmountYear <= 0) {
+      excludedMembers.push({
+        memberId: getMemberIdentifier(u),
+        memberName,
+        joinDate: u.joinDate || 'N/A',
+        paidAmountYear: 0,
+        reason: startsInFutureYear
+          ? `New member (starts ${startYear}, ₹0 contribution)`
+          : '₹0 contribution in period'
+      });
+      return;
+    }
 
     const userLoanPayments = relevantLoanPayments.filter(p => {
       const parentLoan = loans.find(l => l.id === p.loanId);
@@ -182,28 +221,52 @@ export function calculateDividendPayout(params: {
     });
     const interestPaidByMemberYear = userLoanPayments.reduce((sum, p) => sum + (p.interest || 0), 0);
 
-    const rawName = getSafeMemberDisplayName(u) || u.displayName || uEmail.split('@')[0] || 'Member';
-    const isGururaj = uEmail === GURURAJ_EMAIL || (u.phoneNumber && u.phoneNumber.replace(/\D/g, '').endsWith(GURURAJ_PHONE));
-    const memberName = isGururaj ? GURURAJ_ENGLISH_NAME : rawName;
-    const phone = isGururaj ? GURURAJ_PHONE : (u.phoneNumber || (u as any).phone || 'N/A');
+    eligibleEntries.push({
+      user: u,
+      memberName,
+      email: u.email || 'N/A',
+      phone,
+      paidMonthsCountYear,
+      paidAmountYear,
+      interestPaidByMemberYear,
+    });
+  });
 
+  const eligibleMembersCount = eligibleEntries.length;
+  const excludedMembersCount = excludedMembers.length;
+
+  // 5. Exact dividend per eligible member calculation & lower Rs 10 rounding (floor)
+  const exactDividendPerMember = eligibleMembersCount > 0 
+    ? (netDividendPool / eligibleMembersCount) 
+    : 0;
+
+  // Round off to lower Rs 10 using floor (e.g. 197.92 -> 190) so total payout never exceeds available net dividend pool
+  const dividendPerMember = Math.floor(exactDividendPerMember / 10) * 10;
+  const totalDividendDistributed = dividendPerMember * eligibleMembersCount;
+
+  const dividendPercentage = totalSavingsCorpusYear > 0
+    ? (totalDividendDistributed / totalSavingsCorpusYear) * 100
+    : 0;
+
+  // 6. Build eligible member-by-member dividend rows with denominations
+  const members: MemberDividendRow[] = eligibleEntries.map((entry, idx) => {
     const denominations = calculateDenominations(dividendPerMember);
 
     return {
       slNo: idx + 1,
-      memberId: getMemberIdentifier(u),
-      memberName,
-      email: u.email || 'N/A',
-      phone,
-      address: u.address || '',
-      joinDate: u.joinDate || 'N/A',
-      paidMonthsCountYear,
-      paidAmountYear,
-      interestPaidByMemberYear,
+      memberId: getMemberIdentifier(entry.user),
+      memberName: entry.memberName,
+      email: entry.email,
+      phone: entry.phone,
+      address: entry.user.address || '',
+      joinDate: entry.user.joinDate || 'N/A',
+      paidMonthsCountYear: entry.paidMonthsCountYear,
+      paidAmountYear: entry.paidAmountYear,
+      interestPaidByMemberYear: entry.interestPaidByMemberYear,
       rawDividendPay: Math.round(exactDividendPerMember * 100) / 100,
       dividendPay: dividendPerMember,
       denominations,
-      status: 'Active Member'
+      status: 'Eligible Member'
     };
   });
 
@@ -220,6 +283,9 @@ export function calculateDividendPayout(params: {
     targetYear,
     isAllTime,
     totalRegisteredMembers,
+    eligibleMembersCount,
+    excludedMembersCount,
+    excludedMembers,
     loanInterestEarned,
     bankInterest: safeBankInterest,
     totalInterestEarned,
@@ -310,7 +376,7 @@ export async function exportDividendPayExcel(
 
   const totalRow = [
     'TOTAL',
-    `${calculation.totalRegisteredMembers} Members`,
+    `${calculation.eligibleMembersCount} Eligible Members`,
     calculation.totalDividendDistributed,
     calculation.totalDenominations.n500,
     calculation.totalDenominations.n200,
@@ -331,12 +397,16 @@ export async function exportDividendPayExcel(
     ? `Net Pool (${interestDetailLabel} - Expenses: ₹${calculation.expenses.toLocaleString('en-IN')} = ₹${calculation.netDividendPool.toLocaleString('en-IN')})`
     : interestDetailLabel;
 
+  const excludedNote = calculation.excludedMembersCount > 0
+    ? ` [${calculation.excludedMembersCount} ₹0-contrib. excluded]`
+    : '';
+
   const formattedDividendPct = Number(calculation.dividendPercentage.toFixed(2));
 
   const aoa: any[][] = [
     ['UNNATI TRUST (R) - DIVIDEND PAY REPORT'],
     [`Period: ${yearLabel} | Generated on: ${exportDateStr}`],
-    [`Formula: ${poolFormulaLabel} ÷ ${calculation.totalRegisteredMembers} Registered Members = ₹${calculation.exactDividendPerMember.toFixed(2)} → Rounded off to lower ₹10: ₹${calculation.dividendPerMember} | Dividend % = ${formattedDividendPct}%`],
+    [`Formula: ${poolFormulaLabel} ÷ ${calculation.eligibleMembersCount} Eligible Members${excludedNote} = ₹${calculation.exactDividendPerMember.toFixed(2)} → Rounded off to lower ₹10: ₹${calculation.dividendPerMember} | Dividend % = ${formattedDividendPct}%`],
     [],
     ['Sl.No', 'MemberName', 'Dividend', '500', '200', '100', '50', '20', '10'],
     ...memberDataRows,
@@ -512,9 +582,12 @@ export function generateDividendPayPdfDoc(calculation: DividendCalculationResult
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
+  const pdfExcludedNote = calculation.excludedMembersCount > 0
+    ? ` (${calculation.excludedMembersCount} ₹0-contrib. excl.)`
+    : '';
   const pdfFormulaLine1 = calculation.expenses > 0
-    ? `Net (Int ₹${calculation.totalInterestEarned.toLocaleString('en-IN')} - Exp ₹${calculation.expenses.toLocaleString('en-IN')} = ₹${calculation.netDividendPool.toLocaleString('en-IN')}) ÷ ${calculation.totalRegisteredMembers} Members = ₹${calculation.exactDividendPerMember.toFixed(2)} → ₹${calculation.dividendPerMember}/member`
-    : `Total Interest (₹${calculation.totalInterestEarned.toLocaleString('en-IN')}) ÷ Registered Members (${calculation.totalRegisteredMembers}) = ₹${calculation.exactDividendPerMember.toFixed(2)} → Lower ₹10: ₹${calculation.dividendPerMember} / member`;
+    ? `Net (Int ₹${calculation.totalInterestEarned.toLocaleString('en-IN')} - Exp ₹${calculation.expenses.toLocaleString('en-IN')} = ₹${calculation.netDividendPool.toLocaleString('en-IN')}) ÷ ${calculation.eligibleMembersCount} Eligible${pdfExcludedNote} = ₹${calculation.exactDividendPerMember.toFixed(2)} → ₹${calculation.dividendPerMember}/member`
+    : `Total Interest (₹${calculation.totalInterestEarned.toLocaleString('en-IN')}) ÷ Eligible Members (${calculation.eligibleMembersCount}${pdfExcludedNote}) = ₹${calculation.exactDividendPerMember.toFixed(2)} → Lower ₹10: ₹${calculation.dividendPerMember} / member`;
   doc.text(pdfFormulaLine1, 58, 32);
 
   doc.setFont('helvetica', 'bold');
@@ -540,7 +613,7 @@ export function generateDividendPayPdfDoc(calculation: DividendCalculationResult
 
   const footData = [[
     'TOTAL',
-    `${calculation.totalRegisteredMembers} Members`,
+    `${calculation.eligibleMembersCount} Eligible Members`,
     `₹${calculation.totalDividendDistributed.toLocaleString('en-IN')}`,
     calculation.totalDenominations.n500.toString(),
     calculation.totalDenominations.n200.toString(),

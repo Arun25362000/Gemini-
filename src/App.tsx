@@ -1442,46 +1442,24 @@ export default function App() {
   const handleAdminLoanAmountChange = (rawAmt: number) => {
     const cleanAmt = Math.max(0, Math.round(Number(rawAmt) || 0));
     setAdminLoanAmount(cleanAmt);
-    if (adminLoanPaymentMode === 'Cash + Online') {
-      const nextCash = Math.min(cleanAmt, Math.max(0, adminLoanCashAmount));
-      setAdminLoanCashAmount(nextCash);
-      setAdminLoanOnlineAmount(Math.max(0, cleanAmt - nextCash));
-    }
   };
 
   const handleAdminLoanPaymentModeChange = (mode: 'Online' | 'Cash' | 'Cash + Online') => {
     setAdminLoanPaymentMode(mode);
     if (mode === 'Cash + Online') {
-      const total = Math.max(0, Math.round(Number(adminLoanAmount) || 0));
-      const availCash = Math.max(0, Math.round(financials.cashBalance || 0));
-      if (total <= 0) {
-        setAdminLoanCashAmount(0);
-        setAdminLoanOnlineAmount(0);
-      } else if (availCash > 0 && availCash < total) {
-        setAdminLoanCashAmount(availCash);
-        setAdminLoanOnlineAmount(total - availCash);
-      } else {
-        const halfCash = Math.floor(total / 2);
-        setAdminLoanCashAmount(halfCash);
-        setAdminLoanOnlineAmount(total - halfCash);
-      }
+      setAdminLoanCashAmount(0);
+      setAdminLoanOnlineAmount(0);
     }
   };
 
   const handleAdminLoanCashChange = (rawCash: number) => {
     const cleanCash = Math.max(0, Math.round(Number(rawCash) || 0));
     setAdminLoanCashAmount(cleanCash);
-    if (adminLoanAmount > 0 && cleanCash <= adminLoanAmount) {
-      setAdminLoanOnlineAmount(adminLoanAmount - cleanCash);
-    }
   };
 
   const handleAdminLoanOnlineChange = (rawOnline: number) => {
     const cleanOnline = Math.max(0, Math.round(Number(rawOnline) || 0));
     setAdminLoanOnlineAmount(cleanOnline);
-    if (adminLoanAmount > 0 && cleanOnline <= adminLoanAmount) {
-      setAdminLoanCashAmount(adminLoanAmount - cleanOnline);
-    }
   };
 
   const addAdminLoan = async () => {
@@ -1521,11 +1499,24 @@ export default function App() {
       }
     }
 
+    const availCashPool = Math.max(0, Math.round(financials.cashBalance || 0));
+    const availOnlinePool = Math.max(0, Math.round(financials.onlineBalance || 0));
+    const totalPoolAvailable = availCashPool + availOnlinePool;
+    if (adminLoanAmount > totalPoolAvailable) {
+      notify('error', `Loan amount (₹${adminLoanAmount.toLocaleString('en-IN')}) exceeds total available pool funds (₹${totalPoolAvailable.toLocaleString('en-IN')}).`);
+      return;
+    }
+    if (finalCashAmt > availCashPool) {
+      notify('error', `Cash amount (₹${finalCashAmt.toLocaleString('en-IN')}) exceeds available Cash Pool (₹${availCashPool.toLocaleString('en-IN')}).`);
+      return;
+    }
+    if (finalOnlineAmt > availOnlinePool) {
+      notify('error', `Online amount (₹${finalOnlineAmt.toLocaleString('en-IN')}) exceeds available Online Pool (₹${availOnlinePool.toLocaleString('en-IN')}).`);
+      return;
+    }
+
     setIsSubmittingAdminLoan(true);
     try {
-      if (adminLoanStatus === 'approved' && financials.availableBalance > 0 && adminLoanAmount > financials.availableBalance) {
-        notify('info', `Note: Loan amount (₹${adminLoanAmount.toLocaleString('en-IN')}) exceeds current available balance (₹${financials.availableBalance.toLocaleString('en-IN')}). Proceeding with sanction.`);
-      }
 
       const cleanLoanDate = loanDate || format(new Date(), 'yyyy-MM-dd');
       const timestampValue = loanDate ? getTimestampFromDateString(loanDate) : serverTimestamp();
@@ -9460,9 +9451,17 @@ ${scheduleHighlights}
 
   const calculateDividends = () => {
     const totalInterestEarned = loanPayments.filter(p => p.status === 'paid').reduce((acc, p) => acc + p.interest, 0);
-    const totalMembers = allUsers.length;
-    if (totalMembers === 0) return 0;
-    return totalInterestEarned / totalMembers;
+    const paidContribs = contributions.filter(c => c.status === 'paid' && (Number(c.amount) || 0) > 0);
+    const eligibleMembers = allUsers.filter(u => {
+      const email = (u.email || '').toLowerCase().trim();
+      const name = (u.displayName || '').toLowerCase().trim();
+      if (email === SYSTEM_ADMIN_EMAIL.toLowerCase() || email.includes('unnati.finance2026') || name === 'unnati') {
+        return false;
+      }
+      return paidContribs.some(c => isRecordMatchMember(c, u, allUsers));
+    });
+    if (eligibleMembers.length === 0) return 0;
+    return totalInterestEarned / eligibleMembers.length;
   };
 
   const settleLoanImmediately = async (loan: Loan) => {
@@ -9606,16 +9605,15 @@ ${scheduleHighlights}
 
   const handleDisbursalModeChange = (mode: 'Online' | 'Cash' | 'Cash + Online') => {
     setSelectedDisbursalMode(mode);
-    if (mode === 'Cash + Online' && approvingLoanForPaymentMode) {
-      const total = Math.max(0, Math.round(Number(approvingLoanForPaymentMode.amount) || 0));
-      const availCash = Math.max(0, Math.round(financials.cashBalance || 0));
-      if (availCash > 0 && availCash < total) {
-        setSelectedDisbursalCashAmount(availCash);
-        setSelectedDisbursalOnlineAmount(total - availCash);
+    if (mode === 'Cash + Online') {
+      const existingCash = Number(approvingLoanForPaymentMode?.cashAmount) || 0;
+      const existingOnline = Number(approvingLoanForPaymentMode?.onlineAmount) || 0;
+      if (existingCash > 0 && existingOnline > 0) {
+        setSelectedDisbursalCashAmount(existingCash);
+        setSelectedDisbursalOnlineAmount(existingOnline);
       } else {
-        const halfCash = Math.floor(total / 2);
-        setSelectedDisbursalCashAmount(halfCash);
-        setSelectedDisbursalOnlineAmount(total - halfCash);
+        setSelectedDisbursalCashAmount(0);
+        setSelectedDisbursalOnlineAmount(0);
       }
     }
   };
@@ -9623,19 +9621,11 @@ ${scheduleHighlights}
   const handleDisbursalCashChange = (rawCash: number) => {
     const cleanCash = Math.max(0, Math.round(Number(rawCash) || 0));
     setSelectedDisbursalCashAmount(cleanCash);
-    const total = approvingLoanForPaymentMode?.amount || 0;
-    if (total > 0 && cleanCash <= total) {
-      setSelectedDisbursalOnlineAmount(total - cleanCash);
-    }
   };
 
   const handleDisbursalOnlineChange = (rawOnline: number) => {
     const cleanOnline = Math.max(0, Math.round(Number(rawOnline) || 0));
     setSelectedDisbursalOnlineAmount(cleanOnline);
-    const total = approvingLoanForPaymentMode?.amount || 0;
-    if (total > 0 && cleanOnline <= total) {
-      setSelectedDisbursalCashAmount(total - cleanOnline);
-    }
   };
 
   const approveLoanWithMode = async () => {
@@ -9660,6 +9650,22 @@ ${scheduleHighlights}
           notify('error', `Cash (₹${finalCashAmt.toLocaleString('en-IN')}) + Online (₹${finalOnlineAmt.toLocaleString('en-IN')}) must equal Loan Amount (₹${loan.amount.toLocaleString('en-IN')}).`);
           return;
         }
+      }
+
+      const availCashPool = Math.max(0, Math.round(financials.cashBalance || 0));
+      const availOnlinePool = Math.max(0, Math.round(financials.onlineBalance || 0));
+      const totalPoolAvailable = availCashPool + availOnlinePool;
+      if (loan.amount > totalPoolAvailable) {
+        notify('error', `Loan amount (₹${loan.amount.toLocaleString('en-IN')}) exceeds total available pool funds (₹${totalPoolAvailable.toLocaleString('en-IN')}).`);
+        return;
+      }
+      if (finalCashAmt > availCashPool) {
+        notify('error', `Cash amount (₹${finalCashAmt.toLocaleString('en-IN')}) exceeds available Cash Pool (₹${availCashPool.toLocaleString('en-IN')}).`);
+        return;
+      }
+      if (finalOnlineAmt > availOnlinePool) {
+        notify('error', `Online amount (₹${finalOnlineAmt.toLocaleString('en-IN')}) exceeds available Online Pool (₹${availOnlinePool.toLocaleString('en-IN')}).`);
+        return;
       }
 
       const formattedModeDisplay = isSplitMode
@@ -12291,45 +12297,94 @@ ${scheduleHighlights}
                   </div>
 
                   {/* Communication Group */}
-                  <div className="px-1.5 py-1 space-y-0.5">
-                    <div className="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-slate-400">
-                      Reminders
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const targetUser = memberActionMenu.member;
-                        setMemberActionMenu(null);
-                        sendWhatsAppReminder(targetUser);
-                      }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 rounded-xl transition-colors cursor-pointer"
-                    >
-                      <div className="w-6 h-6 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 border border-emerald-200/70">
-                        <MessageSquare className="w-3.5 h-3.5" />
+                  {(() => {
+                    const targetUser = memberActionMenu.member;
+                    const targetContribs = contributions.filter(c =>
+                      isContribMatchUser(c, targetUser) && c.year >= 2026
+                    );
+                    const paidThisMonth = targetContribs.some(
+                      c => c.month === currentMonth && c.year === currentYear
+                    );
+                    const isDueThisMonth = isContributionDueForMemberInMonth(targetUser, currentMonth, currentYear);
+                    const canSendMonthlyReminder = !paidThisMonth && isDueThisMonth;
+                    const disabledSublabel = paidThisMonth
+                      ? 'Paid for this month'
+                      : 'Not due this month';
+
+                    return (
+                      <div className="px-1.5 py-1 space-y-0.5">
+                        <div className="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-slate-400">
+                          Reminders
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!canSendMonthlyReminder}
+                          onClick={() => {
+                            if (!canSendMonthlyReminder) return;
+                            setMemberActionMenu(null);
+                            sendWhatsAppReminder(targetUser);
+                          }}
+                          className={cn(
+                            "w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-semibold rounded-xl transition-colors",
+                            canSendMonthlyReminder
+                              ? "text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 cursor-pointer"
+                              : "text-slate-400 opacity-50 cursor-not-allowed"
+                          )}
+                          title={canSendMonthlyReminder ? "Send WhatsApp reminder" : disabledSublabel}
+                        >
+                          <div className={cn(
+                            "w-6 h-6 rounded-lg flex items-center justify-center shrink-0 border",
+                            canSendMonthlyReminder
+                              ? "bg-emerald-50 text-emerald-600 border-emerald-200/70"
+                              : "bg-slate-100 text-slate-400 border-slate-200/70"
+                          )}>
+                            <MessageSquare className="w-3.5 h-3.5" />
+                          </div>
+                          <div className="flex flex-col text-left min-w-0">
+                            <span className={cn("font-bold leading-tight", canSendMonthlyReminder ? "text-slate-900" : "text-slate-500")}>
+                              WhatsApp Reminder
+                            </span>
+                            <span className="text-[10px] text-slate-400 font-normal">
+                              {canSendMonthlyReminder ? 'Open WhatsApp chat' : disabledSublabel}
+                            </span>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!canSendMonthlyReminder}
+                          onClick={() => {
+                            if (!canSendMonthlyReminder) return;
+                            setMemberActionMenu(null);
+                            sendEmailReminder(targetUser);
+                          }}
+                          className={cn(
+                            "w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-semibold rounded-xl transition-colors",
+                            canSendMonthlyReminder
+                              ? "text-slate-700 hover:bg-blue-50 hover:text-blue-700 cursor-pointer"
+                              : "text-slate-400 opacity-50 cursor-not-allowed"
+                          )}
+                          title={canSendMonthlyReminder ? "Send Email reminder" : disabledSublabel}
+                        >
+                          <div className={cn(
+                            "w-6 h-6 rounded-lg flex items-center justify-center shrink-0 border",
+                            canSendMonthlyReminder
+                              ? "bg-blue-50 text-blue-600 border-blue-200/70"
+                              : "bg-slate-100 text-slate-400 border-slate-200/70"
+                          )}>
+                            <Mail className="w-3.5 h-3.5" />
+                          </div>
+                          <div className="flex flex-col text-left min-w-0">
+                            <span className={cn("font-bold leading-tight", canSendMonthlyReminder ? "text-slate-900" : "text-slate-500")}>
+                              Email Reminder
+                            </span>
+                            <span className="text-[10px] text-slate-400 font-normal">
+                              {canSendMonthlyReminder ? 'Send notification email' : disabledSublabel}
+                            </span>
+                          </div>
+                        </button>
                       </div>
-                      <div className="flex flex-col text-left min-w-0">
-                        <span className="font-bold text-slate-900 leading-tight">WhatsApp Reminder</span>
-                        <span className="text-[10px] text-slate-400 font-normal">Open WhatsApp chat</span>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const targetUser = memberActionMenu.member;
-                        setMemberActionMenu(null);
-                        sendEmailReminder(targetUser);
-                      }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-blue-50 hover:text-blue-700 rounded-xl transition-colors cursor-pointer"
-                    >
-                      <div className="w-6 h-6 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 border border-blue-200/70">
-                        <Mail className="w-3.5 h-3.5" />
-                      </div>
-                      <div className="flex flex-col text-left min-w-0">
-                        <span className="font-bold text-slate-900 leading-tight">Email Reminder</span>
-                        <span className="text-[10px] text-slate-400 font-normal">Send notification email</span>
-                      </div>
-                    </button>
-                  </div>
+                    );
+                  })()}
 
                   {/* Management Group */}
                   {isAdmin && (
@@ -14028,8 +14083,14 @@ ${scheduleHighlights}
                                                   {
                                                     id: `desk-repay-wa-${l.id || idx}`,
                                                     label: 'WhatsApp Reminder',
+                                                    sublabel: (isPaidThisMonth || isFullyPaid)
+                                                      ? 'Paid for this month'
+                                                      : isPendingThisMonth
+                                                        ? 'Awaiting approval'
+                                                        : undefined,
                                                     icon: <MessageSquare className="w-3.5 h-3.5" />,
                                                     tone: 'emerald',
+                                                    disabled: isPaidThisMonth || isFullyPaid || isPendingThisMonth,
                                                     hidden: !(l.status !== 'paid' && targetUser && !loanStartsFuture),
                                                     onClick: () =>
                                                       sendLoanWhatsAppReminder(
@@ -14043,11 +14104,17 @@ ${scheduleHighlights}
                                                   {
                                                     id: `desk-repay-email-${l.id || idx}`,
                                                     label: 'Email Reminder',
+                                                    sublabel: (isPaidThisMonth || isFullyPaid)
+                                                      ? 'Paid for this month'
+                                                      : isPendingThisMonth
+                                                        ? 'Awaiting approval'
+                                                        : undefined,
                                                     icon: <Mail className="w-3.5 h-3.5" />,
                                                     tone: 'indigo',
+                                                    disabled: isPaidThisMonth || isFullyPaid || isPendingThisMonth,
                                                     hidden: !(l.status !== 'paid' && targetUser && !loanStartsFuture),
                                                     onClick: () =>
-                                                      sendLoanEmailReminder(targetUser!, currentTotal, format(new Date(), 'MMMM yyyy')),
+                                                      sendLoanEmailReminder(targetUser!, currentTotal, format(new Date(repaymentYear, repaymentMonth - 1, 1), 'MMMM yyyy')),
                                                   },
                                                   {
                                                     id: `desk-repay-settle-${l.id || idx}`,
@@ -14617,9 +14684,15 @@ ${scheduleHighlights}
                                             {
                                               id: `mob-repay-wa-${l.id || idx}`,
                                               label: 'WhatsApp Reminder',
+                                              sublabel: (isPaidThisMonth || isFullyPaid)
+                                                ? 'Paid for this month'
+                                                : isPendingThisMonth
+                                                  ? 'Awaiting approval'
+                                                  : undefined,
                                               icon: <MessageSquare className="w-3.5 h-3.5" />,
                                               tone: 'emerald',
                                               dividerBefore: true,
+                                              disabled: isPaidThisMonth || isFullyPaid || isPendingThisMonth,
                                               hidden: !(l.status !== 'paid' && targetUser && !loanStartsFuture),
                                               onClick: () =>
                                                 sendLoanWhatsAppReminder(
@@ -14633,11 +14706,17 @@ ${scheduleHighlights}
                                             {
                                               id: `mob-repay-email-${l.id || idx}`,
                                               label: 'Email Reminder',
+                                              sublabel: (isPaidThisMonth || isFullyPaid)
+                                                ? 'Paid for this month'
+                                                : isPendingThisMonth
+                                                  ? 'Awaiting approval'
+                                                  : undefined,
                                               icon: <Mail className="w-3.5 h-3.5" />,
                                               tone: 'blue',
+                                              disabled: isPaidThisMonth || isFullyPaid || isPendingThisMonth,
                                               hidden: !(l.status !== 'paid' && targetUser && !loanStartsFuture),
                                               onClick: () =>
-                                                sendLoanEmailReminder(targetUser!, currentTotal, format(new Date(), 'MMMM yyyy')),
+                                                sendLoanEmailReminder(targetUser!, currentTotal, format(new Date(repaymentYear, repaymentMonth - 1, 1), 'MMMM yyyy')),
                                             },
                                             {
                                               id: `mob-repay-settle-${l.id || idx}`,
@@ -20337,52 +20416,79 @@ ${scheduleHighlights}
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block text-xs font-bold text-slate-700">
-                      Loan Amount (₹) <span className="text-rose-500">*</span>
-                    </label>
-                    {financials.availableBalance > 0 && (
-                      <span className="text-[10.5px] font-semibold text-slate-400">
-                        Avail: ₹{financials.availableBalance.toLocaleString('en-IN')}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1.5 mb-1.5 flex-wrap">
-                    {[10000, 25000, 50000, 75000, 100000].map(amt => (
-                      <button
-                        key={`admin-loan-quick-amt-${amt}`}
-                        type="button"
-                        onClick={() => handleAdminLoanAmountChange(amt)}
-                        className={cn(
-                          "flex-1 min-w-[60px] py-1 px-2 rounded-lg text-xs font-bold transition-all border cursor-pointer text-center",
-                          adminLoanAmount === amt 
-                            ? "bg-indigo-600 text-white border-indigo-600 shadow-xs" 
-                            : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                  {(() => {
+                    const availCashPool = Math.max(0, Math.round(financials.cashBalance || 0));
+                    const availOnlinePool = Math.max(0, Math.round(financials.onlineBalance || 0));
+                    const totalPoolAvailable = availCashPool + availOnlinePool;
+                    const cleanLoanAmt = Math.max(0, Math.round(Number(adminLoanAmount) || 0));
+                    const exceedsTotalPool = cleanLoanAmt > totalPoolAvailable;
+                    return (
+                      <>
+                        <div className="flex items-center justify-between mb-1 gap-2 flex-wrap">
+                          <label className="block text-xs font-bold text-slate-700">
+                            Loan Amount (₹) <span className="text-rose-500">*</span>
+                          </label>
+                          <span className={cn(
+                            "text-[11px] font-bold px-2 py-0.5 rounded-md border tabular-nums",
+                            exceedsTotalPool
+                              ? "bg-rose-50 border-rose-200 text-rose-700"
+                              : "bg-emerald-50 border-emerald-200 text-emerald-800"
+                          )}>
+                            Avail Funds: ₹{totalPoolAvailable.toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 mb-1.5 flex-wrap">
+                          {[10000, 25000, 50000, 75000, 100000].map(amt => (
+                            <button
+                              key={`admin-loan-quick-amt-${amt}`}
+                              type="button"
+                              onClick={() => handleAdminLoanAmountChange(amt)}
+                              className={cn(
+                                "flex-1 min-w-[60px] py-1 px-2 rounded-lg text-xs font-bold transition-all border cursor-pointer text-center",
+                                adminLoanAmount === amt 
+                                  ? "bg-indigo-600 text-white border-indigo-600 shadow-xs" 
+                                  : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                              )}
+                            >
+                              {amt >= 100000 ? '₹1 Lakh' : `₹${amt.toLocaleString('en-IN')}`}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="relative">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs">₹</span>
+                          <input 
+                            type="number" 
+                            max={100000}
+                            value={adminLoanAmount || ''}
+                            onChange={(e) => handleAdminLoanAmountChange(Number(e.target.value))}
+                            className={cn(
+                              "w-full py-2 pl-7 pr-3 bg-slate-50 focus:bg-white rounded-xl border text-slate-900 font-bold text-xs sm:text-sm focus:ring-2 outline-none transition-all",
+                              exceedsTotalPool
+                                ? "border-rose-300 focus:ring-rose-500/20 focus:border-rose-500"
+                                : "border-slate-200 focus:ring-indigo-500/20 focus:border-indigo-500"
+                            )}
+                            placeholder="Enter custom amount (up to ₹1,00,000)"
+                          />
+                        </div>
+                        {cleanLoanAmt > 0 && (
+                          <p className="text-[10px] text-slate-500 font-medium mt-1 flex items-center justify-between">
+                            <span>Division: ₹5,000 / month</span>
+                            <span className="font-bold text-indigo-600">
+                              {Math.max(1, Math.ceil(cleanLoanAmt / 5000))} monthly installments
+                            </span>
+                          </p>
                         )}
-                      >
-                        {amt >= 100000 ? '₹1 Lakh' : `₹${amt.toLocaleString('en-IN')}`}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs">₹</span>
-                    <input 
-                      type="number" 
-                      max={100000}
-                      value={adminLoanAmount || ''}
-                      onChange={(e) => handleAdminLoanAmountChange(Number(e.target.value))}
-                      className="w-full py-2 pl-7 pr-3 bg-slate-50 focus:bg-white rounded-xl border border-slate-200 text-slate-900 font-bold text-xs sm:text-sm focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all"
-                      placeholder="Enter custom amount (up to ₹1,00,000)"
-                    />
-                  </div>
-                  {adminLoanAmount > 0 && (
-                    <p className="text-[10px] text-slate-500 font-medium mt-1 flex items-center justify-between">
-                      <span>Division: ₹5,000 / month</span>
-                      <span className="font-bold text-indigo-600">
-                        {Math.max(1, Math.ceil(adminLoanAmount / 5000))} monthly installments
-                      </span>
-                    </p>
-                  )}
+                        {exceedsTotalPool && (
+                          <div className="mt-2 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold flex items-start gap-2">
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-600 mt-0.5" />
+                            <span>
+                              Loan ₹{cleanLoanAmt.toLocaleString('en-IN')} exceeds total available funds (₹{totalPoolAvailable.toLocaleString('en-IN')}: Cash ₹{availCashPool.toLocaleString('en-IN')} + Online ₹{availOnlinePool.toLocaleString('en-IN')}). Please reduce the loan amount.
+                            </span>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
 
                 <div>
@@ -20439,11 +20545,18 @@ ${scheduleHighlights}
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between mb-1">
+                  <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
                     <label className="block text-xs font-bold text-slate-700">Payment Mode</label>
-                    <span className="text-[10px] font-semibold text-slate-400 tabular-nums">
-                      Cash Pool: ₹{Math.round(financials.cashBalance || 0).toLocaleString('en-IN')} · Online: ₹{Math.round(financials.onlineBalance || 0).toLocaleString('en-IN')}
-                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-300/90 text-amber-900 text-[11px] font-bold tabular-nums shadow-2xs">
+                        <Banknote className="w-3 h-3 text-amber-700 shrink-0" />
+                        Cash Pool: ₹{Math.round(financials.cashBalance || 0).toLocaleString('en-IN')}
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-300/90 text-indigo-900 text-[11px] font-bold tabular-nums shadow-2xs">
+                        <Smartphone className="w-3 h-3 text-indigo-700 shrink-0" />
+                        Online: ₹{Math.round(financials.onlineBalance || 0).toLocaleString('en-IN')}
+                      </span>
+                    </div>
                   </div>
                   <div className="grid grid-cols-3 gap-1.5">
                     <button
@@ -20484,77 +20597,110 @@ ${scheduleHighlights}
                     </button>
                   </div>
 
+                  {adminLoanPaymentMode !== 'Cash + Online' && (() => {
+                    const availCashPool = Math.max(0, Math.round(financials.cashBalance || 0));
+                    const availOnlinePool = Math.max(0, Math.round(financials.onlineBalance || 0));
+                    const cleanLoanAmt = Math.max(0, Math.round(Number(adminLoanAmount) || 0));
+                    const cashOverflow = adminLoanPaymentMode === 'Cash' && cleanLoanAmt > availCashPool;
+                    const onlineOverflow = adminLoanPaymentMode === 'Online' && cleanLoanAmt > availOnlinePool;
+                    if (!cashOverflow && !onlineOverflow) return null;
+                    return (
+                      <div className="mt-2 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold flex items-center gap-2">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-600" />
+                        <span>
+                          {cashOverflow
+                            ? `Loan ₹${cleanLoanAmt.toLocaleString('en-IN')} exceeds Cash Pool (₹${availCashPool.toLocaleString('en-IN')}). Reduce amount or use Cash + Online.`
+                            : `Loan ₹${cleanLoanAmt.toLocaleString('en-IN')} exceeds Online Pool (₹${availOnlinePool.toLocaleString('en-IN')}). Reduce amount or use Cash + Online.`}
+                        </span>
+                      </div>
+                    );
+                  })()}
+
                   {adminLoanPaymentMode === 'Cash + Online' && (
-                    <div className="mt-2.5 p-3 rounded-2xl bg-teal-50/60 border border-teal-200/90 space-y-2.5">
+                    <div className="mt-2.5 p-3 rounded-2xl bg-teal-50/70 border border-teal-300/80 space-y-2.5">
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <span className="text-[11px] font-bold text-teal-900">Split Disbursal Breakdown</span>
-                        {financials.cashBalance > 0 && financials.cashBalance < adminLoanAmount && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const availCash = Math.round(financials.cashBalance);
-                              setAdminLoanCashAmount(availCash);
-                              setAdminLoanOnlineAmount(Math.max(0, adminLoanAmount - availCash));
-                            }}
-                            className="text-[10.5px] font-bold text-teal-700 hover:text-teal-900 bg-white hover:bg-teal-50 border border-teal-200 px-2 py-0.5 rounded-lg transition-colors cursor-pointer"
-                          >
-                            Use Cash in Hand (₹{Math.round(financials.cashBalance).toLocaleString('en-IN')})
-                          </button>
-                        )}
                       </div>
 
                       <div className="grid grid-cols-2 gap-2.5">
                         <div>
-                          <label className="flex items-center justify-between text-[11px] font-bold text-amber-800 mb-1">
-                            <span className="flex items-center gap-1"><Banknote className="w-3 h-3" /> Cash (₹)</span>
+                          <label className="flex items-center justify-between text-[11px] font-bold text-amber-900 mb-1">
+                            <span className="flex items-center gap-1"><Banknote className="w-3 h-3 text-amber-700" /> Cash (₹)</span>
                           </label>
                           <div className="relative">
-                            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-amber-600 font-bold text-xs">₹</span>
+                            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-amber-700 font-bold text-xs">₹</span>
                             <input
                               type="number"
                               min={0}
                               max={adminLoanAmount}
                               value={adminLoanCashAmount || ''}
-                              onChange={(e) => handleAdminLoanCashChange(Number(e.target.value))}
-                              className="w-full py-1.5 pl-6 pr-2.5 bg-white rounded-xl border border-amber-200 text-slate-900 font-bold text-xs sm:text-sm focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none tabular-nums"
-                              placeholder="0"
+                              onChange={(e) => handleAdminLoanCashChange(e.target.value === '' ? 0 : Number(e.target.value))}
+                              className="w-full py-1.5 pl-6 pr-2.5 bg-white rounded-xl border border-amber-300 text-slate-900 font-bold text-xs sm:text-sm focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none tabular-nums placeholder:text-slate-400 placeholder:font-normal"
+                              placeholder="Enter cash"
                             />
                           </div>
                         </div>
 
                         <div>
-                          <label className="flex items-center justify-between text-[11px] font-bold text-indigo-800 mb-1">
-                            <span className="flex items-center gap-1"><Zap className="w-3 h-3" /> Online (₹)</span>
+                          <label className="flex items-center justify-between text-[11px] font-bold text-indigo-900 mb-1">
+                            <span className="flex items-center gap-1"><Smartphone className="w-3 h-3 text-indigo-700" /> Online (₹)</span>
                           </label>
                           <div className="relative">
-                            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-indigo-600 font-bold text-xs">₹</span>
+                            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-indigo-700 font-bold text-xs">₹</span>
                             <input
                               type="number"
                               min={0}
                               max={adminLoanAmount}
                               value={adminLoanOnlineAmount || ''}
-                              onChange={(e) => handleAdminLoanOnlineChange(Number(e.target.value))}
-                              className="w-full py-1.5 pl-6 pr-2.5 bg-white rounded-xl border border-indigo-200 text-slate-900 font-bold text-xs sm:text-sm focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none tabular-nums"
-                              placeholder="0"
+                              onChange={(e) => handleAdminLoanOnlineChange(e.target.value === '' ? 0 : Number(e.target.value))}
+                              className="w-full py-1.5 pl-6 pr-2.5 bg-white rounded-xl border border-indigo-300 text-slate-900 font-bold text-xs sm:text-sm focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none tabular-nums placeholder:text-slate-400 placeholder:font-normal"
+                              placeholder="Enter online"
                             />
                           </div>
                         </div>
                       </div>
 
                       {(() => {
-                        const splitSum = (Number(adminLoanCashAmount) || 0) + (Number(adminLoanOnlineAmount) || 0);
-                        const isBalanced = splitSum === adminLoanAmount && adminLoanCashAmount > 0 && adminLoanOnlineAmount > 0;
+                        const availCashPool = Math.max(0, Math.round(financials.cashBalance || 0));
+                        const availOnlinePool = Math.max(0, Math.round(financials.onlineBalance || 0));
+                        const totalPoolAvailable = availCashPool + availOnlinePool;
+                        const cleanCash = Math.max(0, Math.round(Number(adminLoanCashAmount) || 0));
+                        const cleanOnline = Math.max(0, Math.round(Number(adminLoanOnlineAmount) || 0));
+                        const splitSum = cleanCash + cleanOnline;
+                        const remainingToSplit = Math.max(0, adminLoanAmount - splitSum);
+                        const exceedsTotalPool = adminLoanAmount > totalPoolAvailable;
+                        const cashOverflow = cleanCash > availCashPool;
+                        const onlineOverflow = cleanOnline > availOnlinePool;
+                        const hasOverflow = exceedsTotalPool || cashOverflow || onlineOverflow;
+                        const isBalanced = splitSum === adminLoanAmount && cleanCash > 0 && cleanOnline > 0 && !hasOverflow;
+                        const isEmptyBoth = cleanCash <= 0 && cleanOnline <= 0;
                         return (
                           <div className={cn(
                             "flex items-center justify-between text-[11px] font-semibold px-2.5 py-1.5 rounded-xl border",
                             isBalanced
                               ? "bg-emerald-50/90 border-emerald-200 text-emerald-800"
-                              : "bg-rose-50/90 border-rose-200 text-rose-700"
+                              : hasOverflow || splitSum > adminLoanAmount
+                              ? "bg-rose-50/90 border-rose-200 text-rose-700"
+                              : isEmptyBoth
+                              ? "bg-slate-50 border-slate-200 text-slate-700"
+                              : "bg-amber-50 border-amber-200 text-amber-900"
                           )}>
                             <span>
-                              {isBalanced
-                                ? `Split matched: ₹${adminLoanCashAmount.toLocaleString('en-IN')} Cash + ₹${adminLoanOnlineAmount.toLocaleString('en-IN')} Online`
-                                : adminLoanCashAmount <= 0 || adminLoanOnlineAmount <= 0
+                              {exceedsTotalPool
+                                ? `Loan ₹${adminLoanAmount.toLocaleString('en-IN')} exceeds total pool funds (₹${totalPoolAvailable.toLocaleString('en-IN')})`
+                                : cashOverflow && onlineOverflow
+                                ? `Cash (₹${cleanCash.toLocaleString('en-IN')}) & Online (₹${cleanOnline.toLocaleString('en-IN')}) exceed pool limits`
+                                : cashOverflow
+                                ? `Cash ₹${cleanCash.toLocaleString('en-IN')} exceeds Cash Pool (₹${availCashPool.toLocaleString('en-IN')})`
+                                : onlineOverflow
+                                ? `Online ₹${cleanOnline.toLocaleString('en-IN')} exceeds Online Pool (₹${availOnlinePool.toLocaleString('en-IN')})`
+                                : isBalanced
+                                ? `Split matched: ₹${cleanCash.toLocaleString('en-IN')} Cash + ₹${cleanOnline.toLocaleString('en-IN')} Online`
+                                : isEmptyBoth
+                                ? `Enter both Cash and Online amounts (Total: ₹${adminLoanAmount.toLocaleString('en-IN')})`
+                                : splitSum < adminLoanAmount
+                                ? `Remaining to allocate: ₹${remainingToSplit.toLocaleString('en-IN')}`
+                                : cleanCash <= 0 || cleanOnline <= 0
                                 ? 'Both Cash and Online amounts must be > ₹0'
                                 : `Total ₹${splitSum.toLocaleString('en-IN')} ≠ Loan ₹${adminLoanAmount.toLocaleString('en-IN')}`}
                             </span>
@@ -20589,20 +20735,40 @@ ${scheduleHighlights}
                 >
                   Cancel
                 </button>
-                <button 
-                  type="button"
-                  disabled={isSubmittingAdminLoan || !selectedLoanUserId}
-                  onClick={addAdminLoan}
-                  className="py-2.5 px-5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-xs sm:text-sm transition-all shadow-md shadow-indigo-100 active:scale-95 disabled:opacity-50 disabled:scale-100 disabled:pointer-events-none flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  {isSubmittingAdminLoan ? (
-                    <>
-                      <Clock className="w-4 h-4 animate-spin" /> Recording...
-                    </>
-                  ) : (
-                    'Record Loan'
-                  )}
-                </button>
+                {(() => {
+                  const availCashPool = Math.max(0, Math.round(financials.cashBalance || 0));
+                  const availOnlinePool = Math.max(0, Math.round(financials.onlineBalance || 0));
+                  const totalPoolAvailable = availCashPool + availOnlinePool;
+                  const cleanLoanAmt = Math.max(0, Math.round(Number(adminLoanAmount) || 0));
+                  const cleanCashInput = Math.max(0, Math.round(Number(adminLoanCashAmount) || 0));
+                  const cleanOnlineInput = Math.max(0, Math.round(Number(adminLoanOnlineAmount) || 0));
+                  const effCash = adminLoanPaymentMode === 'Cash + Online' ? cleanCashInput : adminLoanPaymentMode === 'Cash' ? cleanLoanAmt : 0;
+                  const effOnline = adminLoanPaymentMode === 'Cash + Online' ? cleanOnlineInput : adminLoanPaymentMode === 'Online' ? cleanLoanAmt : 0;
+                  const isSplitValid = adminLoanPaymentMode !== 'Cash + Online' || (
+                    cleanCashInput > 0 &&
+                    cleanOnlineInput > 0 &&
+                    cleanCashInput + cleanOnlineInput === cleanLoanAmt
+                  );
+                  const isPoolValid = cleanLoanAmt <= totalPoolAvailable && effCash <= availCashPool && effOnline <= availOnlinePool;
+                  const canRecordAdminLoan = Boolean(selectedLoanUserId) && cleanLoanAmt > 0 && isSplitValid && isPoolValid;
+
+                  return (
+                    <button 
+                      type="button"
+                      disabled={isSubmittingAdminLoan || !canRecordAdminLoan}
+                      onClick={addAdminLoan}
+                      className="py-2.5 px-5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-xs sm:text-sm transition-all shadow-md shadow-indigo-100 active:scale-95 disabled:opacity-50 disabled:scale-100 disabled:pointer-events-none flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      {isSubmittingAdminLoan ? (
+                        <>
+                          <Clock className="w-4 h-4 animate-spin" /> Recording...
+                        </>
+                      ) : (
+                        'Record Loan'
+                      )}
+                    </button>
+                  );
+                })()}
               </div>
             </motion.div>
           </div>
@@ -24252,9 +24418,16 @@ ${scheduleHighlights}
               <p className="text-xs sm:text-sm text-slate-500 text-center mb-2">
                 Select payment mode for <span className="font-bold text-slate-800">₹{approvingLoanForPaymentMode.amount.toLocaleString('en-IN')}</span> disbursal.
               </p>
-              <p className="text-[11px] text-slate-400 text-center font-semibold mb-5 tabular-nums">
-                Cash Pool: ₹{Math.round(financials.cashBalance || 0).toLocaleString('en-IN')} · Online: ₹{Math.round(financials.onlineBalance || 0).toLocaleString('en-IN')}
-              </p>
+              <div className="flex items-center justify-center gap-2 mb-5 flex-wrap">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300/90 text-amber-900 text-xs font-bold tabular-nums shadow-2xs">
+                  <Banknote className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                  Cash Pool: ₹{Math.round(financials.cashBalance || 0).toLocaleString('en-IN')}
+                </span>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-300/90 text-indigo-900 text-xs font-bold tabular-nums shadow-2xs">
+                  <Smartphone className="w-3.5 h-3.5 text-indigo-700 shrink-0" />
+                  Online: ₹{Math.round(financials.onlineBalance || 0).toLocaleString('en-IN')}
+                </span>
+              </div>
               
               <div className="grid grid-cols-3 gap-2.5 mb-5">
                 <button 
@@ -24315,63 +24488,99 @@ ${scheduleHighlights}
                 </button>
               </div>
 
+              {(() => {
+                const availCashPool = Math.max(0, Math.round(financials.cashBalance || 0));
+                const availOnlinePool = Math.max(0, Math.round(financials.onlineBalance || 0));
+                const totalPoolAvailable = availCashPool + availOnlinePool;
+                const loanAmt = Math.max(0, Math.round(Number(approvingLoanForPaymentMode.amount) || 0));
+                const exceedsTotalPool = loanAmt > totalPoolAvailable;
+                const cashOverflow = selectedDisbursalMode === 'Cash' && loanAmt > availCashPool;
+                const onlineOverflow = selectedDisbursalMode === 'Online' && loanAmt > availOnlinePool;
+                if (!exceedsTotalPool && (selectedDisbursalMode === 'Cash + Online' || (!cashOverflow && !onlineOverflow))) {
+                  return null;
+                }
+                return (
+                  <div className="mb-4 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold flex items-start gap-2">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-600 mt-0.5" />
+                    <span>
+                      {exceedsTotalPool
+                        ? `Loan ₹${loanAmt.toLocaleString('en-IN')} exceeds total available funds (₹${totalPoolAvailable.toLocaleString('en-IN')}: Cash ₹${availCashPool.toLocaleString('en-IN')} + Online ₹${availOnlinePool.toLocaleString('en-IN')}).`
+                        : cashOverflow
+                        ? `Loan ₹${loanAmt.toLocaleString('en-IN')} exceeds Cash Pool (₹${availCashPool.toLocaleString('en-IN')}). Use Cash + Online.`
+                        : `Loan ₹${loanAmt.toLocaleString('en-IN')} exceeds Online Pool (₹${availOnlinePool.toLocaleString('en-IN')}). Use Cash + Online.`}
+                    </span>
+                  </div>
+                );
+              })()}
+
               {selectedDisbursalMode === 'Cash + Online' && (
-                <div className="mb-5 p-3.5 rounded-2xl bg-teal-50/70 border border-teal-200 space-y-2.5">
+                <div className="mb-5 p-3.5 rounded-2xl bg-teal-50/70 border border-teal-300/80 space-y-2.5">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="text-xs font-bold text-teal-900">Split Amounts</span>
-                    {financials.cashBalance > 0 && financials.cashBalance < approvingLoanForPaymentMode.amount && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const availCash = Math.round(financials.cashBalance);
-                          setSelectedDisbursalCashAmount(availCash);
-                          setSelectedDisbursalOnlineAmount(Math.max(0, approvingLoanForPaymentMode.amount - availCash));
-                        }}
-                        className="text-[10.5px] font-bold text-teal-700 hover:text-teal-900 bg-white border border-teal-200 px-2 py-0.5 rounded-lg cursor-pointer"
-                      >
-                        Use Cash in Hand (₹{Math.round(financials.cashBalance).toLocaleString('en-IN')})
-                      </button>
-                    )}
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <label className="block text-[11px] font-bold text-amber-800 mb-1">Cash (₹)</label>
+                      <label className="block text-[11px] font-bold text-amber-900 mb-1">Cash (₹)</label>
                       <input
                         type="number"
                         min={0}
                         max={approvingLoanForPaymentMode.amount}
                         value={selectedDisbursalCashAmount || ''}
-                        onChange={(e) => handleDisbursalCashChange(Number(e.target.value))}
-                        className="w-full py-2 px-3 bg-white rounded-xl border border-amber-200 text-slate-900 font-bold text-xs sm:text-sm outline-none focus:border-amber-500 tabular-nums"
-                        placeholder="0"
+                        onChange={(e) => handleDisbursalCashChange(e.target.value === '' ? 0 : Number(e.target.value))}
+                        className="w-full py-2 px-3 bg-white rounded-xl border border-amber-300 text-slate-900 font-bold text-xs sm:text-sm outline-none focus:border-amber-500 tabular-nums placeholder:text-slate-400 placeholder:font-normal"
+                        placeholder="Enter cash"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-indigo-800 mb-1">Online (₹)</label>
+                      <label className="block text-[11px] font-bold text-indigo-900 mb-1">Online (₹)</label>
                       <input
                         type="number"
                         min={0}
                         max={approvingLoanForPaymentMode.amount}
                         value={selectedDisbursalOnlineAmount || ''}
-                        onChange={(e) => handleDisbursalOnlineChange(Number(e.target.value))}
-                        className="w-full py-2 px-3 bg-white rounded-xl border border-indigo-200 text-slate-900 font-bold text-xs sm:text-sm outline-none focus:border-indigo-500 tabular-nums"
-                        placeholder="0"
+                        onChange={(e) => handleDisbursalOnlineChange(e.target.value === '' ? 0 : Number(e.target.value))}
+                        className="w-full py-2 px-3 bg-white rounded-xl border border-indigo-300 text-slate-900 font-bold text-xs sm:text-sm outline-none focus:border-indigo-500 tabular-nums placeholder:text-slate-400 placeholder:font-normal"
+                        placeholder="Enter online"
                       />
                     </div>
                   </div>
                   {(() => {
                     const total = approvingLoanForPaymentMode.amount;
-                    const splitSum = (Number(selectedDisbursalCashAmount) || 0) + (Number(selectedDisbursalOnlineAmount) || 0);
-                    const isBalanced = splitSum === total && selectedDisbursalCashAmount > 0 && selectedDisbursalOnlineAmount > 0;
+                    const availCashPool = Math.max(0, Math.round(financials.cashBalance || 0));
+                    const availOnlinePool = Math.max(0, Math.round(financials.onlineBalance || 0));
+                    const totalPoolAvailable = availCashPool + availOnlinePool;
+                    const cleanCash = Math.max(0, Math.round(Number(selectedDisbursalCashAmount) || 0));
+                    const cleanOnline = Math.max(0, Math.round(Number(selectedDisbursalOnlineAmount) || 0));
+                    const splitSum = cleanCash + cleanOnline;
+                    const exceedsTotalPool = total > totalPoolAvailable;
+                    const cashOverflow = cleanCash > availCashPool;
+                    const onlineOverflow = cleanOnline > availOnlinePool;
+                    const hasOverflow = exceedsTotalPool || cashOverflow || onlineOverflow;
+                    const isBalanced = splitSum === total && cleanCash > 0 && cleanOnline > 0 && !hasOverflow;
+                    const isEmptyBoth = cleanCash <= 0 && cleanOnline <= 0;
                     return (
                       <p className={cn(
                         "text-[11px] font-semibold px-2.5 py-1.5 rounded-xl border",
                         isBalanced
                           ? "bg-emerald-50 border-emerald-200 text-emerald-800"
-                          : "bg-rose-50 border-rose-200 text-rose-700"
+                          : hasOverflow || splitSum > total
+                          ? "bg-rose-50 border-rose-200 text-rose-700"
+                          : isEmptyBoth
+                          ? "bg-slate-50 border-slate-200 text-slate-700"
+                          : "bg-amber-50 border-amber-200 text-amber-900"
                       )}>
-                        {isBalanced
-                          ? `Split matched: ₹${selectedDisbursalCashAmount.toLocaleString('en-IN')} Cash + ₹${selectedDisbursalOnlineAmount.toLocaleString('en-IN')} Online`
+                        {exceedsTotalPool
+                          ? `Loan ₹${total.toLocaleString('en-IN')} exceeds total pool funds (₹${totalPoolAvailable.toLocaleString('en-IN')})`
+                          : cashOverflow && onlineOverflow
+                          ? `Cash (₹${cleanCash.toLocaleString('en-IN')}) & Online (₹${cleanOnline.toLocaleString('en-IN')}) exceed pool limits`
+                          : cashOverflow
+                          ? `Cash ₹${cleanCash.toLocaleString('en-IN')} exceeds Cash Pool (₹${availCashPool.toLocaleString('en-IN')})`
+                          : onlineOverflow
+                          ? `Online ₹${cleanOnline.toLocaleString('en-IN')} exceeds Online Pool (₹${availOnlinePool.toLocaleString('en-IN')})`
+                          : isBalanced
+                          ? `Split matched: ₹${cleanCash.toLocaleString('en-IN')} Cash + ₹${cleanOnline.toLocaleString('en-IN')} Online`
+                          : isEmptyBoth
+                          ? `Enter both Cash and Online amounts (Total: ₹${total.toLocaleString('en-IN')})`
                           : `Must split across Cash (> ₹0) + Online (> ₹0) = ₹${total.toLocaleString('en-IN')}`}
                       </p>
                     );
@@ -24387,13 +24596,31 @@ ${scheduleHighlights}
                 >
                   Cancel
                 </button>
-                <button 
-                  type="button"
-                  onClick={approveLoanWithMode}
-                  className="flex-1 py-3.5 bg-indigo-600 text-white font-bold rounded-2xl hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100 cursor-pointer"
-                >
-                  Save
-                </button>
+                {(() => {
+                  const availCashPool = Math.max(0, Math.round(financials.cashBalance || 0));
+                  const availOnlinePool = Math.max(0, Math.round(financials.onlineBalance || 0));
+                  const totalPoolAvailable = availCashPool + availOnlinePool;
+                  const loanAmt = Math.max(0, Math.round(Number(approvingLoanForPaymentMode.amount) || 0));
+                  const cleanCash = Math.max(0, Math.round(Number(selectedDisbursalCashAmount) || 0));
+                  const cleanOnline = Math.max(0, Math.round(Number(selectedDisbursalOnlineAmount) || 0));
+                  const effCash = selectedDisbursalMode === 'Cash + Online' ? cleanCash : selectedDisbursalMode === 'Cash' ? loanAmt : 0;
+                  const effOnline = selectedDisbursalMode === 'Cash + Online' ? cleanOnline : selectedDisbursalMode === 'Online' ? loanAmt : 0;
+                  const isSplitValid = selectedDisbursalMode !== 'Cash + Online' || (
+                    cleanCash > 0 && cleanOnline > 0 && cleanCash + cleanOnline === loanAmt
+                  );
+                  const isPoolValid = loanAmt <= totalPoolAvailable && effCash <= availCashPool && effOnline <= availOnlinePool;
+                  const canSaveDisbursal = loanAmt > 0 && isSplitValid && isPoolValid;
+                  return (
+                    <button 
+                      type="button"
+                      disabled={!canSaveDisbursal}
+                      onClick={approveLoanWithMode}
+                      className="flex-1 py-3.5 bg-indigo-600 text-white font-bold rounded-2xl hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100 disabled:opacity-50 disabled:pointer-events-none cursor-pointer"
+                    >
+                      Save
+                    </button>
+                  );
+                })()}
               </div>
             </motion.div>
           </div>
