@@ -4468,7 +4468,7 @@ export default function App() {
       });
       
       const data = await response.json();
-      const message = data.message || data.error || (response.ok ? "Full backup report sent successfully to jpvenu2000@gmail.com!" : "Failed to send report");
+      const message = data.message || data.error || (response.ok ? "Full backup report sent successfully to jpvenu2000@gmail.com and arun2102000@gmail.com!" : "Failed to send report");
       notify(response.ok ? 'success' : 'error', message);
     } catch (err: any) {
       notify('error', "Failed to send full backup report: " + err.message);
@@ -10721,12 +10721,12 @@ ${scheduleHighlights}
               )}
             </motion.div>
             </div>
-            <footer className="w-full max-w-6xl mx-auto px-0 sm:px-2 pt-4 pb-8 text-center">
+            <footer className="w-full max-w-6xl mx-auto px-0 sm:px-2 pt-3 pb-5 text-center">
               <FaqFooterSection />
-              <p className="text-sm text-slate-400">
+              <p className="text-xs text-slate-400">
                 {t('footerRule')}
               </p>
-              <p className="text-xs text-slate-400 mt-2">
+              <p className="text-[11px] text-slate-400 mt-1">
                 &copy; {new Date().getFullYear()} {t('footerRights')}
               </p>
             </footer>
@@ -19697,7 +19697,7 @@ ${scheduleHighlights}
           </div>
         )}
 
-        <footer className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-12 text-center">
+        <footer className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-6 text-center">
           <FaqFooterSection
             senderName={profile?.displayName || user?.displayName || undefined}
             senderEmail={profile?.email || user?.email || undefined}
@@ -19720,10 +19720,10 @@ ${scheduleHighlights}
               return savedCount > 0;
             }}
           />
-          <p className="text-sm text-slate-400">
+          <p className="text-xs text-slate-400">
             {t('footerRule')}
           </p>
-          <p className="text-xs text-slate-400 mt-2">
+          <p className="text-[11px] text-slate-400 mt-1">
             &copy; {new Date().getFullYear()} {t('footerRights')}
           </p>
         </footer>

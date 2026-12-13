@@ -257,7 +257,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
       variant="blue"
       size={size}
       align={align}
-      menuWidthClass="w-64"
+      menuWidthClass="w-72"
       disabled={isSendingReport || isTriggeringReminders}
       loading={isSendingReport}
       title={knText('Balance Sheet, Master Report & Send Backup')}
@@ -282,7 +282,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
           id: 'audit-send-backup',
           label: knText('Send Backup'),
           sublabel: isSmtpConfigured
-            ? 'Email · jpvenu2000@gmail.com'
+            ? 'Email · jpvenu2000@gmail.com, arun2102000@gmail.com'
             : knText('SMTP configuration required'),
           icon: <Mail className="w-3.5 h-3.5" />,
           tone: 'amber',

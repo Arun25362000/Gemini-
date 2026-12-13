@@ -348,7 +348,7 @@ export const CompactDropdownMenu: React.FC<CompactDropdownMenuProps> = ({
                             {item.label}
                           </span>
                           {item.sublabel && (
-                            <span className="text-[10px] text-slate-400 dark:text-slate-400 font-normal truncate">
+                            <span className="text-[10px] text-slate-400 dark:text-slate-400 font-normal leading-tight break-words">
                               {item.sublabel}
                             </span>
                           )}

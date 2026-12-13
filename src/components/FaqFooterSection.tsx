@@ -398,8 +398,8 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
   };
 
   return (
-    <div className="mb-4">
-      <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-5">
+    <div className="mb-2.5">
+      <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-3">
         <button
           type="button"
           aria-expanded={isFaqSectionOpen}
@@ -407,17 +407,17 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
           onClick={() =>
             setActiveFooterSection((prev) => (prev === 'faq' ? null : 'faq'))
           }
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-sm font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 underline underline-offset-4 decoration-indigo-300 dark:decoration-indigo-500/60 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          className="inline-flex items-center gap-1 px-2 py-1 text-xs sm:text-[13px] font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 underline underline-offset-4 decoration-indigo-300 dark:decoration-indigo-500/60 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
         >
           <span>{isKn ? 'FAQ (ಪ್ರಶ್ನೋತ್ತರ)' : 'FAQ'}</span>
           <ChevronDown
-            className={`w-3.5 h-3.5 transition-transform duration-150 ${
+            className={`w-3 h-3 transition-transform duration-150 ${
               isFaqSectionOpen ? 'rotate-180' : ''
             }`}
           />
         </button>
 
-        <span aria-hidden="true" className="text-slate-300 dark:text-slate-600 select-none">
+        <span aria-hidden="true" className="text-slate-300 dark:text-slate-600 select-none text-xs">
           ·
         </span>
 
@@ -428,17 +428,17 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
           onClick={() =>
             setActiveFooterSection((prev) => (prev === 'about' ? null : 'about'))
           }
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-sm font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 underline underline-offset-4 decoration-indigo-300 dark:decoration-indigo-500/60 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          className="inline-flex items-center gap-1 px-2 py-1 text-xs sm:text-[13px] font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 underline underline-offset-4 decoration-indigo-300 dark:decoration-indigo-500/60 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
         >
           <span>{isKn ? 'ನಮ್ಮ ಬಗ್ಗೆ' : 'About'}</span>
           <ChevronDown
-            className={`w-3.5 h-3.5 transition-transform duration-150 ${
+            className={`w-3 h-3 transition-transform duration-150 ${
               isAboutSectionOpen ? 'rotate-180' : ''
             }`}
           />
         </button>
 
-        <span aria-hidden="true" className="text-slate-300 dark:text-slate-600 select-none">
+        <span aria-hidden="true" className="text-slate-300 dark:text-slate-600 select-none text-xs">
           ·
         </span>
 
@@ -449,17 +449,17 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
           onClick={() =>
             setActiveFooterSection((prev) => (prev === 'developers' ? null : 'developers'))
           }
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-sm font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 underline underline-offset-4 decoration-indigo-300 dark:decoration-indigo-500/60 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          className="inline-flex items-center gap-1 px-2 py-1 text-xs sm:text-[13px] font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 underline underline-offset-4 decoration-indigo-300 dark:decoration-indigo-500/60 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
         >
           <span>{isKn ? 'ಸಂಪರ್ಕಿಸಿ' : 'Contact'}</span>
           <ChevronDown
-            className={`w-3.5 h-3.5 transition-transform duration-150 ${
+            className={`w-3 h-3 transition-transform duration-150 ${
               isDevelopersSectionOpen ? 'rotate-180' : ''
             }`}
           />
         </button>
 
-        <span aria-hidden="true" className="text-slate-300 dark:text-slate-600 select-none">
+        <span aria-hidden="true" className="text-slate-300 dark:text-slate-600 select-none text-xs">
           ·
         </span>
 
@@ -470,17 +470,17 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
           onClick={() =>
             setActiveFooterSection((prev) => (prev === 'terms' ? null : 'terms'))
           }
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-sm font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 underline underline-offset-4 decoration-indigo-300 dark:decoration-indigo-500/60 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          className="inline-flex items-center gap-1 px-2 py-1 text-xs sm:text-[13px] font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 underline underline-offset-4 decoration-indigo-300 dark:decoration-indigo-500/60 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
         >
           <span>{isKn ? 'ನಿಯಮಗಳು' : 'Terms'}</span>
           <ChevronDown
-            className={`w-3.5 h-3.5 transition-transform duration-150 ${
+            className={`w-3 h-3 transition-transform duration-150 ${
               isTermsSectionOpen ? 'rotate-180' : ''
             }`}
           />
         </button>
 
-        <span aria-hidden="true" className="text-slate-300 dark:text-slate-600 select-none">
+        <span aria-hidden="true" className="text-slate-300 dark:text-slate-600 select-none text-xs">
           ·
         </span>
 
@@ -492,11 +492,11 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
             setFeedbackStatus(null);
             setActiveFooterSection((prev) => (prev === 'feedback' ? null : 'feedback'));
           }}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-sm font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 underline underline-offset-4 decoration-indigo-300 dark:decoration-indigo-500/60 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          className="inline-flex items-center gap-1 px-2 py-1 text-xs sm:text-[13px] font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 underline underline-offset-4 decoration-indigo-300 dark:decoration-indigo-500/60 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
         >
           <span>{isKn ? 'ಪ್ರತಿಕ್ರಿಯೆ' : 'Feedback'}</span>
           <ChevronDown
-            className={`w-3.5 h-3.5 transition-transform duration-150 ${
+            className={`w-3 h-3 transition-transform duration-150 ${
               isFeedbackSectionOpen ? 'rotate-180' : ''
             }`}
           />
@@ -507,17 +507,17 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
         <section
           id="unnati-feedback-panel"
           aria-labelledby="unnati-feedback-heading"
-          className="text-left mt-4 mb-6 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-xs overflow-hidden max-w-2xl mx-auto"
+          className="text-left mt-2.5 mb-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700/80 shadow-xs overflow-hidden max-w-xl mx-auto"
         >
-          <div className="px-5 py-4 sm:px-6 sm:py-4 border-b border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-4">
+          <div className="px-3.5 py-2.5 sm:px-4 sm:py-3 border-b border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <h2
                 id="unnati-feedback-heading"
-                className="text-base sm:text-lg font-bold text-slate-900 dark:text-white tracking-tight"
+                className="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight"
               >
                 {isKn ? 'ಪ್ರತಿಕ್ರಿಯೆ' : 'Feedback'}
               </h2>
-              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
                 {isKn
                   ? 'ನಿಮ್ಮ ಸಲಹೆ ಅಥವಾ ಪ್ರತಿಕ್ರಿಯೆಯನ್ನು ಹಂಚಿಕೊಳ್ಳಿ — ಸಂಪರ್ಕ ತಂಡಕ್ಕೆ ಇಮೇಲ್ ಮಾಡಲಾಗುತ್ತದೆ'
                   : 'Share your feedback — it will be emailed directly to our contact team'}
@@ -527,23 +527,23 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
             <button
               type="button"
               onClick={() => setActiveFooterSection(null)}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              className="px-2.5 py-1 rounded-md text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
             >
               {isKn ? 'ಮುಚ್ಚಿ' : 'Close'}
             </button>
           </div>
 
-          <form onSubmit={handleSubmitFeedback} className="p-5 sm:p-6 space-y-4">
+          <form onSubmit={handleSubmitFeedback} className="p-3.5 sm:p-4 space-y-2.5">
             <div>
               <label
                 htmlFor="unnati-feedback-input"
-                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1"
               >
                 {isKn ? 'ನಿಮ್ಮ ಸಂದೇಶ' : 'Your Feedback'}
               </label>
               <textarea
                 id="unnati-feedback-input"
-                rows={4}
+                rows={3}
                 maxLength={5000}
                 value={feedbackMessage}
                 onChange={(e) => {
@@ -557,14 +557,14 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
                     : 'Enter your feedback or message here...'
                 }
                 disabled={isSendingFeedback}
-                className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all resize-y disabled:opacity-60"
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg text-xs sm:text-[13px] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all resize-y disabled:opacity-60"
               />
             </div>
 
             {feedbackStatus && (
               <div
                 role="status"
-                className={`px-3.5 py-3 rounded-xl text-xs sm:text-sm font-medium border space-y-3 ${
+                className={`px-3 py-2 rounded-lg text-xs font-medium border space-y-2 ${
                   feedbackStatus.type === 'success'
                     ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700/70'
                     : 'bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 border-amber-200 dark:border-amber-700/70'
@@ -572,12 +572,12 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
               >
                 <div className="flex items-start gap-2">
                   {feedbackStatus.type === 'error' && (
-                    <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <AlertCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                   )}
-                  <div className="space-y-1">
+                  <div className="space-y-0.5">
                     <p>{feedbackStatus.text}</p>
                     {fallbackContext?.notifiedInApp && (
-                      <p className="text-xs text-emerald-700 dark:text-emerald-300 font-semibold">
+                      <p className="text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold">
                         {isKn
                           ? 'ಸೂಚನೆ: ನಿಮ್ಮ ಪ್ರತಿಕ್ರಿಯೆಯನ್ನು ಆ್ಯಪ್‌ನ ಒಳಗಿನ ಸಂಪರ್ಕ ತಂಡದ ಅಧಿಸೂಚನೆಗಳಿಗೂ ಉಳಿಸಲಾಗಿದೆ.'
                           : 'Note: Your feedback has also been saved to the contact team’s in-app notifications.'}
@@ -589,37 +589,37 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
                 {fallbackContext && (() => {
                   const { gmailUrl, mailtoUrl } = buildEmailLinks(fallbackContext.message);
                   return (
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                       <a
                         href={gmailUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition-colors"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold shadow-2xs transition-colors"
                       >
-                        <Mail className="w-3.5 h-3.5" />
+                        <Mail className="w-3 h-3" />
                         <span>{isKn ? 'Gmail ಮೂಲಕ ಕಳುಹಿಸಿ' : 'Send via Gmail'}</span>
-                        <ExternalLink className="w-3 h-3 opacity-80" />
+                        <ExternalLink className="w-2.5 h-2.5 opacity-80" />
                       </a>
                       <a
                         href={mailtoUrl}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-600 text-xs font-semibold transition-colors"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-600 text-[11px] font-semibold transition-colors"
                       >
-                        <Mail className="w-3.5 h-3.5" />
+                        <Mail className="w-3 h-3" />
                         <span>{isKn ? 'Email ಆ್ಯಪ್ ತೆರೆಯಿರಿ' : 'Open Email App'}</span>
                       </a>
                       <button
                         type="button"
                         onClick={handleCopyFallback}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/80 dark:bg-slate-800/80 hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-600 text-xs font-semibold transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-white/80 dark:bg-slate-800/80 hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-600 text-[11px] font-semibold transition-colors cursor-pointer"
                       >
                         {copiedFallback ? (
                           <>
-                            <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            <Check className="w-3 h-3 text-emerald-600" />
                             <span>{isKn ? 'ನಕಲಿಸಲಾಗಿದೆ' : 'Copied'}</span>
                           </>
                         ) : (
                           <>
-                            <Copy className="w-3.5 h-3.5" />
+                            <Copy className="w-3 h-3" />
                             <span>{isKn ? 'ಸಂದೇಶ ನಕಲಿಸಿ' : 'Copy Message'}</span>
                           </>
                         )}
@@ -634,9 +634,9 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
               <button
                 type="submit"
                 disabled={isSendingFeedback || !feedbackMessage.trim()}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-bold shadow-xs transition-all cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow-2xs transition-all cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
               >
-                <Send className="w-3.5 h-3.5" />
+                <Send className="w-3 h-3" />
                 <span>
                   {isSendingFeedback
                     ? isKn
@@ -656,17 +656,17 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
         <section
           id="unnati-terms-panel"
           aria-labelledby="unnati-terms-heading"
-          className="text-left mt-4 mb-6 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-xs overflow-hidden"
+          className="text-left mt-2.5 mb-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700/80 shadow-xs overflow-hidden"
         >
-          <div className="px-5 py-4 sm:px-7 sm:py-5 border-b border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-4">
+          <div className="px-3.5 py-2.5 sm:px-5 sm:py-3 border-b border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <h2
                 id="unnati-terms-heading"
-                className="text-base sm:text-lg font-bold text-slate-900 dark:text-white tracking-tight"
+                className="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight"
               >
                 {isKn ? TERMS_CONTENT.headingKn : TERMS_CONTENT.headingEn}
               </h2>
-              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
                 {isKn ? TERMS_CONTENT.subtitleKn : TERMS_CONTENT.subtitleEn}
               </p>
             </div>
@@ -674,7 +674,7 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
             <button
               type="button"
               onClick={() => setActiveFooterSection(null)}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              className="px-2.5 py-1 rounded-md text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
             >
               {isKn ? 'ಮುಚ್ಚಿ' : 'Close'}
             </button>
@@ -684,26 +684,26 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
             {TERMS_CONTENT.items.map((item, idx) => (
               <li
                 key={idx}
-                className="px-5 py-3.5 sm:px-7 sm:py-4 flex items-baseline gap-3.5"
+                className="px-3.5 py-2 sm:px-5 sm:py-2.5 flex items-baseline gap-2.5"
               >
-                <span className="text-xs font-mono tabular-nums font-semibold text-slate-400 dark:text-slate-400 shrink-0">
+                <span className="text-[11px] font-mono tabular-nums font-semibold text-slate-400 dark:text-slate-400 shrink-0">
                   {String(idx + 1).padStart(2, '0')}.
                 </span>
-                <p className="text-sm sm:text-[15px] text-slate-700 dark:text-slate-300 leading-relaxed max-w-4xl">
+                <p className="text-xs sm:text-[13px] text-slate-700 dark:text-slate-300 leading-snug max-w-4xl">
                   {isKn ? item.kn : item.en}
                 </p>
               </li>
             ))}
           </ol>
 
-          <div className="px-5 py-3.5 sm:px-7 sm:py-4 border-t border-slate-200 dark:border-slate-700/80 bg-slate-50/50 dark:bg-slate-800/30 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300">
+          <div className="px-3.5 py-2 sm:px-5 sm:py-2.5 border-t border-slate-200 dark:border-slate-700/80 bg-slate-50/50 dark:bg-slate-800/30 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11px] sm:text-xs font-medium text-slate-700 dark:text-slate-300">
               {isKn ? TERMS_CONTENT.footerNoteKn : TERMS_CONTENT.footerNoteEn}
             </p>
             <button
               type="button"
               onClick={() => setActiveFooterSection('developers')}
-              className="text-xs sm:text-sm font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 underline underline-offset-4 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-sm"
+              className="text-[11px] sm:text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 underline underline-offset-4 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-sm"
             >
               {isKn ? 'ಸಂಪರ್ಕ ವಿವರಗಳನ್ನು ನೋಡಿ' : 'View Contact Details'}
             </button>
@@ -715,17 +715,17 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
         <section
           id="unnati-developers-panel"
           aria-labelledby="unnati-developers-heading"
-          className="text-left mt-4 mb-6 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-xs overflow-hidden max-w-3xl mx-auto"
+          className="text-left mt-2.5 mb-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700/80 shadow-xs overflow-hidden max-w-2xl mx-auto"
         >
-          <div className="px-5 py-4 sm:px-6 sm:py-4 border-b border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-4">
+          <div className="px-3.5 py-2.5 sm:px-4 sm:py-3 border-b border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <h2
                 id="unnati-developers-heading"
-                className="text-base sm:text-lg font-bold text-slate-900 dark:text-white tracking-tight"
+                className="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight"
               >
                 {isKn ? 'ಸಂಪರ್ಕಿಸಿ' : 'Contact'}
               </h2>
-              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
                 {isKn ? 'ಅಪ್ಲಿಕೇಶನ್ ಅಭಿವೃದ್ಧಿ ಮತ್ತು ಬೆಂಬಲ ಸಂಪರ್ಕಗಳು' : 'Application development & support contacts'}
               </p>
             </div>
@@ -733,7 +733,7 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
             <button
               type="button"
               onClick={() => setActiveFooterSection(null)}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              className="px-2.5 py-1 rounded-md text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
             >
               {isKn ? 'ಮುಚ್ಚಿ' : 'Close'}
             </button>
@@ -741,13 +741,13 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 dark:divide-slate-700/80">
             {DEVELOPERS.map((dev) => (
-              <div key={dev.email} className="px-5 py-4 sm:px-6 sm:py-5 space-y-1">
-                <div className="text-sm font-semibold text-slate-900 dark:text-white">
+              <div key={dev.email} className="px-3.5 py-2.5 sm:px-4 sm:py-3 space-y-0.5">
+                <div className="text-xs sm:text-[13px] font-semibold text-slate-900 dark:text-white">
                   {isKn ? dev.nameKn : dev.nameEn}
                 </div>
                 <a
                   href={`mailto:${dev.email}`}
-                  className="inline-block text-xs sm:text-sm font-mono text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 hover:underline break-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-sm"
+                  className="inline-block text-xs font-mono text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 hover:underline break-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-sm"
                 >
                   {dev.email}
                 </a>
@@ -761,17 +761,17 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
         <section
           id="unnati-about-panel"
           aria-labelledby="unnati-about-heading"
-          className="text-left mt-4 mb-6 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-xs overflow-hidden"
+          className="text-left mt-2.5 mb-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700/80 shadow-xs overflow-hidden"
         >
-          <div className="px-5 py-4 sm:px-7 sm:py-5 border-b border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-4">
+          <div className="px-3.5 py-2.5 sm:px-5 sm:py-3 border-b border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <h2
                 id="unnati-about-heading"
-                className="text-base sm:text-lg font-bold text-slate-900 dark:text-white tracking-tight"
+                className="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight"
               >
                 {isKn ? ABOUT_CONTENT.headingKn : ABOUT_CONTENT.headingEn}
               </h2>
-              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
                 {isKn ? ABOUT_CONTENT.subtitleKn : ABOUT_CONTENT.subtitleEn}
               </p>
             </div>
@@ -779,17 +779,17 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
             <button
               type="button"
               onClick={() => setActiveFooterSection(null)}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              className="px-2.5 py-1 rounded-md text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
             >
               {isKn ? 'ಮುಚ್ಚಿ' : 'Close'}
             </button>
           </div>
 
-          <div className="px-5 py-5 sm:px-7 sm:py-6 space-y-4 max-w-4xl">
+          <div className="px-3.5 py-3 sm:px-5 sm:py-3.5 space-y-2 max-w-4xl">
             {(isKn ? ABOUT_CONTENT.paragraphsKn : ABOUT_CONTENT.paragraphsEn).map((para, idx) => (
               <p
                 key={idx}
-                className="text-sm sm:text-[15px] text-slate-700 dark:text-slate-300 leading-relaxed"
+                className="text-xs sm:text-[13px] text-slate-700 dark:text-slate-300 leading-relaxed"
               >
                 {para}
               </p>
@@ -797,20 +797,20 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
           </div>
 
           <div className="border-t border-slate-200 dark:border-slate-700/80 grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-slate-700/80 bg-slate-50/50 dark:bg-slate-800/30">
-            <div className="px-5 py-5 sm:px-7 sm:py-6 space-y-2">
-              <h3 className="text-xs font-semibold tracking-wide text-indigo-600 dark:text-indigo-400">
+            <div className="px-3.5 py-2.5 sm:px-5 sm:py-3 space-y-1">
+              <h3 className="text-[11px] font-bold tracking-wide uppercase text-indigo-600 dark:text-indigo-400">
                 {isKn ? ABOUT_CONTENT.visionLabelKn : ABOUT_CONTENT.visionLabelEn}
               </h3>
-              <p className="text-sm sm:text-[15px] font-medium text-slate-900 dark:text-slate-100 leading-relaxed">
+              <p className="text-xs sm:text-[13px] font-medium text-slate-900 dark:text-slate-100 leading-snug">
                 {isKn ? ABOUT_CONTENT.visionKn : ABOUT_CONTENT.visionEn}
               </p>
             </div>
 
-            <div className="px-5 py-5 sm:px-7 sm:py-6 space-y-2">
-              <h3 className="text-xs font-semibold tracking-wide text-indigo-600 dark:text-indigo-400">
+            <div className="px-3.5 py-2.5 sm:px-5 sm:py-3 space-y-1">
+              <h3 className="text-[11px] font-bold tracking-wide uppercase text-indigo-600 dark:text-indigo-400">
                 {isKn ? ABOUT_CONTENT.missionLabelKn : ABOUT_CONTENT.missionLabelEn}
               </h3>
-              <p className="text-sm sm:text-[15px] font-medium text-slate-900 dark:text-slate-100 leading-relaxed">
+              <p className="text-xs sm:text-[13px] font-medium text-slate-900 dark:text-slate-100 leading-snug">
                 {isKn ? ABOUT_CONTENT.missionKn : ABOUT_CONTENT.missionEn}
               </p>
             </div>
@@ -822,28 +822,28 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
         <section
           id="unnati-faq-panel"
           aria-labelledby="unnati-faq-heading"
-          className="text-left mt-4 mb-6 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-xs overflow-hidden"
+          className="text-left mt-2.5 mb-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700/80 shadow-xs overflow-hidden"
         >
-          <div className="px-4 py-4 sm:px-6 sm:py-5 border-b border-slate-200 dark:border-slate-700/80 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5">
+          <div className="px-3.5 py-2.5 sm:px-5 sm:py-3 border-b border-slate-200 dark:border-slate-700/80 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
             <div className="min-w-0">
               <h2
                 id="unnati-faq-heading"
-                className="text-base sm:text-lg font-bold text-slate-900 dark:text-white tracking-tight"
+                className="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight"
               >
                 {isKn ? 'FAQ (ಸಾಮಾನ್ಯ ಪ್ರಶ್ನೆಗಳು)' : 'FAQ'}
               </h2>
-              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
                 {isKn
                   ? 'ವಂತಿಗೆ, ಜ್ಞಾಪನೆಗಳು, ಸಾಲಗಳು, ವಿಳಂಬ ಶುಲ್ಕ ಮತ್ತು ಸದಸ್ಯತ್ವ ನಿಯಮಗಳ ಸರಳ ಉತ್ತರಗಳು.'
                   : 'Quick answers on subscriptions, reminders, loans, late fees, and membership rules.'}
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <div
                 role="tablist"
                 aria-label={isKn ? 'ಪ್ರಶ್ನೋತ್ತರ ವಿಭಾಗಗಳು' : 'FAQ categories'}
-                className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl border border-slate-200/80 dark:border-slate-700"
+                className="flex flex-wrap items-center gap-0.5 p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200/80 dark:border-slate-700"
               >
                 {CATEGORY_TABS.map((tab) => {
                   const isActive = selectedCategory === tab.id;
@@ -854,7 +854,7 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
                       role="tab"
                       aria-selected={isActive}
                       onClick={() => setSelectedCategory(tab.id)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                         isActive
                           ? 'bg-indigo-600 text-white shadow-2xs'
                           : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/70 dark:hover:bg-slate-700'
@@ -869,7 +869,7 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
               <button
                 type="button"
                 onClick={toggleAllVisible}
-                className="px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
               >
                 {allOpen
                   ? isKn
@@ -897,24 +897,24 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
                     aria-expanded={isOpen}
                     aria-controls={panelId}
                     onClick={() => toggleItem(item.id)}
-                    className="w-full px-4 py-3.5 sm:px-6 sm:py-4 flex items-center justify-between gap-4 text-left hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500"
+                    className="w-full px-3.5 py-2 sm:px-5 sm:py-2.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500"
                   >
-                    <div className="min-w-0 flex items-baseline gap-3">
-                      <span className="text-xs font-mono tabular-nums font-semibold text-slate-400 dark:text-slate-400 shrink-0">
+                    <div className="min-w-0 flex items-baseline gap-2.5">
+                      <span className="text-[11px] font-mono tabular-nums font-semibold text-slate-400 dark:text-slate-400 shrink-0">
                         {numberLabel}
                       </span>
                       <div className="min-w-0">
-                        <span className="text-sm font-semibold text-slate-900 dark:text-white leading-snug block">
+                        <span className="text-xs sm:text-[13px] font-semibold text-slate-900 dark:text-white leading-snug block">
                           {isKn ? item.questionKn : item.question}
                         </span>
-                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 block">
+                        <span className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 block">
                           {isKn ? item.categoryLabelKn : item.categoryLabel}
                         </span>
                       </div>
                     </div>
 
                     <ChevronDown
-                      className={`w-4 h-4 text-slate-400 dark:text-slate-300 shrink-0 transition-transform duration-150 ${
+                      className={`w-3.5 h-3.5 text-slate-400 dark:text-slate-300 shrink-0 transition-transform duration-150 ${
                         isOpen ? 'rotate-180 text-indigo-600 dark:text-indigo-400' : ''
                       }`}
                     />
@@ -925,7 +925,7 @@ export const FaqFooterSection: React.FC<FaqFooterSectionProps> = ({
                       id={panelId}
                       role="region"
                       aria-labelledby={triggerId}
-                      className="px-4 pb-4 pt-0.5 sm:px-6 sm:pb-4 pl-11 sm:pl-14 text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-4xl"
+                      className="px-3.5 pb-2.5 pt-0.5 sm:px-5 sm:pb-3 pl-9 sm:pl-11 text-xs text-slate-600 dark:text-slate-300 leading-relaxed max-w-4xl"
                     >
                       {isKn ? item.answerKn : item.answer}
                     </div>
