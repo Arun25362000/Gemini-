@@ -1058,11 +1058,9 @@ export default function App() {
   const [selectedReportId, setSelectedReportId] = useState<ReportId>('dividend-pay');
   const [mobileMainExpandedId, setMobileMainExpandedId] = useState<'financialInsights' | 'contributions' | 'members' | 'loans' | 'notices' | 'graphs' | 'monthlyCollection' | 'reports' | null>('contributions');
   const [isLoansSidebarExpanded, setIsLoansSidebarExpanded] = useState<boolean>(true);
-  const [isReportsSidebarExpanded, setIsReportsSidebarExpanded] = useState<boolean>(true);
   useEffect(() => {
     setMobileMainExpandedId(activeTab);
     if (activeTab === 'loans') setIsLoansSidebarExpanded(true);
-    if (activeTab === 'reports') setIsReportsSidebarExpanded(true);
   }, [activeTab]);
   const [isFinancialInsightsExpanded, setIsFinancialInsightsExpanded] = useState(true);
   const [expandedMemberLoanGroups, setExpandedMemberLoanGroups] = useState<Record<string, boolean>>({});
@@ -11229,20 +11227,6 @@ ${scheduleHighlights}
             { id: 'projection', label: t('loanProjTab'), meta: 'EMI', icon: Calculator },
           ];
 
-          const reportsLevel2Items: Array<{
-            id: ReportId;
-            label: string;
-            icon: React.ComponentType<{ className?: string }>;
-          }> = [
-            { id: 'dividend-pay', label: t('reportDividendPay'), icon: Coins },
-            { id: 'master', label: t('reportMaster'), icon: FileSpreadsheet },
-            { id: 'balance-sheet', label: t('reportBalanceSheet'), icon: Scale },
-            { id: 'monthly', label: t('reportMonthly'), icon: Calendar },
-            { id: 'member-statements', label: t('reportMemberStatements'), icon: Archive },
-            { id: 'loan-list', label: t('reportLoanList'), icon: FileText },
-            { id: 'backup', label: t('reportBackup'), icon: Mail },
-          ];
-
           const activeMainMeta = visibleMainTabs.find(t => t.id === activeTab) || visibleMainTabs[0];
 
           const renderWorkspaceHeaderControls = (tabId: MainTabId) => (
@@ -11265,25 +11249,31 @@ ${scheduleHighlights}
                 </div>
               )}
               {isAdmin && tabId !== 'graphs' && tabId !== 'reports' && tabId !== 'financialInsights' && (
-                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
                   <form
                     onSubmit={(e) => e.preventDefault()}
-                    className="relative flex-1 min-w-[180px] sm:w-64 lg:w-72 group"
+                    className={cn(
+                      "relative flex-1 group",
+                      (tabId === 'members' || tabId === 'monthlyCollection' || tabId === 'loans') ? "min-w-[160px] sm:w-52 lg:w-56" : "min-w-[180px] sm:w-64 lg:w-72"
+                    )}
                   >
                     <div className="relative flex items-center bg-slate-50/70 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 focus-within:border-indigo-600 focus-within:ring-2 focus-within:ring-indigo-100 rounded-xl transition-all">
-                      <Search className="w-4 h-4 text-indigo-600 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Search className={cn("text-indigo-600 absolute top-1/2 -translate-y-1/2 pointer-events-none", (tabId === 'members' || tabId === 'monthlyCollection' || tabId === 'loans') ? "w-3.5 h-3.5 left-2.5" : "w-4 h-4 left-3")} />
                       <input
                         type="text"
                         placeholder={t('searchPlaceholder')}
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full pl-9 pr-8 py-2 bg-transparent border-0 rounded-xl text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-0"
+                        className={cn(
+                          "w-full pr-7 bg-transparent border-0 rounded-xl font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-0",
+                          (tabId === 'members' || tabId === 'monthlyCollection' || tabId === 'loans') ? "pl-8 py-1.5 text-xs" : "pl-9 pr-8 py-2 text-xs sm:text-sm"
+                        )}
                       />
                       {searchQuery && (
                         <button
                           type="button"
                           onClick={() => setSearchQuery('')}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-indigo-600 rounded-full transition-all cursor-pointer"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-indigo-600 rounded-full transition-all cursor-pointer"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -11291,12 +11281,151 @@ ${scheduleHighlights}
                     </div>
                   </form>
 
+                  {tabId === 'monthlyCollection' && (() => {
+                    const now = new Date();
+                    const currentDay = now.getDate();
+                    const currentCalMonth = now.getMonth() + 1;
+                    const currentCalYear = now.getFullYear();
+
+                    const isCurrentMonthView = collectionMonth === currentCalMonth && collectionYear === currentCalYear;
+                    const isDay1To10 = currentDay <= 10;
+
+                    const getLoanDate = (l: Loan): Date | null => getLoanSanctionDate(l);
+
+                    const getPaymentDate = (p: any): Date | null => {
+                      if (p.timestamp?.toDate) return p.timestamp.toDate();
+                      if (p.timestamp?.seconds) return new Date(p.timestamp.seconds * 1000);
+                      if (p.approvedAt?.toDate) return p.approvedAt.toDate();
+                      if (p.approvedAt?.seconds) return new Date(p.approvedAt.seconds * 1000);
+                      if (p.timestamp instanceof Date) return p.timestamp;
+                      if (p.approvedAt instanceof Date) return p.approvedAt;
+                      if (typeof p.timestamp === 'string') {
+                        const d = new Date(p.timestamp);
+                        if (!isNaN(d.getTime())) return d;
+                      }
+                      return null;
+                    };
+
+                    let cyclePrefix = 'This Month';
+                    let cycleMonthLabel = format(now, 'MMMyyyy');
+                    let dynamicInterest = 0;
+                    let badgeText = '';
+
+                    if (isCurrentMonthView) {
+                      if (isDay1To10) {
+                        cyclePrefix = 'This Month';
+                        cycleMonthLabel = format(now, 'MMMyyyy');
+                        const targetMonthStart = new Date(currentCalYear, currentCalMonth - 1, 1, 0, 0, 0, 0);
+
+                        const startOfMonthOutstanding = loans.reduce((acc, l) => {
+                          if (l.status !== 'approved' && l.status !== 'paid') return acc;
+                          const loanDate = getLoanDate(l);
+                          if (loanDate) {
+                            if (loanDate >= targetMonthStart) return acc;
+                          } else {
+                            const lAny = l as any;
+                            if (lAny.approvedMonth && lAny.approvedYear) {
+                              if (lAny.approvedYear > currentCalYear || (lAny.approvedYear === currentCalYear && lAny.approvedMonth >= currentCalMonth)) {
+                                return acc;
+                              }
+                            }
+                          }
+                          const priorPaidPayments = loanPayments.filter(p => {
+                            if (p.loanId !== l.id || p.status !== 'paid') return false;
+                            const pDate = getPaymentDate(p);
+                            if (pDate) return pDate < targetMonthStart;
+                            const pYear = p.year;
+                            const pMonth = p.month;
+                            if (pYear && pMonth) {
+                              return pYear < currentCalYear || (pYear === currentCalYear && pMonth < currentCalMonth);
+                            }
+                            return false;
+                          });
+                          const priorPaidPrincipal = priorPaidPayments.reduce((pAcc, p) => pAcc + (p.amount || 0), 0);
+                          const loanStartPrincipal = Math.max(0, (l.approvedAmount || l.amount || 0) - priorPaidPrincipal);
+                          return acc + loanStartPrincipal;
+                        }, 0);
+
+                        dynamicInterest = Math.round(startOfMonthOutstanding * 0.005);
+                        badgeText = '0.5% on 1st of month outstanding (fixed till 10th)';
+                      } else {
+                        const nextMonthDate = new Date(currentCalYear, currentCalMonth, 1);
+                        cyclePrefix = 'Next Month';
+                        cycleMonthLabel = format(nextMonthDate, 'MMMyyyy');
+
+                        const liveOutstanding = loans.reduce((acc, l) => {
+                          if (l.status !== 'approved' && l.status !== 'paid') return acc;
+                          const loanDate = getLoanDate(l);
+                          if (loanDate && loanDate > now) return acc;
+                          const paidPayments = loanPayments.filter(p => p.loanId === l.id && p.status === 'paid');
+                          const paidPrincipal = paidPayments.reduce((pAcc, p) => pAcc + (p.amount || 0), 0);
+                          const remainingPrincipal = Math.max(0, (l.approvedAmount || l.amount || 0) - paidPrincipal);
+                          return acc + remainingPrincipal;
+                        }, 0);
+
+                        dynamicInterest = Math.round(liveOutstanding * 0.005);
+                        badgeText = '0.5% on live outstanding loans (updates till month end)';
+                      }
+                    } else {
+                      const selectedMonthDate = new Date(collectionYear, collectionMonth - 1, 1);
+                      cyclePrefix = 'Selected Month';
+                      cycleMonthLabel = format(selectedMonthDate, 'MMMyyyy');
+                      const targetMonthStart = new Date(collectionYear, collectionMonth - 1, 1, 0, 0, 0, 0);
+
+                      const selectedMonthOutstanding = loans.reduce((acc, l) => {
+                        if (l.status !== 'approved' && l.status !== 'paid') return acc;
+                        const loanDate = getLoanDate(l);
+                        if (loanDate) {
+                          if (loanDate >= targetMonthStart) return acc;
+                        } else {
+                          const lAny = l as any;
+                          if (lAny.approvedMonth && lAny.approvedYear) {
+                            if (lAny.approvedYear > collectionYear || (lAny.approvedYear === collectionYear && lAny.approvedMonth >= collectionMonth)) {
+                              return acc;
+                            }
+                          }
+                        }
+                        const priorPaidPayments = loanPayments.filter(p => {
+                          if (p.loanId !== l.id || p.status !== 'paid') return false;
+                          const pDate = getPaymentDate(p);
+                          if (pDate) return pDate < targetMonthStart;
+                          const pYear = p.year;
+                          const pMonth = p.month;
+                          if (pYear && pMonth) {
+                            return pYear < collectionYear || (pYear === collectionYear && pMonth < collectionMonth);
+                          }
+                          return false;
+                        });
+                        const priorPaidPrincipal = priorPaidPayments.reduce((pAcc, p) => pAcc + (p.amount || 0), 0);
+                        const loanStartPrincipal = Math.max(0, (l.approvedAmount || l.amount || 0) - priorPaidPrincipal);
+                        return acc + loanStartPrincipal;
+                      }, 0);
+
+                      dynamicInterest = Math.round(selectedMonthOutstanding * 0.005);
+                      badgeText = '0.5% on 1st of selected month outstanding';
+                    }
+
+                    return (
+                      <div
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap border select-none shrink-0 bg-teal-50/90 text-teal-900 border-teal-200/90 dark:bg-teal-950/50 dark:text-teal-200 dark:border-teal-800"
+                        title={`${cyclePrefix} (${cycleMonthLabel}) Interest: Rs${dynamicInterest.toLocaleString('en-IN')} — ${badgeText}`}
+                        aria-label={`${cycleMonthLabel} Interest`}
+                      >
+                        <span className="inline-flex items-center justify-center w-4 h-4 rounded bg-teal-600 text-white text-[10px] font-black shrink-0">%</span>
+                        <span>{cycleMonthLabel} Interest:</span>
+                        <span className="px-1.5 py-0.5 rounded-md text-[10.5px] font-black bg-teal-600 text-white tabular-nums leading-none">
+                          ₹{dynamicInterest.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                    );
+                  })()}
+
                   {tabId === 'members' && (
                     <button
                       type="button"
                       onClick={() => handleSortMembers('activeLoan')}
                       className={cn(
-                        "inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap border select-none shrink-0",
+                        "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap border select-none shrink-0",
                         memberSortConfig.field === 'activeLoan'
                           ? "bg-amber-500 hover:bg-amber-600 text-white border-amber-600 shadow-xs ring-2 ring-amber-200 dark:ring-amber-900"
                           : "bg-amber-50/80 hover:bg-amber-100 text-amber-900 border-amber-200/90 dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-800"
@@ -11380,189 +11509,26 @@ ${scheduleHighlights}
               {tabId === 'loans' && isAdmin && (
                 <button
                   onClick={() => openQuickRecordLoanPayment()}
-                  className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl font-bold transition-all shadow-xs active:scale-95 bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer text-xs sm:text-sm whitespace-nowrap shrink-0"
+                  className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition-all shadow-xs active:scale-95 bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer text-xs whitespace-nowrap shrink-0"
                   title="Record loan repayment for any active borrower"
                 >
-                  <PlusCircle className="w-4 h-4" /> {t('recordRepayment')}
+                  <PlusCircle className="w-3.5 h-3.5" /> {t('recordRepayment')}
                 </button>
               )}
               {tabId === 'members' && isAdmin && (
                 <button
                   onClick={() => openQuickRecordContribution()}
-                  className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl font-bold transition-all shadow-xs active:scale-95 bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer text-xs sm:text-sm whitespace-nowrap shrink-0"
+                  className="flex items-center justify-center gap-1.5 px-3 py-1.5 bg-indigo-600 text-white rounded-lg font-bold hover:bg-indigo-700 transition-all shadow-xs active:scale-95 cursor-pointer text-xs whitespace-nowrap shrink-0"
                   title="Record monthly contribution for any member"
                 >
-                  <PlusCircle className="w-4 h-4" /> {t('recordContribution')}
+                  <PlusCircle className="w-3.5 h-3.5" /> {t('recordContribution')}
                 </button>
               )}
             </div>
           );
 
           const renderWorkspaceBody = () => (
-            <div className="space-y-6">
-              {/* Dynamic Monthly Interest Sub-Banner for Monthly Collection */}
-              {activeTab === 'monthlyCollection' && (() => {
-                const now = new Date();
-                const currentDay = now.getDate();
-                const currentCalMonth = now.getMonth() + 1;
-                const currentCalYear = now.getFullYear();
-
-                const isCurrentMonthView = collectionMonth === currentCalMonth && collectionYear === currentCalYear;
-                const isDay1To10 = currentDay <= 10;
-
-                const getLoanDate = (l: Loan): Date | null => {
-                  return getLoanSanctionDate(l);
-                };
-
-                const getPaymentDate = (p: any): Date | null => {
-                  if (p.timestamp?.toDate) return p.timestamp.toDate();
-                  if (p.timestamp?.seconds) return new Date(p.timestamp.seconds * 1000);
-                  if (p.approvedAt?.toDate) return p.approvedAt.toDate();
-                  if (p.approvedAt?.seconds) return new Date(p.approvedAt.seconds * 1000);
-                  if (p.timestamp instanceof Date) return p.timestamp;
-                  if (p.approvedAt instanceof Date) return p.approvedAt;
-                  if (typeof p.timestamp === 'string') {
-                    const d = new Date(p.timestamp);
-                    if (!isNaN(d.getTime())) return d;
-                  }
-                  return null;
-                };
-
-                let cyclePrefix = 'This Month';
-                let cycleMonthLabel = format(now, 'MMMyyyy');
-                let dynamicInterest = 0;
-                let badgeText = '';
-
-                if (isCurrentMonthView) {
-                  if (isDay1To10) {
-                    cyclePrefix = 'This Month';
-                    cycleMonthLabel = format(now, 'MMMyyyy');
-                    const targetMonthStart = new Date(currentCalYear, currentCalMonth - 1, 1, 0, 0, 0, 0);
-
-                    const startOfMonthOutstanding = loans.reduce((acc, l) => {
-                      if (l.status !== 'approved' && l.status !== 'paid') return acc;
-
-                      const loanDate = getLoanDate(l);
-                      if (loanDate) {
-                        if (loanDate >= targetMonthStart) {
-                          return acc;
-                        }
-                      } else {
-                        const lAny = l as any;
-                        if (lAny.approvedMonth && lAny.approvedYear) {
-                          if (lAny.approvedYear > currentCalYear || (lAny.approvedYear === currentCalYear && lAny.approvedMonth >= currentCalMonth)) {
-                            return acc;
-                          }
-                        }
-                      }
-
-                      const priorPaidPayments = loanPayments.filter(p => {
-                        if (p.loanId !== l.id || p.status !== 'paid') return false;
-
-                        const pDate = getPaymentDate(p);
-                        if (pDate) {
-                          return pDate < targetMonthStart;
-                        }
-
-                        const pYear = p.year;
-                        const pMonth = p.month;
-                        if (pYear && pMonth) {
-                          return pYear < currentCalYear || (pYear === currentCalYear && pMonth < currentCalMonth);
-                        }
-                        return false;
-                      });
-
-                      const priorPaidPrincipal = priorPaidPayments.reduce((pAcc, p) => pAcc + (p.amount || 0), 0);
-                      const loanStartPrincipal = Math.max(0, (l.approvedAmount || l.amount || 0) - priorPaidPrincipal);
-                      return acc + loanStartPrincipal;
-                    }, 0);
-
-                    dynamicInterest = Math.round(startOfMonthOutstanding * 0.005);
-                    badgeText = '0.5% on 1st of month outstanding (fixed till 10th)';
-                  } else {
-                    const nextMonthDate = new Date(currentCalYear, currentCalMonth, 1);
-                    cyclePrefix = 'Next Month';
-                    cycleMonthLabel = format(nextMonthDate, 'MMMyyyy');
-
-                    const liveOutstanding = loans.reduce((acc, l) => {
-                      if (l.status !== 'approved' && l.status !== 'paid') return acc;
-
-                      const loanDate = getLoanDate(l);
-                      if (loanDate && loanDate > now) return acc;
-
-                      const paidPayments = loanPayments.filter(p => p.loanId === l.id && p.status === 'paid');
-                      const paidPrincipal = paidPayments.reduce((pAcc, p) => pAcc + (p.amount || 0), 0);
-                      const remainingPrincipal = Math.max(0, (l.approvedAmount || l.amount || 0) - paidPrincipal);
-                      return acc + remainingPrincipal;
-                    }, 0);
-
-                    dynamicInterest = Math.round(liveOutstanding * 0.005);
-                    badgeText = '0.5% on live outstanding loans (updates till month end)';
-                  }
-                } else {
-                  const selectedMonthDate = new Date(collectionYear, collectionMonth - 1, 1);
-                  cyclePrefix = 'Selected Month';
-                  cycleMonthLabel = format(selectedMonthDate, 'MMMyyyy');
-                  const targetMonthStart = new Date(collectionYear, collectionMonth - 1, 1, 0, 0, 0, 0);
-
-                  const selectedMonthOutstanding = loans.reduce((acc, l) => {
-                    if (l.status !== 'approved' && l.status !== 'paid') return acc;
-
-                    const loanDate = getLoanDate(l);
-                    if (loanDate) {
-                      if (loanDate >= targetMonthStart) {
-                        return acc;
-                      }
-                    } else {
-                      const lAny = l as any;
-                      if (lAny.approvedMonth && lAny.approvedYear) {
-                        if (lAny.approvedYear > collectionYear || (lAny.approvedYear === collectionYear && lAny.approvedMonth >= collectionMonth)) {
-                          return acc;
-                        }
-                      }
-                    }
-
-                    const priorPaidPayments = loanPayments.filter(p => {
-                      if (p.loanId !== l.id || p.status !== 'paid') return false;
-
-                      const pDate = getPaymentDate(p);
-                      if (pDate) {
-                        return pDate < targetMonthStart;
-                      }
-
-                      const pYear = p.year;
-                      const pMonth = p.month;
-                      if (pYear && pMonth) {
-                        return pYear < collectionYear || (pYear === collectionYear && pMonth < collectionMonth);
-                      }
-                      return false;
-                    });
-
-                    const priorPaidPrincipal = priorPaidPayments.reduce((pAcc, p) => pAcc + (p.amount || 0), 0);
-                    const loanStartPrincipal = Math.max(0, (l.approvedAmount || l.amount || 0) - priorPaidPrincipal);
-                    return acc + loanStartPrincipal;
-                  }, 0);
-
-                  dynamicInterest = Math.round(selectedMonthOutstanding * 0.005);
-                  badgeText = '0.5% on 1st of selected month outstanding';
-                }
-
-                return (
-                  <div className="flex items-center justify-between gap-3 p-3 sm:px-4.5 sm:py-2.5 bg-gradient-to-r from-teal-50/90 via-emerald-50/60 to-cyan-50/90 border border-teal-200/90 rounded-2xl shadow-xs flex-wrap">
-                    <div className="flex items-center gap-2.5 flex-wrap">
-                      <span className="inline-flex items-center justify-center w-6 h-6 rounded-xl bg-teal-600 text-white text-xs font-black shadow-2xs">
-                        %
-                      </span>
-                      <span className="text-xs sm:text-sm font-semibold text-slate-800 tracking-tight">
-                        {cyclePrefix}({cycleMonthLabel}) interest:<span className="font-black text-teal-700 ml-1 bg-white px-2 py-0.5 rounded-lg border border-teal-200 shadow-2xs inline-block">Rs{dynamicInterest.toLocaleString('en-IN')}</span>
-                      </span>
-                    </div>
-                    <div className="text-[11px] font-bold text-teal-800/80 bg-teal-100/70 px-2.5 py-1 rounded-xl border border-teal-200/60 ml-auto select-none">
-                      {badgeText}
-                    </div>
-                  </div>
-                );
-              })()}
+            <div className="space-y-4">
 
               {/* Mobile & Tablet Level-2 Segmented Bar under Loans (Desktop uses Pattern A sidebar expansion) */}
               {!isDesktopDirectory && isAdmin && activeTab === 'loans' && (
@@ -11592,31 +11558,31 @@ ${scheduleHighlights}
 
               <div>
         {activeTab === 'financialInsights' && isAdmin ? (
-          <div className="space-y-5">
-            <div className="p-3.5 sm:p-4 bg-gradient-to-r from-indigo-50/70 via-slate-50 to-white border-2 border-indigo-200/90 rounded-2xl shadow-xs">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
-                  <Zap className="w-4 h-4" />
+          <div className="space-y-4">
+            <div className="p-2.5 sm:p-3 bg-gradient-to-r from-indigo-50/70 via-slate-50 to-white border border-indigo-200/90 rounded-xl shadow-xs">
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
+                  <Zap className="w-3.5 h-3.5" />
                 </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-base font-black text-slate-900 tracking-tight">{t('tabFinancialInsights')}</h2>
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700 border border-indigo-200">
+                <div className="min-w-0 flex-1 leading-tight">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <h2 className="text-sm font-black text-slate-900 tracking-tight">{t('tabFinancialInsights')}</h2>
+                    <span className="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-indigo-100 text-indigo-700 border border-indigo-200">
                       {t('cards5')}
                     </span>
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                    <span className="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
                       {t('asOn')} {format(new Date(), 'MMM yyyy')}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 sm:gap-3 flex-wrap text-[11px] sm:text-xs font-medium mt-1">
+                  <div className="flex items-center gap-2 flex-wrap text-[11px] font-medium mt-1">
                     {/* Contributions counts */}
-                    <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-                      <span className="font-bold text-slate-700 text-[11px] sm:text-xs">{t('contributionsLabel')} -</span>
-                      <span className="flex items-center gap-1 font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs whitespace-nowrap">
+                    <div className="flex items-center gap-1 flex-wrap shrink-0">
+                      <span className="font-bold text-slate-700 text-[10.5px]">{t('contributionsLabel')} -</span>
+                      <span className="flex items-center gap-1 font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-300 px-1.5 py-0.5 rounded text-[10.5px] shadow-2xs whitespace-nowrap leading-none">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 inline-block" />
                         {t('paid')}: {currentMonthCollectionCounts.contribPaidCount}
                       </span>
-                      <span className="flex items-center gap-1 font-bold text-amber-800 bg-amber-100/80 border border-amber-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs whitespace-nowrap">
+                      <span className="flex items-center gap-1 font-bold text-amber-800 bg-amber-100/80 border border-amber-300 px-1.5 py-0.5 rounded text-[10.5px] shadow-2xs whitespace-nowrap leading-none">
                         <span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block" />
                         {t('due')}: {currentMonthCollectionCounts.contribDueCount}
                       </span>
@@ -11625,13 +11591,13 @@ ${scheduleHighlights}
                     <span className="text-slate-300 hidden sm:inline select-none">•</span>
 
                     {/* Loan counts */}
-                    <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-                      <span className="font-bold text-slate-700 text-[11px] sm:text-xs">{t('loanLabel')} -</span>
-                      <span className="flex items-center gap-1 font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs whitespace-nowrap">
+                    <div className="flex items-center gap-1 flex-wrap shrink-0">
+                      <span className="font-bold text-slate-700 text-[10.5px]">{t('loanLabel')} -</span>
+                      <span className="flex items-center gap-1 font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-300 px-1.5 py-0.5 rounded text-[10.5px] shadow-2xs whitespace-nowrap leading-none">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 inline-block" />
                         {t('paid')}: {currentMonthCollectionCounts.loanPaidCount}
                       </span>
-                      <span className="flex items-center gap-1 font-bold text-amber-800 bg-amber-100/80 border border-amber-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs whitespace-nowrap">
+                      <span className="flex items-center gap-1 font-bold text-amber-800 bg-amber-100/80 border border-amber-300 px-1.5 py-0.5 rounded text-[10.5px] shadow-2xs whitespace-nowrap leading-none">
                         <span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block" />
                         {t('due')}: {currentMonthCollectionCounts.loanDueCount}
                       </span>
@@ -11661,15 +11627,13 @@ ${scheduleHighlights}
                       {format(new Date(), 'MMM yyyy')}
                     </span>
                   </div>
-                  <div>
-                    <h3 className="text-indigo-950 text-[10.5px] font-bold uppercase tracking-wider">{t('monthlyReceived')}</h3>
-                    <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-indigo-950 tracking-tight whitespace-nowrap">
-                      ₹{adminCurrentMonthTotalReceived.toLocaleString('en-IN')}
-                    </div>
+                  <h3 className="text-indigo-950 text-[10.5px] font-bold uppercase tracking-wider">{t('monthlyReceived')}</h3>
+                  <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-indigo-950 tracking-tight whitespace-nowrap">
+                    ₹{adminCurrentMonthTotalReceived.toLocaleString('en-IN')}
                   </div>
                 </div>
                 <div className="mt-2.5 pt-2 border-t border-indigo-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
-                  <span className="font-semibold text-slate-500 shrink-0">{t('statusLabel')}</span>
+                  <span className="font-semibold text-slate-500">{t('statusLabel')}</span>
                   <div>
                     {(() => {
                       const allSocietyPaid =
@@ -11685,27 +11649,27 @@ ${scheduleHighlights}
                       if (allSocietyPaid) {
                         return (
                           <span className="inline-flex items-center gap-1 font-bold text-emerald-600 whitespace-nowrap">
-                            <CheckCircle2 className="w-3 h-3" /> {t('paid')}
+                            <CheckCircle2 className="w-3.5 h-3.5" /> {t('paid')}
                           </span>
                         );
                       }
                       if (hasSocietyPending) {
                         return (
                           <span className="inline-flex items-center gap-1 font-bold text-amber-600 whitespace-nowrap">
-                            <Clock className="w-3 h-3" /> {t('pending')}
+                            <Clock className="w-3.5 h-3.5" /> {t('pending')}
                           </span>
                         );
                       }
                       if (isSocietyLate) {
                         return (
                           <span className="inline-flex items-center gap-1 font-bold text-red-600 whitespace-nowrap">
-                            <AlertCircle className="w-3 h-3" /> {t('overdue')}
+                            <AlertCircle className="w-3.5 h-3.5" /> {t('overdue')}
                           </span>
                         );
                       }
                       return (
                         <span className="inline-flex items-center gap-1 font-bold text-amber-600 whitespace-nowrap">
-                          <Clock className="w-3 h-3" /> {t('pending')}
+                          <Clock className="w-3.5 h-3.5" /> {t('pending')}
                         </span>
                       );
                     })()}
@@ -11723,7 +11687,7 @@ ${scheduleHighlights}
               >
                 <div>
                   <div className="flex items-center justify-between gap-1.5 mb-2">
-                    <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-purple-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                    <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-purple-600 text-white shadow-xs flex items-center justify-center shrink-0">
                       <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                     <span className="text-[9.5px] sm:text-[10px] font-bold text-purple-700 bg-purple-100/90 border border-purple-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
@@ -11736,7 +11700,7 @@ ${scheduleHighlights}
                   </div>
                 </div>
                 <div className="mt-2.5 pt-2 border-t border-purple-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
-                  <span className="font-semibold text-slate-500 shrink-0">{t('totalSub')}</span>
+                  <span className="font-semibold text-slate-500">{t('totalSub')}</span>
                   <span className="font-bold text-purple-700 whitespace-nowrap">₹{financials.totalCollected.toLocaleString('en-IN')}</span>
                 </div>
               </motion.div>
@@ -11751,7 +11715,7 @@ ${scheduleHighlights}
               >
                 <div>
                   <div className="flex items-center justify-between gap-1.5 mb-2">
-                    <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-emerald-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                    <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-emerald-600 text-white shadow-xs flex items-center justify-center shrink-0">
                       <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                     <span className="text-[9.5px] sm:text-[10px] font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
@@ -11764,7 +11728,7 @@ ${scheduleHighlights}
                   </div>
                 </div>
                 <div className="mt-2.5 pt-2 border-t border-emerald-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
-                  <span className="font-semibold text-slate-500 shrink-0">{t('interestLabel')}</span>
+                  <span className="font-semibold text-slate-500">{t('interestLabel')}</span>
                   <span className="font-bold text-emerald-700 whitespace-nowrap">₹{financials.totalInterest.toLocaleString('en-IN')}</span>
                 </div>
               </motion.div>
@@ -11779,7 +11743,7 @@ ${scheduleHighlights}
               >
                 <div>
                   <div className="flex items-center justify-between gap-1.5 mb-2">
-                    <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-amber-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                    <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-amber-600 text-white shadow-xs flex items-center justify-center shrink-0">
                       <CreditCard className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                     <span className="text-[9.5px] sm:text-[10px] font-bold text-amber-800 bg-amber-100/90 border border-amber-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
@@ -11792,7 +11756,7 @@ ${scheduleHighlights}
                   </div>
                 </div>
                 <div className="mt-2.5 pt-2 border-t border-amber-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
-                  <span className="font-semibold text-slate-500 shrink-0">{t('activePrefix')}</span>
+                  <span className="font-semibold text-slate-500">{t('activePrefix')}</span>
                   <span className="font-bold text-amber-800 whitespace-nowrap">{loans.filter(l => l.status === 'approved').length} {t('activeLoansSuffix')}</span>
                 </div>
               </motion.div>
@@ -11807,7 +11771,7 @@ ${scheduleHighlights}
               >
                 <div>
                   <div className="flex items-center justify-between gap-1.5 mb-2">
-                    <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-cyan-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                    <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-cyan-600 text-white shadow-xs flex items-center justify-center shrink-0">
                       <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                     <span className="text-[9.5px] sm:text-[10px] font-bold text-cyan-700 bg-cyan-100/90 border border-cyan-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
@@ -11819,7 +11783,7 @@ ${scheduleHighlights}
                     ₹{financials.availableBalance.toLocaleString('en-IN')}
                   </div>
                 </div>
-                <div className="mt-2.5 pt-2 border-t border-cyan-100/90 dark:border-cyan-900/60 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+                <div className="mt-2.5 pt-2 border-t border-cyan-100/90 dark:border-cyan-900/60 flex items-center justify-between gap-2 text-[10px] sm:text-[10.5px] flex-nowrap">
                   <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="Cash in Hand" aria-label="Cash in Hand">
                     <Banknote className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                     <span className="font-black text-amber-700 dark:text-amber-400">₹{Math.round(financials.cashBalance).toLocaleString('en-IN')}</span>
@@ -11834,167 +11798,172 @@ ${scheduleHighlights}
             </div>
           </div>
         ) : activeTab === 'members' ? (
-          <div className="space-y-6">
-            {/* Section 1: Member Management Actions (Admin only) */}
-            {isAdmin && (
-              <div className="bg-white dark:bg-slate-900/60 rounded-2xl px-3.5 py-2.5 shadow-2xs border border-slate-200/90 dark:border-slate-700/80">
-                <div className="flex flex-wrap items-center gap-2">
-                  <CompactDropdownMenu
-                    label="Add Member"
-                    icon={<UserPlus className="w-3.5 h-3.5" />}
-                    variant="indigo"
-                    size="xs"
-                    align="left"
-                    menuWidthClass="w-60"
-                    title="Add a single member or bulk upload via Excel"
-                    items={[
-                      {
-                        id: 'member-add-individual',
-                        label: 'Add Individual',
-                        sublabel: 'Add a single member manually with address',
-                        icon: <UserPlus className="w-3.5 h-3.5" />,
-                        tone: 'indigo',
-                        onClick: () => {
-                          setAddMemberTab('individual');
-                          setIsAddingMember(true);
-                          setIsBulkAdding(false);
-                        },
-                      },
-                      {
-                        id: 'member-add-bulk',
-                        label: 'Bulk Upload (Excel)',
-                        sublabel: 'Import multiple members via Excel',
-                        icon: <FileSpreadsheet className="w-3.5 h-3.5" />,
-                        tone: 'emerald',
-                        onClick: () => {
-                          setAddMemberTab('bulk');
-                          setIsAddingMember(true);
-                          setIsBulkAdding(false);
-                        },
-                      },
-                    ]}
-                  />
-
-                  <CompactDropdownMenu
-                    label={isTriggeringReminders ? 'Sending...' : 'Reminders'}
-                    icon={<Bell className="w-3.5 h-3.5" />}
-                    badge={unpaidMembersForBatch.length}
-                    variant="emerald"
-                    size="xs"
-                    align="left"
-                    menuWidthClass="w-64"
-                    loading={isTriggeringReminders}
-                    title="Send WhatsApp or Email reminders to unpaid members"
-                    items={[
-                      {
-                        id: 'member-rem-whatsapp',
-                        label: 'Batch WhatsApp',
-                        sublabel: 'Send WhatsApp reminders',
-                        badge: unpaidMembersForBatch.length,
-                        icon: <MessageSquare className="w-3.5 h-3.5" />,
-                        tone: 'emerald',
-                        onClick: openBatchReminder,
-                      },
-                      {
-                        id: 'member-rem-email',
-                        label: isTriggeringReminders ? 'Sending Emails...' : 'Email Reminders',
-                        sublabel: "Email members who haven't paid",
-                        icon: <Mail className="w-3.5 h-3.5" />,
-                        tone: 'blue',
-                        disabled: isTriggeringReminders || isSendingReport,
-                        onClick: () => setShowReminderConfirm(true),
-                      },
-                    ]}
-                  />
-
-                  {/* Advance Payments Registry for Admin */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAdvanceSummarySearch('');
-                      setShowAdvanceSummaryModal(true);
-                    }}
-                    className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 bg-gradient-to-r from-purple-50 via-indigo-50 to-purple-50 hover:from-purple-100 hover:to-indigo-100 text-purple-900 dark:from-purple-950/60 dark:to-indigo-950/60 dark:text-purple-200 dark:border-purple-800 border border-purple-200/90 rounded-lg text-xs font-semibold transition-all shadow-2xs active:scale-95 whitespace-nowrap cursor-pointer select-none"
-                    title="View members who have paid contributions in advance"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-                    <span>Advance Payments</span>
-                    <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums bg-purple-600 text-white leading-none">
-                      {membersAdvanceList.length}
-                    </span>
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Section 2: Member Details */}
-            <div className="space-y-4">
+          <div className="space-y-3 max-w-4xl">
+            {/* Section: Member Details Ribbon (with integrated Add Member, Reminders & Advance Payments controls) */}
+            <div className="space-y-3">
               <div 
                 onClick={() => setIsMemberDetailsCollapsed(!isMemberDetailsCollapsed)}
-                className="flex items-center justify-between gap-3 p-4 bg-gradient-to-r from-slate-50/90 via-indigo-50/40 to-white hover:from-indigo-100 hover:to-indigo-50/60 border-2 border-indigo-200/90 rounded-2xl cursor-pointer select-none group transition-all shadow-xs"
+                className="bg-gradient-to-r from-indigo-50/90 via-slate-50 to-white hover:from-indigo-100/80 hover:to-indigo-50/40 p-3 sm:p-3.5 rounded-2xl shadow-xs border border-indigo-200/90 cursor-pointer select-none group transition-all"
                 title={isMemberDetailsCollapsed ? "Click to expand" : "Click to collapse"}
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold shadow-xs shrink-0 group-hover:scale-105 transition-transform">
-                    <Users className="w-5 h-5" />
+                <div className="flex items-center justify-between gap-2.5 flex-wrap">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold shadow-xs shrink-0 group-hover:scale-105 transition-transform">
+                      <Users className="w-4 h-4" />
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap min-w-0">
+                      <h4 className="font-bold text-slate-900 text-sm sm:text-base group-hover:text-indigo-600 transition-colors flex items-center gap-1.5">
+                        Member Details
+                        <ChevronDown className={cn("w-4 h-4 text-indigo-500 group-hover:text-indigo-600 transition-transform duration-200", isMemberDetailsCollapsed && "-rotate-90")} />
+                      </h4>
+                      <span className="px-2 py-0.5 bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-full text-[10px] font-bold">
+                        {sortedMembers.length} Members
+                      </span>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <h4 className="font-bold text-slate-900 text-sm sm:text-base group-hover:text-indigo-600 transition-colors flex items-center gap-2">
-                      Member Details
-                      <ChevronDown className={cn("w-4 h-4 text-indigo-500 group-hover:text-indigo-600 transition-transform duration-200", isMemberDetailsCollapsed && "-rotate-90")} />
-                    </h4>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <CompactDropdownMenu
+                      label="Export"
+                      icon={<FileDown className="w-3.5 h-3.5" />}
+                      variant="blue"
+                      size="xs"
+                      stopPropagation
+                      loading={isExportingMemberPdf}
+                      title="Export member details list"
+                      items={[
+                        {
+                          id: 'member-details-print',
+                          label: 'Quick Print',
+                          sublabel: 'PDF',
+                          icon: <Printer className="w-3.5 h-3.5" />,
+                          tone: 'blue',
+                          onClick: () => exportMemberDetailsPdf(true),
+                        },
+                        {
+                          id: 'member-details-pdf',
+                          label: 'Download PDF',
+                          sublabel: '.pdf',
+                          icon: <FileDown className="w-3.5 h-3.5" />,
+                          tone: 'indigo',
+                          onClick: () => exportMemberDetailsPdf(false),
+                        },
+                      ]}
+                    />
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 flex-wrap shrink-0">
-                  <span className="px-3 py-1.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl text-xs sm:text-sm font-bold shadow-2xs">
-                    {sortedMembers.length} Members
-                  </span>
-                  <CompactDropdownMenu
-                    label="Export"
-                    icon={<FileDown className="w-3.5 h-3.5" />}
-                    variant="blue"
-                    size="xs"
-                    stopPropagation
-                    loading={isExportingMemberPdf}
-                    title="Export member details list"
-                    items={[
-                      {
-                        id: 'member-details-print',
-                        label: 'Quick Print',
-                        sublabel: 'PDF',
-                        icon: <Printer className="w-3.5 h-3.5" />,
-                        tone: 'blue',
-                        onClick: () => exportMemberDetailsPdf(true),
-                      },
-                      {
-                        id: 'member-details-pdf',
-                        label: 'Download PDF',
-                        sublabel: '.pdf',
-                        icon: <FileDown className="w-3.5 h-3.5" />,
-                        tone: 'indigo',
-                        onClick: () => exportMemberDetailsPdf(false),
-                      },
-                    ]}
-                  />
-                </div>
+                {/* Compact Admin Controls Strip inside Member Details Ribbon */}
+                {isAdmin && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="mt-2.5 pt-2.5 border-t border-indigo-100/90 dark:border-slate-800 flex flex-wrap items-center gap-1.5 cursor-default"
+                  >
+                    <CompactDropdownMenu
+                      label="Add Member"
+                      icon={<UserPlus className="w-3.5 h-3.5" />}
+                      variant="indigo"
+                      size="xs"
+                      align="left"
+                      menuWidthClass="w-60"
+                      stopPropagation
+                      title="Add a single member or bulk upload via Excel"
+                      items={[
+                        {
+                          id: 'member-add-individual',
+                          label: 'Add Individual',
+                          sublabel: 'Add a single member manually with address',
+                          icon: <UserPlus className="w-3.5 h-3.5" />,
+                          tone: 'indigo',
+                          onClick: () => {
+                            setAddMemberTab('individual');
+                            setIsAddingMember(true);
+                            setIsBulkAdding(false);
+                          },
+                        },
+                        {
+                          id: 'member-add-bulk',
+                          label: 'Bulk Upload (Excel)',
+                          sublabel: 'Import multiple members via Excel',
+                          icon: <FileSpreadsheet className="w-3.5 h-3.5" />,
+                          tone: 'emerald',
+                          onClick: () => {
+                            setAddMemberTab('bulk');
+                            setIsAddingMember(true);
+                            setIsBulkAdding(false);
+                          },
+                        },
+                      ]}
+                    />
+
+                    <CompactDropdownMenu
+                      label={isTriggeringReminders ? 'Sending...' : 'Reminders'}
+                      icon={<Bell className="w-3.5 h-3.5" />}
+                      badge={unpaidMembersForBatch.length}
+                      variant="emerald"
+                      size="xs"
+                      align="left"
+                      menuWidthClass="w-64"
+                      stopPropagation
+                      loading={isTriggeringReminders}
+                      title="Send WhatsApp or Email reminders to unpaid members"
+                      items={[
+                        {
+                          id: 'member-rem-whatsapp',
+                          label: 'Batch WhatsApp',
+                          sublabel: 'Send WhatsApp reminders',
+                          badge: unpaidMembersForBatch.length,
+                          icon: <MessageSquare className="w-3.5 h-3.5" />,
+                          tone: 'emerald',
+                          onClick: openBatchReminder,
+                        },
+                        {
+                          id: 'member-rem-email',
+                          label: isTriggeringReminders ? 'Sending Emails...' : 'Email Reminders',
+                          sublabel: "Email members who haven't paid",
+                          icon: <Mail className="w-3.5 h-3.5" />,
+                          tone: 'blue',
+                          disabled: isTriggeringReminders || isSendingReport,
+                          onClick: () => setShowReminderConfirm(true),
+                        },
+                      ]}
+                    />
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setAdvanceSummarySearch('');
+                        setShowAdvanceSummaryModal(true);
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 bg-gradient-to-r from-purple-50 via-indigo-50 to-purple-50 hover:from-purple-100 hover:to-indigo-100 text-purple-900 dark:from-purple-950/60 dark:to-indigo-950/60 dark:text-purple-200 dark:border-purple-800 border border-purple-200/90 rounded-lg text-xs font-semibold transition-all shadow-2xs active:scale-95 whitespace-nowrap cursor-pointer select-none"
+                      title="View members who have paid contributions in advance"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
+                      <span>Advance Payments</span>
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums bg-purple-600 text-white leading-none">
+                        {membersAdvanceList.length}
+                      </span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               {!isMemberDetailsCollapsed && (
-                <div className="space-y-4">
-                  <div className="bg-white rounded-3xl shadow-sm border border-slate-200/90 overflow-hidden">
+                <div className="space-y-3">
+                  <div className="bg-white rounded-2xl shadow-xs border border-slate-200/90 overflow-hidden">
                   {/* Desktop Table View */}
                   <div className="hidden lg:block w-full max-w-full overflow-hidden">
                     <div className="overflow-x-auto overflow-y-auto max-h-[75vh] w-full touch-pan-x overscroll-x-contain">
-                <table className="w-full min-w-[760px] text-left border-collapse whitespace-nowrap">
+                <table className="w-full text-left border-collapse whitespace-nowrap">
                   <thead className="sticky top-0 z-10 backdrop-blur-md bg-slate-50/90 shadow-2xs">
                     <tr className="bg-slate-50/90 backdrop-blur-md border-b border-slate-200/80">
-                      <th className="px-3 sm:px-3.5 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider w-10 border-r border-slate-200/60 select-none">#</th>
+                      <th className="px-2.5 py-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider w-9 border-r border-slate-200/60 select-none">#</th>
                       <th 
-                        className="px-3 sm:px-3.5 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors group border-r border-slate-200/60 select-none"
+                        className="px-2.5 py-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors group border-r border-slate-200/60 select-none"
                         onClick={() => handleSortMembers('name')}
                       >
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1">
                           Member
                           {memberSortConfig.field === 'name' ? (
                             memberSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
@@ -12004,10 +11973,10 @@ ${scheduleHighlights}
                         </div>
                       </th>
                       <th 
-                        className="px-3 sm:px-3.5 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors group border-r border-slate-200/60 select-none"
+                        className="px-2.5 py-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors group border-r border-slate-200/60 select-none"
                         onClick={() => handleSortMembers('contact')}
                       >
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1">
                           Contact
                           {memberSortConfig.field === 'contact' ? (
                             memberSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
@@ -12017,10 +11986,10 @@ ${scheduleHighlights}
                         </div>
                       </th>
                       <th 
-                        className="px-3 sm:px-3.5 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors group border-r border-slate-200/60 select-none"
+                        className="px-2.5 py-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors group border-r border-slate-200/60 select-none"
                         onClick={() => handleSortMembers('joinDate')}
                       >
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1">
                           Join Date
                           {memberSortConfig.field === 'joinDate' ? (
                             memberSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
@@ -12030,10 +11999,10 @@ ${scheduleHighlights}
                         </div>
                       </th>
                       <th 
-                        className="px-2.5 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors group border-r border-slate-200/60 select-none w-28 whitespace-nowrap"
+                        className="px-2.5 py-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors group border-r border-slate-200/60 select-none whitespace-nowrap"
                         onClick={() => handleSortMembers('totalPaid')}
                       >
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1">
                           Total Paid
                           {memberSortConfig.field === 'totalPaid' ? (
                             memberSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
@@ -12043,10 +12012,10 @@ ${scheduleHighlights}
                         </div>
                       </th>
                       <th 
-                        className="px-2.5 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors group border-r border-slate-200/60 select-none w-28 whitespace-nowrap"
+                        className="px-2.5 py-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors group border-r border-slate-200/60 select-none whitespace-nowrap"
                         onClick={() => handleSortMembers('status')}
                       >
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1">
                           Status
                           {memberSortConfig.field === 'status' ? (
                             memberSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
@@ -12055,7 +12024,7 @@ ${scheduleHighlights}
                           )}
                         </div>
                       </th>
-                      <th className="px-3 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider text-center w-28 whitespace-nowrap">Actions</th>
+                      <th className="px-2.5 py-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider text-center whitespace-nowrap">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -12089,38 +12058,41 @@ ${scheduleHighlights}
                           key={`desktop-member-${getMemberIdentifier(u) || 'mem'}-${idx}`} 
                           className="hover:bg-slate-50/80 transition-colors"
                         >
-                          <td className="px-3 sm:px-3.5 py-3 border-r border-slate-200/60">
-                            <span className="text-xs font-bold text-slate-400">{idx + 1}</span>
+                          <td className="px-2.5 py-1.5 border-r border-slate-200/60">
+                            <span className="text-[11px] font-bold text-slate-400">{idx + 1}</span>
                           </td>
-                          <td className="px-3 sm:px-3.5 py-3 border-r border-slate-200/60">
-                            <div className="flex flex-col min-w-0">
-                              <span className="text-sm font-semibold text-slate-900 truncate">{u.displayName || 'Unnamed'}</span>
-                              <span className="text-[11px] font-medium text-slate-400">
+                          <td className="px-2.5 py-1.5 border-r border-slate-200/60">
+                            <div className="flex flex-col min-w-0 leading-tight">
+                              <span className="text-xs font-semibold text-slate-900 truncate max-w-[165px]">{u.displayName || 'Unnamed'}</span>
+                              <span className="text-[10px] font-medium text-slate-400">
                                 {(u.role || 'member').toUpperCase()}
                                 {hasActiveLoan && <span className="text-amber-600 font-bold ml-0.5">(Loan)</span>}
                               </span>
                             </div>
                           </td>
-                          <td className="px-3 sm:px-3.5 py-3 border-r border-slate-200/60">
-                            <div className="flex flex-col min-w-0">
-                              <span className="text-sm text-slate-600 truncate">{u.email}</span>
-                              <span className="text-xs text-slate-500 font-medium flex items-center gap-1">
-                                <Phone className="w-3 h-3 text-indigo-500 shrink-0" />
-                                {u.phoneNumber || (u as any).phone || 'No mobile number'}
-                              </span>
-                              {u.address && (
-                                <span className="text-[11px] text-slate-500 font-medium flex items-center gap-1 mt-0.5 truncate max-w-[220px]" title={u.address}>
-                                  <MapPin className="w-3 h-3 text-rose-500 shrink-0" />
-                                  <span className="truncate">{u.address}</span>
+                          <td className="px-2.5 py-1.5 border-r border-slate-200/60">
+                            <div className="flex flex-col min-w-0 leading-tight">
+                              <span className="text-[11.5px] text-slate-700 truncate max-w-[205px]" title={u.email}>{u.email}</span>
+                              <div className="flex items-center gap-1.5 text-[10.5px] text-slate-500 font-medium min-w-0">
+                                <span className="flex items-center gap-0.5 shrink-0">
+                                  <Phone className="w-2.5 h-2.5 text-indigo-500 shrink-0" />
+                                  {u.phoneNumber || (u as any).phone || 'No mobile'}
                                 </span>
-                              )}
+                                {u.address && (
+                                  <span className="flex items-center gap-0.5 text-[10px] text-slate-400 truncate max-w-[125px]" title={u.address}>
+                                    <span className="text-slate-300">·</span>
+                                    <MapPin className="w-2.5 h-2.5 text-rose-500 shrink-0" />
+                                    <span className="truncate">{u.address}</span>
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </td>
-                          <td className="px-3 sm:px-3.5 py-3 border-r border-slate-200/60">
-                            <span className="text-xs text-slate-500">{u.joinDate}</span>
+                          <td className="px-2.5 py-1.5 border-r border-slate-200/60">
+                            <span className="text-[11px] text-slate-500 tabular-nums">{u.joinDate}</span>
                           </td>
-                          <td className="px-2.5 py-3 border-r border-slate-200/60 w-28 whitespace-nowrap">
-                            <span className="text-sm font-bold text-slate-900">₹{totalPaid.toLocaleString('en-IN')}</span>
+                          <td className="px-2.5 py-1.5 border-r border-slate-200/60 whitespace-nowrap leading-tight">
+                            <span className="text-xs font-bold text-slate-900 tabular-nums">₹{totalPaid.toLocaleString('en-IN')}</span>
                             {memberAdvanceSummary.count > 0 && (
                               <span 
                                 className="text-[9.5px] text-purple-600 font-bold block"
@@ -12130,8 +12102,8 @@ ${scheduleHighlights}
                               </span>
                             )}
                           </td>
-                          <td className="px-2.5 py-3 border-r border-slate-200/60 w-28 whitespace-nowrap">
-                            <div className="flex flex-col items-start gap-0.5">
+                          <td className="px-2.5 py-1.5 border-r border-slate-200/60 whitespace-nowrap">
+                            <div className="flex flex-col items-start gap-0.5 leading-tight">
                               {isAdmin && !paidThisMonth && isDueThisMonth ? (
                                 <button
                                   type="button"
@@ -12149,16 +12121,16 @@ ${scheduleHighlights}
                                     setContribPayMode('single');
                                     setIsAdding(true);
                                   }}
-                                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold border shadow-2xs transition-all select-none bg-amber-50 text-amber-800 border-amber-300 ring-1 ring-amber-500/20 hover:bg-amber-100 hover:border-amber-400 active:scale-95 cursor-pointer dark:bg-amber-950/80 dark:text-amber-200 dark:border-amber-600 dark:hover:bg-amber-900/80"
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border shadow-2xs transition-all select-none bg-amber-50 text-amber-800 border-amber-300 ring-1 ring-amber-500/20 hover:bg-amber-100 hover:border-amber-400 active:scale-95 cursor-pointer dark:bg-amber-950/80 dark:text-amber-200 dark:border-amber-600 dark:hover:bg-amber-900/80"
                                   title="Click to record due contribution"
                                 >
                                   <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-amber-500" />
                                   <span>Due</span>
-                                  <Plus className="w-3 h-3 text-amber-700 dark:text-amber-300 shrink-0" />
+                                  <Plus className="w-2.5 h-2.5 text-amber-700 dark:text-amber-300 shrink-0" />
                                 </button>
                               ) : (
                                 <span className={cn(
-                                  "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold border shadow-2xs transition-all select-none",
+                                  "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border shadow-2xs transition-all select-none",
                                   paidThisMonth 
                                     ? "bg-emerald-50 text-emerald-800 border-emerald-300 ring-1 ring-emerald-500/20 dark:bg-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600" 
                                     : !isDueThisMonth
@@ -12174,7 +12146,7 @@ ${scheduleHighlights}
                               </span>
                             </div>
                           </td>
-                          <td className="px-3 py-3 text-center w-28 whitespace-nowrap">
+                          <td className="px-2.5 py-1.5 text-center whitespace-nowrap">
                             {(() => {
                               const memberKey = getMemberIdentifier(u) || `mem-${idx}`;
                               const isMenuOpen = memberActionMenu?.memberKey === memberKey;
@@ -12204,12 +12176,12 @@ ${scheduleHighlights}
                                         }
                                       }}
                                       className={cn(
-                                        "px-2.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border border-slate-200 rounded-xl text-xs font-bold flex items-center gap-1 shadow-2xs active:scale-95 transition-all cursor-pointer select-none",
+                                        "px-2 py-1 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border border-slate-200 rounded-lg text-[11px] font-bold flex items-center gap-1 shadow-2xs active:scale-95 transition-all cursor-pointer select-none",
                                         isMenuOpen && "bg-indigo-50/80 border-indigo-300 text-indigo-700 ring-2 ring-indigo-100"
                                       )}
                                       title="Member Actions"
                                     >
-                                      <MoreHorizontal className="w-3.5 h-3.5 text-slate-500" />
+                                      <MoreHorizontal className="w-3 h-3 text-slate-500" />
                                       <span>Actions</span>
                                       <ChevronDown className={cn("w-3 h-3 text-slate-400 transition-transform duration-200", isMenuOpen && "rotate-180")} />
                                     </button>
@@ -12223,7 +12195,7 @@ ${scheduleHighlights}
                     })}
                     {sortedMembers.length === 0 && (
                       <tr>
-                        <td colSpan={7} className="px-6 py-12 text-center text-slate-400 italic">
+                        <td colSpan={7} className="px-4 py-8 text-center text-xs text-slate-400 italic">
                           {searchQuery 
                             ? `No members found matching "${searchQuery}".` 
                             : "No members registered yet."}
@@ -12899,14 +12871,14 @@ ${scheduleHighlights}
                     ) => (
                       <div className="w-full max-w-full">
                         <div className="overflow-x-auto overflow-y-auto max-h-[75vh] w-full touch-pan-x overscroll-x-contain">
-                          <table className="w-full min-w-[760px] text-left border-collapse whitespace-nowrap">
+                          <table className="w-full text-left border-collapse text-xs whitespace-nowrap">
                             <thead className="sticky top-0 z-10 backdrop-blur-md bg-slate-50/95 dark:bg-slate-800/95 shadow-2xs">
                               <tr className="border-b border-slate-200/80 dark:border-slate-700">
                                 <th
-                                  className="px-3.5 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider w-12 border-r border-slate-200/60 dark:border-slate-700/60 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors group select-none"
+                                  className="px-2.5 py-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider w-9 text-center border-r border-slate-200/60 dark:border-slate-700/60 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors group select-none"
                                   onClick={() => handleSortLoans('date')}
                                 >
-                                  <div className="flex items-center gap-1">
+                                  <div className="flex items-center justify-center gap-0.5">
                                     #
                                     {loanSortConfig.field === 'date' ? (
                                       loanSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
@@ -12916,10 +12888,10 @@ ${scheduleHighlights}
                                   </div>
                                 </th>
                                 <th
-                                  className="px-3.5 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider border-r border-slate-200/60 dark:border-slate-700/60 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors group select-none"
+                                  className="px-2.5 py-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider border-r border-slate-200/60 dark:border-slate-700/60 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors group select-none"
                                   onClick={() => handleSortLoans('name')}
                                 >
-                                  <div className="flex items-center gap-1.5">
+                                  <div className="flex items-center gap-1">
                                     Member
                                     {loanSortConfig.field === 'name' ? (
                                       loanSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
@@ -12929,10 +12901,10 @@ ${scheduleHighlights}
                                   </div>
                                 </th>
                                 <th
-                                  className="px-3.5 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider border-r border-slate-200/60 dark:border-slate-700/60 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors group select-none"
+                                  className="px-2.5 py-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider border-r border-slate-200/60 dark:border-slate-700/60 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors group select-none"
                                   onClick={() => handleSortLoans('amount')}
                                 >
-                                  <div className="flex items-center gap-1.5">
+                                  <div className="flex items-center gap-1">
                                     Loan Amount
                                     {loanSortConfig.field === 'amount' ? (
                                       loanSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
@@ -12942,10 +12914,10 @@ ${scheduleHighlights}
                                   </div>
                                 </th>
                                 <th
-                                  className="px-3.5 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider border-r border-slate-200/60 dark:border-slate-700/60 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors group select-none"
+                                  className="px-2.5 py-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider border-r border-slate-200/60 dark:border-slate-700/60 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors group select-none"
                                   onClick={() => handleSortLoans('details')}
                                 >
-                                  <div className="flex items-center gap-1.5">
+                                  <div className="flex items-center gap-1">
                                     Details
                                     {loanSortConfig.field === 'details' ? (
                                       loanSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
@@ -12955,10 +12927,10 @@ ${scheduleHighlights}
                                   </div>
                                 </th>
                                 <th
-                                  className="px-3.5 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider border-r border-slate-200/60 dark:border-slate-700/60 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors group select-none"
+                                  className="px-2.5 py-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider border-r border-slate-200/60 dark:border-slate-700/60 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors group select-none"
                                   onClick={() => handleSortLoans('status')}
                                 >
-                                  <div className="flex items-center gap-1.5">
+                                  <div className="flex items-center gap-1">
                                     Status
                                     {loanSortConfig.field === 'status' ? (
                                       loanSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
@@ -12968,10 +12940,10 @@ ${scheduleHighlights}
                                   </div>
                                 </th>
                                 <th
-                                  className="px-3.5 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider border-r border-slate-200/60 dark:border-slate-700/60 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors group select-none"
+                                  className="px-2.5 py-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider border-r border-slate-200/60 dark:border-slate-700/60 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors group select-none"
                                   onClick={() => handleSortLoans('date')}
                                 >
-                                  <div className="flex items-center gap-1.5">
+                                  <div className="flex items-center gap-1">
                                     Date
                                     {loanSortConfig.field === 'date' ? (
                                       loanSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
@@ -12981,10 +12953,10 @@ ${scheduleHighlights}
                                   </div>
                                 </th>
                                 <th
-                                  className="px-3.5 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider border-r border-slate-200/60 dark:border-slate-700/60 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors group select-none"
+                                  className="px-2.5 py-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider border-r border-slate-200/60 dark:border-slate-700/60 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors group select-none"
                                   onClick={() => handleSortLoans('paymentMode')}
                                 >
-                                  <div className="flex items-center gap-1.5">
+                                  <div className="flex items-center gap-1">
                                     Mode
                                     {loanSortConfig.field === 'paymentMode' ? (
                                       loanSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
@@ -12993,7 +12965,7 @@ ${scheduleHighlights}
                                     )}
                                   </div>
                                 </th>
-                                <th className="px-3.5 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider text-right">Actions</th>
+                                <th className="px-2.5 py-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider text-right">Actions</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -13011,88 +12983,88 @@ ${scheduleHighlights}
                                       isOldestPending && "bg-indigo-50/40 dark:bg-indigo-950/30"
                                     )}
                                   >
-                                    <td className="px-3.5 py-3 border-r border-slate-200/60 dark:border-slate-800">
-                                      <div className="flex items-center gap-1.5">
-                                        <span className="text-xs font-bold text-slate-400 tabular-nums">{idx + 1}</span>
+                                    <td className="px-2.5 py-1.5 w-9 text-center border-r border-slate-200/60 dark:border-slate-800">
+                                      <div className="flex items-center justify-center gap-1">
+                                        <span className="text-[11px] font-bold text-slate-400 tabular-nums">{idx + 1}</span>
                                         {isOldestPending && (
-                                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-indigo-100 text-indigo-700 rounded text-[10px] font-bold">
+                                          <span className="inline-flex items-center gap-0.5 px-1 py-0.5 bg-indigo-100 text-indigo-700 rounded text-[9px] font-bold">
                                             <Star className="w-2.5 h-2.5 fill-indigo-600" />
                                             FCFS
                                           </span>
                                         )}
                                       </div>
                                     </td>
-                                    <td className="px-3.5 py-3 border-r border-slate-200/60 dark:border-slate-800">
-                                      <div className="flex flex-col">
-                                        <div className="flex items-center gap-1.5 flex-wrap">
-                                          <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">{getSafeMemberDisplayName(targetUser, l.phoneNumber, l.userEmail) || targetUser?.displayName || l.userName || l.userEmail?.split('@')[0]}</span>
-                                          <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                                    <td className="px-2.5 py-1.5 border-r border-slate-200/60 dark:border-slate-800">
+                                      <div className="flex flex-col leading-tight">
+                                        <div className="flex items-center gap-1 flex-wrap">
+                                          <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">{getSafeMemberDisplayName(targetUser, l.phoneNumber, l.userEmail) || targetUser?.displayName || l.userName || l.userEmail?.split('@')[0]}</span>
+                                          <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">
                                             · {loanSeq.label}
                                           </span>
                                         </div>
-                                        <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">{targetUser?.phoneNumber || l.userEmail}</span>
+                                        <span className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums leading-tight">{targetUser?.phoneNumber || l.userEmail}</span>
                                       </div>
                                     </td>
-                                    <td className="px-3.5 py-3 border-r border-slate-200/60 dark:border-slate-800">
-                                      <div className="flex flex-col items-start gap-0.5">
-                                        <span className="text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">₹{l.amount.toLocaleString('en-IN')}</span>
-                                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
-                                          {l.installments || 10} Months
+                                    <td className="px-2.5 py-1.5 border-r border-slate-200/60 dark:border-slate-800">
+                                      <div className="flex flex-col items-start leading-tight">
+                                        <span className="text-xs font-bold text-slate-900 dark:text-slate-100 tabular-nums">₹{l.amount.toLocaleString('en-IN')}</span>
+                                        <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 tabular-nums leading-tight">
+                                          {l.installments || 10} Mo
                                         </span>
                                       </div>
                                     </td>
-                                    <td className="px-3.5 py-3 border-r border-slate-200/60 dark:border-slate-800">
+                                    <td className="px-2.5 py-1.5 border-r border-slate-200/60 dark:border-slate-800">
                                       {(() => {
                                         const displayDetails = l.details?.trim() === 'Admin Sanctioned Loan' ? 'Admin Sanctioned' : l.details;
                                         return (
-                                          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-[190px] truncate" title={displayDetails}>
+                                          <p className="text-[11px] text-slate-500 dark:text-slate-400 max-w-[155px] truncate" title={displayDetails}>
                                             {displayDetails || 'No details'}
                                           </p>
                                         );
                                       })()}
                                     </td>
-                                    <td className="px-3.5 py-3 border-r border-slate-200/60 dark:border-slate-800">
+                                    <td className="px-2.5 py-1.5 border-r border-slate-200/60 dark:border-slate-800">
                                       {l.status === 'pending' ? (
-                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200/90 shadow-2xs">
-                                          <Clock className="w-3 h-3 text-amber-600 shrink-0" />
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200/90 shadow-2xs">
+                                          <Clock className="w-2.5 h-2.5 text-amber-600 shrink-0" />
                                           <span>Pending</span>
                                         </span>
                                       ) : l.status === 'approved' ? (
-                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/90 shadow-2xs">
-                                          <Activity className="w-3 h-3 text-indigo-600 shrink-0" />
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/90 shadow-2xs">
+                                          <Activity className="w-2.5 h-2.5 text-indigo-600 shrink-0" />
                                           <span>Active</span>
                                         </span>
                                       ) : l.status === 'paid' ? (
-                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/90 shadow-2xs dark:bg-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600">
-                                          <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/90 shadow-2xs dark:bg-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600">
+                                          <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                                           <span>SETTLED</span>
                                         </span>
                                       ) : (
-                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200/90 shadow-2xs">
-                                          <XCircle className="w-3 h-3 text-rose-600 shrink-0" />
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200/90 shadow-2xs">
+                                          <XCircle className="w-2.5 h-2.5 text-rose-600 shrink-0" />
                                           <span>{l.status === 'declined' ? 'Declined' : ((l.status as any)?.toUpperCase?.() || 'Declined')}</span>
                                         </span>
                                       )}
                                     </td>
-                                    <td className="px-3.5 py-3 border-r border-slate-200/60 dark:border-slate-800">
-                                      <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                                    <td className="px-2.5 py-1.5 border-r border-slate-200/60 dark:border-slate-800">
+                                      <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                                         {l.createdAt?.toDate ? format(l.createdAt.toDate(), 'MMM dd, yyyy') : 'Just now'}
                                       </span>
                                     </td>
-                                    <td className="px-3.5 py-3 border-r border-slate-200/60 dark:border-slate-800">
+                                    <td className="px-2.5 py-1.5 border-r border-slate-200/60 dark:border-slate-800">
                                       {(() => {
                                         const modeInfo = getLoanDisbursalBreakdown(l, getInferredPaymentMode(l));
                                         if (modeInfo.isSplit) {
                                           return (
-                                            <div className="flex flex-col gap-0.5">
-                                              <span className="text-xs font-bold text-teal-700 dark:text-teal-400 whitespace-nowrap">
+                                            <div className="flex flex-col leading-tight">
+                                              <span className="text-[11px] font-bold text-teal-700 dark:text-teal-400 whitespace-nowrap">
                                                 Cash + Online
                                               </span>
                                               {modeInfo.compactBreakdown && (
-                                                <span className="text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 tabular-nums whitespace-nowrap">
-                                                  <span className="text-amber-700 dark:text-amber-400">₹{modeInfo.cashAmount.toLocaleString('en-IN')} Cash</span>
+                                                <span className="text-[10px] font-semibold text-slate-600 dark:text-slate-300 tabular-nums whitespace-nowrap leading-tight">
+                                                  <span className="text-amber-700 dark:text-amber-400">₹{modeInfo.cashAmount.toLocaleString('en-IN')} C</span>
                                                   {' · '}
-                                                  <span className="text-indigo-600 dark:text-indigo-400">₹{modeInfo.onlineAmount.toLocaleString('en-IN')} Online</span>
+                                                  <span className="text-indigo-600 dark:text-indigo-400">₹{modeInfo.onlineAmount.toLocaleString('en-IN')} O</span>
                                                 </span>
                                               )}
                                             </div>
@@ -13100,7 +13072,7 @@ ${scheduleHighlights}
                                         }
                                         return (
                                           <span className={cn(
-                                            "text-xs font-bold",
+                                            "text-[11px] font-bold",
                                             modeInfo.modeLabel === 'Online' ? "text-indigo-600 dark:text-indigo-400" : modeInfo.modeLabel === 'Cash' ? "text-amber-600 dark:text-amber-400" : "text-slate-400 italic"
                                           )}>
                                             {modeInfo.modeLabel || '-'}
@@ -13108,16 +13080,16 @@ ${scheduleHighlights}
                                         );
                                       })()}
                                     </td>
-                                    <td className="px-3.5 py-3 text-right">
-                                      <div className="flex items-center justify-end gap-1.5">
+                                    <td className="px-2.5 py-1.5 text-right">
+                                      <div className="flex items-center justify-end gap-1">
                                         <button
                                           type="button"
                                           onClick={() => printSingleLoanApplication(l)}
-                                          className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 active:scale-95 text-blue-600 border border-blue-200/90 transition-all shadow-2xs cursor-pointer"
+                                          className="p-1 rounded-md bg-blue-50 hover:bg-blue-100 active:scale-95 text-blue-600 border border-blue-200/90 transition-all shadow-2xs cursor-pointer"
                                           title="Print Loan Application Record"
                                           aria-label="Print Loan Application Record"
                                         >
-                                          <Printer className="w-3.5 h-3.5" />
+                                          <Printer className="w-3 h-3" />
                                         </button>
                                         {(hasRepayments || l.status === 'paid') ? (
                                           <button
@@ -13126,19 +13098,19 @@ ${scheduleHighlights}
                                               setLoanSubTab('repayments');
                                               setSelectedLoan(l);
                                             }}
-                                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/90 rounded-lg text-[11px] font-bold transition-all shadow-2xs group cursor-pointer whitespace-nowrap"
+                                            className="inline-flex items-center gap-1 px-2 py-0.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/90 rounded-md text-[10.5px] font-bold transition-all shadow-2xs group cursor-pointer whitespace-nowrap"
                                             title="View Repayment Schedule & Records"
                                           >
-                                            <IndianRupee className="w-3.5 h-3.5 text-indigo-600" />
+                                            <IndianRupee className="w-3 h-3 text-indigo-600" />
                                             <span>EMIs</span>
-                                            <ArrowRight className="w-3 h-3 text-indigo-400 group-hover:translate-x-0.5 transition-transform" />
+                                            <ArrowRight className="w-2.5 h-2.5 text-indigo-400 group-hover:translate-x-0.5 transition-transform" />
                                           </button>
                                         ) : (
                                           <>
                                             {l.status === 'pending' && (
                                               <button
                                                 onClick={() => approveLoan(l)}
-                                                className="px-2.5 py-1.5 bg-emerald-600 text-white text-xs font-bold rounded-lg hover:bg-emerald-700 transition-all cursor-pointer"
+                                                className="px-2 py-0.5 bg-emerald-600 text-white text-[11px] font-bold rounded-md hover:bg-emerald-700 transition-all cursor-pointer"
                                               >
                                                 Approve
                                               </button>
@@ -13149,7 +13121,7 @@ ${scheduleHighlights}
                                                   setDecliningLoanId(l.id!);
                                                   setLoanActionComment('');
                                                 }}
-                                                className="px-2.5 py-1.5 bg-amber-50 text-amber-600 text-xs font-bold rounded-lg hover:bg-amber-100 transition-all cursor-pointer"
+                                                className="px-2 py-0.5 bg-amber-50 text-amber-600 text-[11px] font-bold rounded-md hover:bg-amber-100 transition-all cursor-pointer"
                                               >
                                                 Decline
                                               </button>
@@ -13159,10 +13131,10 @@ ${scheduleHighlights}
                                                 setDeletingLoanId(l.id!);
                                                 setLoanActionComment('');
                                               }}
-                                              className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all cursor-pointer"
+                                              className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-all cursor-pointer"
                                               title="Delete Application"
                                             >
-                                              <Trash2 className="w-4 h-4" />
+                                              <Trash2 className="w-3.5 h-3.5" />
                                             </button>
                                           </>
                                         )}
@@ -13173,7 +13145,7 @@ ${scheduleHighlights}
                               })}
                               {displayedLoans.length === 0 && (
                                 <tr>
-                                  <td colSpan={8} className="px-6 py-10 text-center text-slate-400 italic text-sm">
+                                  <td colSpan={8} className="px-4 py-8 text-center text-slate-400 italic text-xs">
                                     {emptyMessage}
                                   </td>
                                 </tr>
@@ -13393,12 +13365,12 @@ ${scheduleHighlights}
                     );
 
                     return (
-                      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700/80 shadow-xs w-full max-w-full overflow-hidden">
+                      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-xs w-full max-w-full overflow-hidden">
                         {isDesktopDirectory ? (
                           /* Desktop: Pattern A Flat Underline Tab Bar + Full-Width Table */
                           <div>
-                            <div className="px-4 sm:px-5 border-b border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-4 flex-wrap bg-slate-50/50 dark:bg-slate-900/40">
-                              <nav aria-label="Loan Application Status" className="flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar">
+                            <div className="px-3 sm:px-4 border-b border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-3 flex-wrap bg-slate-50/50 dark:bg-slate-900/40">
+                              <nav aria-label="Loan Application Status" className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar">
                                 {statusTabs.map((tab) => {
                                   const Icon = tab.icon;
                                   const isSelected = activeStatusTab === tab.id;
@@ -13409,7 +13381,7 @@ ${scheduleHighlights}
                                       onClick={() => setLoanAppStatusTab(tab.id)}
                                       aria-current={isSelected ? 'page' : undefined}
                                       className={cn(
-                                        'relative py-3 px-2.5 text-xs sm:text-sm font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer focus-visible:outline-none',
+                                        'relative py-2 px-2 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer focus-visible:outline-none',
                                         isSelected
                                           ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 dark:border-indigo-400'
                                           : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-300 dark:hover:border-slate-600'
@@ -13425,7 +13397,7 @@ ${scheduleHighlights}
                                 })}
                               </nav>
 
-                              <div className="flex items-center gap-2 py-2 shrink-0 ml-auto">
+                              <div className="flex items-center gap-2 py-1.5 shrink-0 ml-auto">
                                 <CompactDropdownMenu
                                   label="Export"
                                   icon={<FileDown className="w-3.5 h-3.5" />}
@@ -13591,43 +13563,43 @@ ${scheduleHighlights}
                     );
                   })()
                 ) : loanSubTab === 'repayments' ? (
-                  <div className="space-y-6">
+                  <div className="space-y-4">
                     {/* Pending Payment Approvals */}
                     {filteredLoanPayments.filter(p => p.status === 'pending').length > 0 && (
-                      <div className="bg-amber-50 rounded-3xl border border-amber-100 p-6 mb-8">
-                        <div className="flex items-center gap-2 mb-4">
-                          <Clock className="w-5 h-5 text-amber-600" />
-                          <h3 className="font-bold text-amber-900">Pending Repayment Approvals</h3>
+                      <div className="bg-amber-50 rounded-2xl border border-amber-200/80 p-3.5 sm:p-4 mb-4">
+                        <div className="flex items-center gap-2 mb-2.5">
+                          <Clock className="w-4 h-4 text-amber-600" />
+                          <h3 className="font-bold text-sm text-amber-900">Pending Repayment Approvals</h3>
                         </div>
-                        <div className="space-y-3">
+                        <div className="space-y-2">
                           {filteredLoanPayments.filter(p => p.status === 'pending').map((p, idx) => {
                             const targetUser = findMemberForRecord(p, allUsers);
                             const uniqueKey = `pending-repayment-${p.id || 'repay'}-${p.userId || 'user'}-${idx}`;
                             return (
-                              <div key={uniqueKey} className="bg-white p-4 rounded-2xl border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative overflow-hidden">
-                                <div className="absolute top-0 right-0 px-2.5 py-0.5 bg-slate-900 text-[10px] font-black text-white rounded-bl-lg border-b border-l border-slate-950 shadow-xs z-10 select-none tracking-wide">
+                              <div key={uniqueKey} className="bg-white p-2.5 sm:p-3 rounded-xl border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 relative overflow-hidden">
+                                <div className="absolute top-0 right-0 px-2 py-0.5 bg-slate-900 text-[9.5px] font-black text-white rounded-bl-lg border-b border-l border-slate-950 shadow-xs z-10 select-none tracking-wide">
                                   #{idx + 1}
                                 </div>
-                                <div className="flex items-center gap-3">
-                                  <div className="w-10 h-10 bg-amber-100 text-amber-600 rounded-xl flex items-center justify-center font-bold">
+                                <div className="flex items-center gap-2.5">
+                                  <div className="w-8 h-8 bg-amber-100 text-amber-600 rounded-lg flex items-center justify-center font-bold text-xs shrink-0">
                                     {(targetUser?.displayName || (p as any).userName) ? (targetUser?.displayName || (p as any).userName)[0].toUpperCase() : '?'}
                                   </div>
-                                  <div>
-                                    <div className="flex items-center gap-2 flex-wrap">
-                                      <p className="text-sm font-bold text-slate-900">{targetUser?.displayName || (p as any).userName || p.userId}</p>
+                                  <div className="leading-tight">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <p className="text-xs font-bold text-slate-900">{targetUser?.displayName || (p as any).userName || p.userId}</p>
                                       {p.isExtraPrincipal && (
-                                        <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                        <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-200">
                                           Extra Principal
                                         </span>
                                       )}
                                       {!p.isExtraPrincipal && p.coveredDefaultMonths && p.coveredDefaultMonths.length > 0 && (
-                                        <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200">
+                                        <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200">
                                           +Overdue Int ({p.coveredDefaultMonths.map(cm => format(new Date(cm.year, cm.month - 1, 1), 'MMM yy')).join(', ')})
                                         </span>
                                       )}
                                     </div>
-                                    <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">
-                                      {format(new Date(p.year, p.month - 1), 'MMMM yyyy')} • Principal: ₹{p.amount.toLocaleString('en-IN')} • Interest: ₹{(p.interest || 0).toLocaleString('en-IN')}
+                                    <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider mt-0.5">
+                                      {format(new Date(p.year, p.month - 1), 'MMM yyyy')} • Prin: ₹{p.amount.toLocaleString('en-IN')} • Int: ₹{(p.interest || 0).toLocaleString('en-IN')}
                                       {!p.isExtraPrincipal && p.coveredDefaultMonths && p.coveredDefaultMonths.length > 0 && (
                                         <span className="text-rose-600 ml-1">
                                           (Incl. ₹{p.coveredDefaultMonths.reduce((s, cm) => s + (cm.interest || 0), 0).toLocaleString('en-IN')} defaulted int)
@@ -13636,21 +13608,21 @@ ${scheduleHighlights}
                                     </p>
                                   </div>
                                 </div>
-                                <div className="flex items-center gap-4">
-                                  <div className="text-right">
-                                    <p className="text-sm font-black text-slate-900">₹{(p.amount + p.interest).toLocaleString('en-IN')}</p>
-                                    <p className="text-[10px] text-slate-400 font-bold uppercase">Total Amount</p>
+                                <div className="flex items-center gap-3">
+                                  <div className="text-right leading-tight">
+                                    <p className="text-xs font-black text-slate-900">₹{(p.amount + p.interest).toLocaleString('en-IN')}</p>
+                                    <p className="text-[9.5px] text-slate-400 font-bold uppercase">Total</p>
                                   </div>
-                                  <div className="flex items-center gap-2">
+                                  <div className="flex items-center gap-1.5">
                                     <button 
                                       onClick={() => approveLoanPayment(p)}
-                                      className="px-4 py-2 bg-emerald-600 text-white text-xs font-bold rounded-xl hover:bg-emerald-700 transition-all"
+                                      className="px-3 py-1 bg-emerald-600 text-white text-xs font-bold rounded-lg hover:bg-emerald-700 transition-all cursor-pointer"
                                     >
                                       Approve
                                     </button>
                                     <button 
                                       onClick={() => declineLoanPayment(p.id!)}
-                                      className="px-4 py-2 bg-red-50 text-red-600 text-xs font-bold rounded-xl hover:bg-red-100 transition-all"
+                                      className="px-3 py-1 bg-red-50 text-red-600 text-xs font-bold rounded-lg hover:bg-red-100 transition-all cursor-pointer"
                                     >
                                       Decline
                                     </button>
@@ -13814,58 +13786,58 @@ ${scheduleHighlights}
                       const renderRepaymentOverviewGrid = () => (
                         <div className="grid grid-cols-2 lg:grid-cols-4 lg:divide-x divide-slate-200/80 dark:divide-slate-800 bg-white dark:bg-slate-900">
                           {/* KPI 1: Total Loan Issued */}
-                          <div className="px-4 sm:px-5 py-4 sm:py-5 hover:bg-purple-50/30 dark:hover:bg-purple-950/20 transition-colors flex flex-col justify-between min-w-0 border-r border-b border-slate-200/80 dark:border-slate-800 lg:border-r-0 lg:border-b-0">
+                          <div className="px-3 sm:px-3.5 py-2.5 sm:py-3 hover:bg-purple-50/30 dark:hover:bg-purple-950/20 transition-colors flex flex-col justify-between min-w-0 border-r border-b border-slate-200/80 dark:border-slate-800 lg:border-r-0 lg:border-b-0">
                             <div className="flex items-center justify-between gap-1.5 min-w-0">
                               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 truncate">Total Loan Issued</span>
                               <CreditCard className="w-3.5 h-3.5 text-purple-500 shrink-0" />
                             </div>
-                            <div className="mt-1.5 min-w-0">
-                              <div className="text-base sm:text-xl font-black text-purple-950 dark:text-purple-200 tracking-tight tabular-nums truncate">
+                            <div className="mt-1 min-w-0">
+                              <div className="text-sm sm:text-base font-black text-purple-950 dark:text-purple-200 tracking-tight tabular-nums truncate">
                                 ₹{financials.totalLoanIssued.toLocaleString('en-IN')}
                               </div>
-                              <div className="text-[10px] font-semibold text-purple-700 dark:text-purple-400 mt-0.5 truncate">All Time</div>
+                              <div className="text-[10px] font-semibold text-purple-700 dark:text-purple-400 truncate">All Time</div>
                             </div>
                           </div>
 
                           {/* KPI 2: Loan Paid */}
-                          <div className="px-4 sm:px-5 py-4 sm:py-5 hover:bg-emerald-50/30 dark:hover:bg-emerald-950/20 transition-colors flex flex-col justify-between min-w-0 border-b border-slate-200/80 dark:border-slate-800 lg:border-b-0">
+                          <div className="px-3 sm:px-3.5 py-2.5 sm:py-3 hover:bg-emerald-50/30 dark:hover:bg-emerald-950/20 transition-colors flex flex-col justify-between min-w-0 border-b border-slate-200/80 dark:border-slate-800 lg:border-b-0">
                             <div className="flex items-center justify-between gap-1.5 min-w-0">
                               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 truncate">Loan Paid</span>
                               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                             </div>
-                            <div className="mt-1.5 min-w-0">
-                              <div className="text-base sm:text-xl font-black text-emerald-700 dark:text-emerald-300 tracking-tight tabular-nums truncate">
+                            <div className="mt-1 min-w-0">
+                              <div className="text-sm sm:text-base font-black text-emerald-700 dark:text-emerald-300 tracking-tight tabular-nums truncate">
                                 ₹{financials.totalLoanPaid.toLocaleString('en-IN')}
                               </div>
-                              <div className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 mt-0.5 truncate">Recovered</div>
+                              <div className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 truncate">Recovered</div>
                             </div>
                           </div>
 
                           {/* KPI 3: Interest Paid */}
-                          <div className="px-4 sm:px-5 py-4 sm:py-5 hover:bg-amber-50/30 dark:hover:bg-amber-950/20 transition-colors flex flex-col justify-between min-w-0 border-r border-slate-200/80 dark:border-slate-800 lg:border-r-0">
+                          <div className="px-3 sm:px-3.5 py-2.5 sm:py-3 hover:bg-amber-50/30 dark:hover:bg-amber-950/20 transition-colors flex flex-col justify-between min-w-0 border-r border-slate-200/80 dark:border-slate-800 lg:border-r-0">
                             <div className="flex items-center justify-between gap-1.5 min-w-0">
                               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 truncate">Interest Paid</span>
                               <Percent className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                             </div>
-                            <div className="mt-1.5 min-w-0">
-                              <div className="text-base sm:text-xl font-black text-amber-700 dark:text-amber-300 tracking-tight tabular-nums truncate">
+                            <div className="mt-1 min-w-0">
+                              <div className="text-sm sm:text-base font-black text-amber-700 dark:text-amber-300 tracking-tight tabular-nums truncate">
                                 ₹{financials.totalInterest.toLocaleString('en-IN')}
                               </div>
-                              <div className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 mt-0.5 truncate">Earned</div>
+                              <div className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 truncate">Earned</div>
                             </div>
                           </div>
 
                           {/* KPI 4: Outstanding Balance */}
-                          <div className="px-4 sm:px-5 py-4 sm:py-5 hover:bg-rose-50/30 dark:hover:bg-rose-950/20 transition-colors flex flex-col justify-between min-w-0">
+                          <div className="px-3 sm:px-3.5 py-2.5 sm:py-3 hover:bg-rose-50/30 dark:hover:bg-rose-950/20 transition-colors flex flex-col justify-between min-w-0">
                             <div className="flex items-center justify-between gap-1.5 min-w-0">
                               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 truncate">Outstanding Balance</span>
                               <AlertCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
                             </div>
-                            <div className="mt-1.5 min-w-0">
-                              <div className="text-base sm:text-xl font-black text-rose-700 dark:text-rose-300 tracking-tight tabular-nums truncate">
+                            <div className="mt-1 min-w-0">
+                              <div className="text-sm sm:text-base font-black text-rose-700 dark:text-rose-300 tracking-tight tabular-nums truncate">
                                 ₹{financials.outstandingPrincipal.toLocaleString('en-IN')}
                               </div>
-                              <div className="text-[10px] font-semibold text-rose-700 dark:text-rose-400 mt-0.5 truncate">Principal Due</div>
+                              <div className="text-[10px] font-semibold text-rose-700 dark:text-rose-400 truncate">Principal Due</div>
                             </div>
                           </div>
                         </div>
@@ -13881,14 +13853,14 @@ ${scheduleHighlights}
                         return (
                           <div className="w-full max-w-full">
                             <div className="overflow-x-auto overflow-y-auto max-h-[75vh] w-full touch-pan-x overscroll-x-contain">
-                              <table className="w-full min-w-[800px] text-left border-collapse whitespace-nowrap">
+                              <table className="w-full text-left border-collapse text-xs whitespace-nowrap">
                                 <thead className="sticky top-0 z-10 backdrop-blur-md bg-slate-50/95 dark:bg-slate-800/95 shadow-2xs">
                                   <tr className="border-b border-slate-200/80 dark:border-slate-700 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                                     <th 
-                                      className="px-4 py-3.5 w-12 text-center border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
+                                      className="px-2.5 py-2 w-9 text-center border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
                                       onClick={() => handleSortLoans('date')}
                                     >
-                                      <div className="flex items-center justify-center gap-1">
+                                      <div className="flex items-center justify-center gap-0.5">
                                         #
                                         {loanSortConfig.field === 'date' ? (
                                           loanSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
@@ -13898,10 +13870,10 @@ ${scheduleHighlights}
                                       </div>
                                     </th>
                                     <th 
-                                      className="px-4 py-3.5 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
+                                      className="px-2.5 py-2 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
                                       onClick={() => handleSortLoans('name')}
                                     >
-                                      <div className="flex items-center gap-1.5">
+                                      <div className="flex items-center gap-1">
                                         Member
                                         {loanSortConfig.field === 'name' ? (
                                           loanSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
@@ -13911,10 +13883,10 @@ ${scheduleHighlights}
                                       </div>
                                     </th>
                                     <th 
-                                      className="px-4 py-3.5 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
+                                      className="px-2.5 py-2 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
                                       onClick={() => handleSortLoans('remaining')}
                                     >
-                                      <div className="flex items-center gap-1.5">
+                                      <div className="flex items-center gap-1">
                                         Loan Balance
                                         {loanSortConfig.field === 'remaining' ? (
                                           loanSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
@@ -13923,14 +13895,14 @@ ${scheduleHighlights}
                                         )}
                                       </div>
                                     </th>
-                                    <th className="px-4 py-3.5 border-r border-slate-200/60">
+                                    <th className="px-2.5 py-2 border-r border-slate-200/60">
                                       Progress
                                     </th>
                                     <th 
-                                      className="px-4 py-3.5 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
+                                      className="px-2.5 py-2 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors group select-none"
                                       onClick={() => handleSortLoans('monthlyStatus')}
                                     >
-                                      <div className="flex items-center gap-1.5">
+                                      <div className="flex items-center gap-1">
                                         {statusColumnHeader}
                                         {loanSortConfig.field === 'monthlyStatus' ? (
                                           loanSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
@@ -13939,7 +13911,7 @@ ${scheduleHighlights}
                                         )}
                                       </div>
                                     </th>
-                                    <th className="px-4 py-3.5 text-right">
+                                    <th className="px-2.5 py-2 text-right">
                                       Actions
                                     </th>
                                   </tr>
@@ -13972,32 +13944,32 @@ ${scheduleHighlights}
                                     return (
                                       <React.Fragment key={`repayment-loan-frag-${tabKey}-${l.id || 'repay'}-${idx}`}>
                                         <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
-                                          <td className="px-4 py-3.5 text-center font-bold text-slate-400 text-xs border-r border-slate-200/60">
+                                          <td className="px-2.5 py-1.5 w-9 text-center font-bold text-slate-400 text-[11px] border-r border-slate-200/60">
                                             {idx + 1}
                                           </td>
-                                          <td className="px-4 py-3.5 border-r border-slate-200/60">
-                                            <div className="min-w-0">
-                                              <div className="flex items-center gap-1.5 flex-wrap">
-                                                <h4 className="font-bold text-slate-900 text-sm truncate">{targetUser?.displayName || l.userEmail}</h4>
-                                                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">
+                                          <td className="px-2.5 py-1.5 border-r border-slate-200/60">
+                                            <div className="min-w-0 leading-tight">
+                                              <div className="flex items-center gap-1 flex-wrap">
+                                                <h4 className="font-bold text-slate-900 text-xs truncate">{targetUser?.displayName || l.userEmail}</h4>
+                                                <span className="px-1 py-0 rounded text-[9.5px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">
                                                   {loanSeq.label}
                                                 </span>
                                               </div>
-                                              <p className="text-xs text-slate-500 truncate">
+                                              <p className="text-[10px] text-slate-500 truncate leading-tight">
                                                 {targetUser?.phoneNumber || l.userEmail || '-'}
                                               </p>
                                             </div>
                                           </td>
-                                          <td className="px-4 py-3.5 border-r border-slate-200/60">
-                                            <div>
-                                              <p className="font-bold text-indigo-600 text-sm">₹{remainingTotal.toLocaleString('en-IN')}</p>
-                                              <p className="text-[11px] text-slate-400 font-medium">₹{remainingPrincipal.toLocaleString('en-IN')} Principal</p>
+                                          <td className="px-2.5 py-1.5 border-r border-slate-200/60">
+                                            <div className="leading-tight">
+                                              <p className="font-bold text-indigo-600 text-xs tabular-nums">₹{remainingTotal.toLocaleString('en-IN')}</p>
+                                              <p className="text-[10px] text-slate-400 font-medium tabular-nums leading-tight">₹{remainingPrincipal.toLocaleString('en-IN')} Principal</p>
                                             </div>
                                           </td>
-                                          <td className="px-4 py-3.5 border-r border-slate-200/60">
-                                            <div>
-                                              <p className="font-bold text-slate-900 text-xs">{paidInstallments} / {totalTenure} Paid</p>
-                                              <div className="w-24 bg-slate-100 h-1.5 rounded-full mt-1.5 overflow-hidden">
+                                          <td className="px-2.5 py-1.5 border-r border-slate-200/60">
+                                            <div className="leading-tight">
+                                              <p className="font-bold text-slate-900 text-[11px]">{paidInstallments} / {totalTenure} Paid</p>
+                                              <div className="w-20 bg-slate-100 h-1.5 rounded-full mt-1 overflow-hidden">
                                                 <div 
                                                   className="bg-indigo-600 h-full rounded-full transition-all duration-300" 
                                                   style={{ width: `${Math.min(100, (paidInstallments / totalTenure) * 100)}%` }}
@@ -14005,15 +13977,15 @@ ${scheduleHighlights}
                                               </div>
                                             </div>
                                           </td>
-                                          <td className="px-4 py-3.5 border-r border-slate-200/60">
+                                          <td className="px-2.5 py-1.5 border-r border-slate-200/60">
                                             {isSettledTab ? (
-                                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black border bg-emerald-50 text-emerald-700 border-emerald-300 shadow-2xs dark:bg-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600">
-                                                <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black border bg-emerald-50 text-emerald-700 border-emerald-300 shadow-2xs dark:bg-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600">
+                                                <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                                                 <span>Closed</span>
                                               </span>
                                             ) : (
                                               <span className={cn(
-                                                "inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold border",
+                                                "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border",
                                                 (isPaidThisMonth || isFullyPaid) ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600" : 
                                                 isPendingThisMonth ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/80 dark:text-amber-200 dark:border-amber-600" :
                                                 loanStartsFuture ? "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/80 dark:text-blue-200 dark:border-blue-600" :
@@ -14024,12 +13996,12 @@ ${scheduleHighlights}
                                               </span>
                                             )}
                                           </td>
-                                          <td className="px-4 py-3.5 text-right">
-                                            <div className="flex items-center justify-end gap-2">
+                                          <td className="px-2.5 py-1.5 text-right">
+                                            <div className="flex items-center justify-end gap-1.5">
                                               <button 
                                                 onClick={() => setSelectedLoan(selectedLoan?.id === l.id ? null : l)}
                                                 className={cn(
-                                                  "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all whitespace-nowrap border shadow-2xs cursor-pointer",
+                                                  "inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold transition-all whitespace-nowrap border shadow-2xs cursor-pointer",
                                                   selectedLoan?.id === l.id 
                                                     ? "bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700 shadow-xs" 
                                                     : "bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200/90"
@@ -14038,12 +14010,12 @@ ${scheduleHighlights}
                                               >
                                                 {selectedLoan?.id === l.id ? (
                                                   <>
-                                                    <X className="w-3.5 h-3.5" />
+                                                    <X className="w-3 h-3" />
                                                     <span>Close</span>
                                                   </>
                                                 ) : (
                                                   <>
-                                                    <Calendar className="w-3.5 h-3.5 text-indigo-600" />
+                                                    <Calendar className="w-3 h-3 text-indigo-600" />
                                                     <span>Schedule</span>
                                                   </>
                                                 )}
@@ -14134,24 +14106,24 @@ ${scheduleHighlights}
                                         {/* Expanded Schedule Row */}
                                         {selectedLoan?.id === l.id && (
                                           <tr className="bg-slate-50/40">
-                                            <td colSpan={6} className="p-4 sm:p-6 border-t border-b border-slate-200/80">
-                                              <div className="bg-white rounded-2xl border-2 border-indigo-100/90 overflow-hidden shadow-sm">
-                                                <div className="p-4 bg-gradient-to-r from-indigo-50/90 via-sky-50/70 to-indigo-50/50 text-slate-900 flex flex-wrap items-center justify-between gap-3 border-b border-indigo-100/80 shadow-2xs">
-                                                  <div className="flex items-center gap-3">
-                                                    <div className="w-10 h-10 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm shadow-indigo-200">
-                                                      <Calendar className="w-5 h-5 text-white" />
+                                            <td colSpan={6} className="p-2.5 sm:p-3.5 border-t border-b border-slate-200/80">
+                                              <div className="bg-white rounded-xl border border-indigo-200/90 overflow-hidden shadow-xs">
+                                                <div className="px-3 py-2.5 bg-gradient-to-r from-indigo-50/90 via-sky-50/70 to-indigo-50/50 text-slate-900 flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100/80 shadow-2xs">
+                                                  <div className="flex items-center gap-2.5">
+                                                    <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                                                      <Calendar className="w-4 h-4 text-white" />
                                                     </div>
-                                                    <div>
-                                                      <h4 className="font-black text-sm text-slate-900 flex items-center gap-2">
+                                                    <div className="leading-tight">
+                                                      <h4 className="font-black text-xs text-slate-900 flex items-center gap-1.5">
                                                         Repayment Schedule
-                                                        <span className="text-xs font-bold text-indigo-700">— {targetUser?.displayName || l.userEmail}</span>
+                                                        <span className="text-[11px] font-bold text-indigo-700">— {targetUser?.displayName || l.userEmail}</span>
                                                       </h4>
-                                                      <p className="text-[11px] text-slate-600 font-semibold mt-0.5">
+                                                      <p className="text-[10.5px] text-slate-600 font-semibold mt-0.5">
                                                         Loan: ₹{(l.approvedAmount || 0).toLocaleString('en-IN')} • Int: 0.5% p.m • EMI {totalTenure}
                                                       </p>
                                                     </div>
                                                   </div>
-                                                  <div className="flex items-center gap-2">
+                                                  <div className="flex items-center gap-1.5">
                                                     <CompactDropdownMenu
                                                       label="Export"
                                                       icon={<FileText className="w-3.5 h-3.5" />}
@@ -14193,14 +14165,14 @@ ${scheduleHighlights}
                                                         },
                                                       ]}
                                                     />
-                                                    <span className="text-xs font-black bg-emerald-100/90 text-emerald-800 border border-emerald-300 px-3 py-1.5 rounded-xl flex items-center gap-1.5 shadow-2xs">
-                                                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                                                    <span className="text-[11px] font-black bg-emerald-100/90 text-emerald-800 border border-emerald-300 px-2.5 py-1 rounded-lg flex items-center gap-1 shadow-2xs">
+                                                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                                                       {paidInstallments} / {totalTenure} Paid
                                                     </span>
                                                   </div>
                                                 </div>
                                                 
-                                                <div className="p-4 sm:p-5 space-y-3 bg-slate-50/60">
+                                                <div className="p-2.5 sm:p-3 space-y-2 bg-slate-50/60">
                                                   {loanSchedule.map((item, i) => {
                                                     const installmentNum = item.installmentNum;
                                                     const installmentDate = item.installmentDate;
@@ -14223,18 +14195,18 @@ ${scheduleHighlights}
                                                       <div 
                                                         key={`admin-loan-schedule-${l.id || 'loan'}-${idx}-${i}`} 
                                                         className={cn(
-                                                          "flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl border-2 transition-all shadow-2xs relative overflow-hidden",
+                                                          "flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2 sm:p-2.5 rounded-xl border transition-all shadow-2xs relative overflow-hidden",
                                                           isPaid ? "bg-gradient-to-r from-emerald-50/90 via-teal-50/40 to-emerald-50/20 border-emerald-300/80" :
                                                           isPending ? "bg-gradient-to-r from-amber-50/95 via-orange-50/40 to-amber-50/20 border-amber-300/90" :
                                                           isDefaultedMissed ? (item.isDefaultInterestCovered ? "bg-gradient-to-r from-slate-50/90 via-amber-50/25 to-slate-50/50 border-amber-300/70" : "bg-gradient-to-r from-rose-50/95 via-red-50/40 to-rose-50/25 border-rose-300/90") :
-                                                          isCurrentMonth ? "bg-gradient-to-r from-indigo-50 via-blue-50/60 to-indigo-50/30 border-indigo-400 ring-2 ring-indigo-200/60 shadow-xs" :
+                                                          isCurrentMonth ? "bg-gradient-to-r from-indigo-50 via-blue-50/60 to-indigo-50/30 border-indigo-400 ring-1 ring-indigo-200/60 shadow-xs" :
                                                           isFuture ? "bg-gradient-to-r from-slate-50/95 via-white to-slate-50/80 border-slate-200/90 opacity-80" :
                                                           "bg-gradient-to-r from-rose-50/90 via-orange-50/30 to-rose-50/20 border-rose-300/90"
                                                         )}
                                                       >
-                                                        <div className="flex items-center gap-3.5 min-w-0">
+                                                        <div className="flex items-center gap-2.5 min-w-0">
                                                           <div className={cn(
-                                                            "w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center font-black text-xs shrink-0 shadow-2xs",
+                                                            "w-7 h-7 rounded-lg flex items-center justify-center font-black text-[11px] shrink-0 shadow-2xs",
                                                             isPaid ? "bg-emerald-600 text-white" :
                                                             isPending ? "bg-amber-500 text-white" :
                                                             isDefaultedMissed ? (item.isDefaultInterestCovered ? "bg-amber-500 text-white" : "bg-rose-600 text-white") :
@@ -14245,10 +14217,10 @@ ${scheduleHighlights}
                                                             #{installmentNum}
                                                           </div>
                                                           <div className="min-w-0">
-                                                            <div className="flex items-center gap-2 flex-wrap">
-                                                              <p className="text-sm font-black text-slate-900" title={format(installmentDate, 'MMMM yyyy')}>{format(installmentDate, 'MMMyy')}</p>
+                                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                                              <p className="text-xs font-black text-slate-900" title={format(installmentDate, 'MMMM yyyy')}>{format(installmentDate, 'MMMyy')}</p>
                                                               <span className={cn(
-                                                                "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border shadow-2xs",
+                                                                "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-extrabold border shadow-2xs",
                                                                 isPaid ? "bg-emerald-100 text-emerald-800 border-emerald-300" :
                                                                 isPending ? "bg-amber-100 text-amber-800 border-amber-300" :
                                                                 isDefaultedMissed ? (
@@ -14262,7 +14234,7 @@ ${scheduleHighlights}
                                                                 isFuture ? "bg-slate-100 text-slate-600 border-slate-200" :
                                                                 "bg-rose-100 text-rose-800 border-rose-300"
                                                               )}>
-                                                                {isPaid && <CheckCircle2 className="w-3 h-3 text-emerald-600 inline" />}
+                                                                {isPaid && <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600 inline" />}
                                                                 {isPaid ? 'PAID'
                                                                   : isPending ? 'AWAITING APPROVAL'
                                                                   : isDefaultedMissed ? (
@@ -14312,21 +14284,21 @@ ${scheduleHighlights}
                                                           </div>
                                                         </div>
 
-                                                        <div className="flex items-center gap-3 sm:gap-4 flex-wrap sm:flex-nowrap justify-between sm:justify-end border-t sm:border-t-0 pt-2 sm:pt-0 border-slate-200/60">
-                                                          <div className="bg-white/80 backdrop-blur-xs px-2.5 py-1 rounded-xl border border-slate-200/80 text-center min-w-[70px]">
+                                                        <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap sm:flex-nowrap justify-between sm:justify-end border-t sm:border-t-0 pt-1.5 sm:pt-0 border-slate-200/60">
+                                                          <div className="bg-white/80 backdrop-blur-xs px-2 py-0.5 rounded-lg border border-slate-200/80 text-center min-w-[60px]">
                                                             <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">Mode</p>
                                                             <p className={cn(
-                                                              "text-xs font-black truncate",
+                                                              "text-[11px] font-black truncate",
                                                               displayPayment?.paymentMode === 'Online' ? "text-indigo-600" : displayPayment?.paymentMode === 'Cash' ? "text-amber-600" : "text-slate-400 italic"
                                                             )}>
                                                               {displayPayment?.paymentMode || (isPaid || isPending ? (displayPayment?.paymentMethod || 'Online') : '-')}
                                                             </p>
                                                           </div>
 
-                                                          <div className="bg-white/80 backdrop-blur-xs px-2 py-1 rounded-xl border border-slate-200/80 text-center flex flex-col items-center justify-center min-w-[85px]">
+                                                          <div className="bg-white/80 backdrop-blur-xs px-2 py-0.5 rounded-lg border border-slate-200/80 text-center flex flex-col items-center justify-center min-w-[78px]">
                                                             <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">Rcpt</p>
                                                             {isPaid && (payment || displayPayment) ? (
-                                                              <div className="inline-flex items-center rounded-lg shadow-2xs border border-indigo-200/90 overflow-hidden bg-white">
+                                                              <div className="inline-flex items-center rounded-md shadow-2xs border border-indigo-200/90 overflow-hidden bg-white">
                                                                 <button 
                                                                   type="button"
                                                                   onClick={() => setSelectedReceiptLoanPayment({
@@ -14341,7 +14313,7 @@ ${scheduleHighlights}
                                                                     total,
                                                                     paidPaymentsInMonth: item.paidPaymentsInMonth
                                                                   })}
-                                                                  className="px-2 py-0.5 bg-indigo-50/80 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer active:scale-95"
+                                                                  className="px-1.5 py-0.5 bg-indigo-50/80 hover:bg-indigo-100 text-indigo-700 text-[10.5px] font-bold transition-all flex items-center gap-1 cursor-pointer active:scale-95"
                                                                   title="View & Print Loan Installment Receipt"
                                                                 >
                                                                   <FileText className="w-3 h-3 text-indigo-600" />
@@ -14362,7 +14334,7 @@ ${scheduleHighlights}
                                                                     paidPaymentsInMonth: item.paidPaymentsInMonth
                                                                   }, targetUser)}
                                                                   disabled={isExportingReceiptPdf}
-                                                                  className="p-1 text-indigo-600 hover:text-indigo-800 hover:bg-indigo-100 border-l border-indigo-200/90 transition-all cursor-pointer disabled:opacity-50"
+                                                                  className="p-0.5 text-indigo-600 hover:text-indigo-800 hover:bg-indigo-100 border-l border-indigo-200/90 transition-all cursor-pointer disabled:opacity-50"
                                                                   title="Direct Download PDF Receipt"
                                                                 >
                                                                   <FileDown className="w-3 h-3" />
@@ -14373,19 +14345,19 @@ ${scheduleHighlights}
                                                             )}
                                                           </div>
 
-                                                          <div className="bg-white/80 backdrop-blur-xs px-2.5 py-1 rounded-xl border border-slate-200/80 text-center min-w-[85px]">
+                                                          <div className="bg-white/80 backdrop-blur-xs px-2 py-0.5 rounded-lg border border-slate-200/80 text-center min-w-[78px]">
                                                             <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">Paid On</p>
-                                                            <p className="text-xs font-bold text-slate-700 truncate">
+                                                            <p className="text-[11px] font-bold text-slate-700 truncate">
                                                               {paidOnDate}
                                                             </p>
                                                           </div>
 
-                                                          <div className="text-right min-w-[90px]">
+                                                          <div className="text-right min-w-[76px]">
                                                             <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">Total</p>
-                                                            <span className="text-sm sm:text-base font-black text-slate-950">₹{total.toLocaleString('en-IN')}</span>
+                                                            <span className="text-xs sm:text-sm font-black text-slate-950">₹{total.toLocaleString('en-IN')}</span>
                                                           </div>
 
-                                                          <div className="flex items-center gap-2">
+                                                          <div className="flex items-center gap-1.5">
                                                             {isAdmin && !isSettledOrClosed && isPaid && (
                                                               <>
                                                                 {isCurrentMonth && remainingPrincipal > 0 && (
@@ -14403,10 +14375,10 @@ ${scheduleHighlights}
                                                                         isExtraPrincipal: true
                                                                       });
                                                                     }}
-                                                                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all shadow-xs bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer active:scale-95"
+                                                                    className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-all shadow-xs bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer active:scale-95"
                                                                     title="Record Additional Principal for this month (Interest ₹0)"
                                                                   >
-                                                                    <PlusCircle className="w-3.5 h-3.5" />
+                                                                    <PlusCircle className="w-3 h-3" />
                                                                     <span>Prin</span>
                                                                   </button>
                                                                 )}
@@ -14418,14 +14390,14 @@ ${scheduleHighlights}
                                                                         disabled={isClosed}
                                                                         onClick={() => setDeletingRepaymentId((payment?.id || displayPayment?.id)!)}
                                                                         className={cn(
-                                                                          "p-1.5 rounded-xl transition-all border",
+                                                                          "p-1 rounded-lg transition-all border",
                                                                           isClosed
                                                                             ? "text-slate-300 opacity-40 cursor-not-allowed border-slate-200/40 hover:bg-transparent"
                                                                             : "text-slate-400 hover:text-red-600 hover:bg-red-50 border-slate-200/60 hover:border-red-200 cursor-pointer"
                                                                         )}
                                                                         title={isClosed ? "Deletion disabled post monthly close (after 10th)" : "Delete Repayment Record"}
                                                                       >
-                                                                        <Trash2 className={cn("w-4 h-4", isClosed ? "text-slate-300" : "text-red-500")} />
+                                                                        <Trash2 className={cn("w-3.5 h-3.5", isClosed ? "text-slate-300" : "text-red-500")} />
                                                                       </button>
                                                                     );
                                                                   })()
@@ -14448,10 +14420,10 @@ ${scheduleHighlights}
                                                                     isExtraPrincipal: false
                                                                   });
                                                                 }}
-                                                                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all shadow-xs bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer active:scale-95"
+                                                                className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-all shadow-xs bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer active:scale-95"
                                                                 title="Record Payment Manually"
                                                               >
-                                                                <PlusCircle className="w-3.5 h-3.5" />
+                                                                <PlusCircle className="w-3 h-3" />
                                                                 <span>Record</span>
                                                               </button>
                                                             )}
@@ -14470,7 +14442,7 @@ ${scheduleHighlights}
                                   })}
                                   {displayedRepaymentLoans.length === 0 && (
                                     <tr>
-                                      <td colSpan={6} className="px-6 py-10 text-center text-slate-400 italic text-sm">
+                                      <td colSpan={6} className="px-4 py-8 text-center text-slate-400 italic text-xs">
                                         {emptyRepaymentMessage}
                                       </td>
                                     </tr>
@@ -15065,12 +15037,12 @@ ${scheduleHighlights}
                       };
 
                       return (
-                        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700/80 shadow-xs w-full max-w-full overflow-hidden">
+                        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-xs w-full max-w-full overflow-hidden">
                           {isDesktopDirectory ? (
                             /* Desktop: Pattern A Flat Underline Tab Bar + Full-Width Table / Overview */
                             <div>
-                              <div className="px-4 sm:px-5 border-b border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-3 flex-wrap bg-slate-50/50 dark:bg-slate-900/40">
-                                <nav aria-label="Loan Repayment Views" className="flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar">
+                              <div className="px-3 sm:px-4 border-b border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-3 flex-wrap bg-slate-50/50 dark:bg-slate-900/40">
+                                <nav aria-label="Loan Repayment Views" className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar">
                                   {repaymentTabs.map((tab) => {
                                     const Icon = tab.icon;
                                     const isSelected = loanRepaymentStatusTab === tab.id;
@@ -15086,7 +15058,7 @@ ${scheduleHighlights}
                                         onClick={() => setLoanRepaymentStatusTab(tab.id)}
                                         aria-current={isSelected ? 'page' : undefined}
                                         className={cn(
-                                          'relative py-3 px-2.5 text-xs sm:text-sm font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer focus-visible:outline-none',
+                                          'relative py-2 px-2 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer focus-visible:outline-none',
                                           isSelected
                                             ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 dark:border-indigo-400'
                                             : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-300 dark:hover:border-slate-600'
@@ -15104,7 +15076,7 @@ ${scheduleHighlights}
                                   })}
                                 </nav>
 
-                                <div className="py-2 shrink-0 ml-auto">
+                                <div className="py-1.5 shrink-0 ml-auto">
                                   {renderRepaymentContextActions(activeRepayTabMeta.id)}
                                 </div>
                               </div>
@@ -15229,37 +15201,35 @@ ${scheduleHighlights}
                     isExporting={isExportingLoanPdf || isExportingLoanExcel}
                   />
                 ) : (
-                  <div className="space-y-6">
-                    <div className="bg-white rounded-3xl p-5 sm:p-7 border-2 border-indigo-200/90 shadow-sm space-y-6">
+                  <div className="space-y-3 max-w-4xl">
+                    <div className="bg-white rounded-2xl p-3.5 sm:p-4 border border-indigo-200/90 shadow-xs space-y-3.5">
                       {/* Header */}
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-                        <div className="flex items-center gap-3">
-                          <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold shrink-0 shadow-xs border border-indigo-200/70">
-                            <Calculator className="w-6 h-6" />
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold shrink-0 shadow-2xs border border-indigo-200/70">
+                            <Calculator className="w-4 h-4" />
                           </div>
-                          <div>
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <h3 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">Loan Projection &amp; EMI Calculator</h3>
-                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
-                                0.5% Monthly Reducing Rate
-                              </span>
-                            </div>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h3 className="text-sm sm:text-base font-black text-slate-900 tracking-tight">Loan Projection &amp; EMI Calculator</h3>
+                            <span className="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
+                              0.5% Monthly Reducing Rate
+                            </span>
                           </div>
                         </div>
                       </div>
 
                       {/* Loan Amount Input & Presets */}
-                      <div className="space-y-3">
+                      <div className="space-y-2">
                         <div className="flex items-center justify-between">
-                          <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                          <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
                             Required Loan Amount <span className="text-slate-400 font-normal">(Max ₹1,00,000 / 1 Lakh)</span>
                           </label>
-                          <span className="text-sm font-black text-indigo-600">
+                          <span className="text-xs sm:text-sm font-black text-indigo-600 tabular-nums">
                             ₹{Number(loanAmount || 0).toLocaleString('en-IN')}
                           </span>
                         </div>
                         <div className="relative">
-                          <span className="absolute left-4 top-1/2 -translate-y-1/2 font-bold text-slate-400 text-lg">₹</span>
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-slate-400 text-sm">₹</span>
                           <input 
                             type="number" 
                             max={100000}
@@ -15268,12 +15238,12 @@ ${scheduleHighlights}
                             value={loanAmount || ''}
                             onChange={(e) => setLoanAmount(Math.min(100000, Math.max(0, Number(e.target.value))))}
                             placeholder="Enter amount (e.g. 10000 or up to 100000)"
-                            className="w-full pl-9 pr-4 py-3 sm:py-3.5 bg-slate-50 rounded-2xl border border-slate-200 text-slate-900 font-black text-xl sm:text-2xl focus:ring-2 focus:ring-indigo-500 focus:bg-white outline-none transition-all"
+                            className="w-full pl-7 pr-3 py-2 bg-slate-50 rounded-xl border border-slate-200 text-slate-900 font-black text-base sm:text-lg focus:ring-2 focus:ring-indigo-500 focus:bg-white outline-none transition-all tabular-nums"
                           />
                         </div>
 
                         {/* Range Slider */}
-                        <div className="px-1">
+                        <div className="px-0.5">
                           <input 
                             type="range" 
                             min={5000}
@@ -15283,7 +15253,7 @@ ${scheduleHighlights}
                             onChange={(e) => setLoanAmount(Number(e.target.value))}
                             className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600"
                           />
-                          <div className="flex justify-between text-[10px] text-slate-400 font-bold mt-1">
+                          <div className="flex justify-between text-[10px] text-slate-400 font-bold mt-0.5 tabular-nums">
                             <span>₹5,000</span>
                             <span>₹25,000</span>
                             <span>₹50,000</span>
@@ -15300,9 +15270,9 @@ ${scheduleHighlights}
                               type="button"
                               onClick={() => setLoanAmount(amt)}
                               className={cn(
-                                "px-3 py-1.5 rounded-xl text-xs font-bold transition-all border cursor-pointer",
+                                "px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all border cursor-pointer",
                                 loanAmount === amt 
-                                  ? "bg-indigo-600 text-white border-indigo-600 shadow-xs" 
+                                  ? "bg-indigo-600 text-white border-indigo-600 shadow-2xs" 
                                   : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
                               )}
                             >
@@ -15313,37 +15283,37 @@ ${scheduleHighlights}
                       </div>
 
                       {/* Interactive Loan Calculator Tool Container */}
-                      <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-indigo-50/70 via-purple-50/40 to-slate-50 border-2 border-indigo-200/80 shadow-xs space-y-4">
+                      <div className="p-3 sm:p-3.5 rounded-xl bg-gradient-to-br from-indigo-50/70 via-purple-50/40 to-slate-50 border border-indigo-200/80 shadow-2xs space-y-2.5">
                         <div className="flex items-center justify-between flex-wrap gap-2">
-                          <div className="flex items-center gap-2">
-                            <Calculator className="w-4 h-4 text-indigo-600" />
-                            <span className="text-xs font-black text-slate-900 uppercase tracking-wider">
+                          <div className="flex items-center gap-1.5">
+                            <Calculator className="w-3.5 h-3.5 text-indigo-600" />
+                            <span className="text-[11px] font-black text-slate-900 uppercase tracking-wider">
                               Projected EMI &amp; Repayment Calculator
                             </span>
                           </div>
-                          <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 border border-indigo-200">
+                          <span className="text-[9.5px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 border border-indigo-200">
                             0.5% Monthly Reducing
                           </span>
                         </div>
 
                         {/* Fixed Monthly Principal Rule Banner */}
-                        <div className="bg-white p-3 rounded-xl border border-indigo-100/90 shadow-2xs flex items-center justify-between flex-wrap gap-2">
-                          <div className="flex items-center gap-2.5">
-                            <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center font-black text-xs shrink-0 border border-indigo-200/60">
+                        <div className="bg-white p-2 sm:p-2.5 rounded-lg border border-indigo-100/90 shadow-2xs flex items-center justify-between flex-wrap gap-2">
+                          <div className="flex items-center gap-2">
+                            <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center font-black text-[11px] shrink-0 border border-indigo-200/60">
                               ₹5K
                             </div>
-                            <div>
-                              <p className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                            <div className="leading-tight">
+                              <p className="text-xs font-bold text-slate-900 flex items-center gap-1">
                                 Monthly Principal: <span className="text-indigo-600 font-black">₹5,000 / month</span>
                               </p>
                               <p className="text-[10px] text-slate-500 font-medium">
-                                Loan is divided by ₹5,000 per month (e.g. ₹50,000 = 10 mos, ₹1,00,000 = 20 mos)
+                                Loan divided by ₹5,000/mo (e.g. ₹50,000 = 10 mos, ₹1,00,000 = 20 mos)
                               </p>
                             </div>
                           </div>
-                          <div className="text-right">
-                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Calculated Tenure</span>
-                            <span className="text-xs sm:text-sm font-black text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-lg border border-indigo-200/80 inline-block">
+                          <div className="text-right leading-tight">
+                            <span className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block">Calculated Tenure</span>
+                            <span className="text-xs font-black text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200/80 inline-block mt-0.5">
                               {loanProjection.tenure} Months ({loanProjection.tenure} Installments)
                             </span>
                           </div>
@@ -15352,39 +15322,39 @@ ${scheduleHighlights}
                         {/* 4 Projected Key Metric Cards */}
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                           {/* Monthly Principal */}
-                          <div className="bg-white p-2.5 sm:p-3 rounded-xl border border-slate-200/90 shadow-2xs">
-                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider truncate">Principal / Mo</p>
-                            <p className="text-sm sm:text-base font-black text-slate-900 mt-0.5 truncate">
+                          <div className="bg-white p-2 sm:p-2.5 rounded-lg border border-slate-200/90 shadow-2xs leading-tight">
+                            <p className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider truncate">Principal / Mo</p>
+                            <p className="text-sm font-black text-slate-900 mt-0.5 truncate tabular-nums">
                               ₹{loanProjection.monthlyPrincipal.toLocaleString('en-IN')}
                             </p>
-                            <p className="text-[9.5px] text-slate-400 mt-0.5 truncate">{loanProjection.tenure} installments</p>
+                            <p className="text-[9.5px] text-slate-400 truncate">{loanProjection.tenure} installments</p>
                           </div>
 
                           {/* 1st Month Payment */}
-                          <div className="bg-white p-2.5 sm:p-3 rounded-xl border border-indigo-200/90 shadow-2xs bg-gradient-to-b from-indigo-50/30 to-white">
-                            <p className="text-[10px] font-bold text-indigo-600 uppercase tracking-wider truncate">1st Month EMI</p>
-                            <p className="text-sm sm:text-base font-black text-indigo-600 mt-0.5 truncate">
+                          <div className="bg-white p-2 sm:p-2.5 rounded-lg border border-indigo-200/90 shadow-2xs bg-gradient-to-b from-indigo-50/30 to-white leading-tight">
+                            <p className="text-[9.5px] font-bold text-indigo-600 uppercase tracking-wider truncate">1st Month EMI</p>
+                            <p className="text-sm font-black text-indigo-600 mt-0.5 truncate tabular-nums">
                               ₹{loanProjection.firstMonthPayment.toLocaleString('en-IN')}
                             </p>
-                            <p className="text-[9.5px] text-indigo-500/80 mt-0.5 truncate">Peak payment</p>
+                            <p className="text-[9.5px] text-indigo-500/80 truncate">Peak payment</p>
                           </div>
 
                           {/* Total Interest */}
-                          <div className="bg-white p-2.5 sm:p-3 rounded-xl border border-purple-200/90 shadow-2xs bg-gradient-to-b from-purple-50/30 to-white">
-                            <p className="text-[10px] font-bold text-purple-600 uppercase tracking-wider truncate">Total Interest</p>
-                            <p className="text-sm sm:text-base font-black text-purple-700 mt-0.5 truncate">
+                          <div className="bg-white p-2 sm:p-2.5 rounded-lg border border-purple-200/90 shadow-2xs bg-gradient-to-b from-purple-50/30 to-white leading-tight">
+                            <p className="text-[9.5px] font-bold text-purple-600 uppercase tracking-wider truncate">Total Interest</p>
+                            <p className="text-sm font-black text-purple-700 mt-0.5 truncate tabular-nums">
                               ₹{loanProjection.totalInterest.toLocaleString('en-IN')}
                             </p>
-                            <p className="text-[9.5px] text-purple-500/80 mt-0.5 truncate">Over full term</p>
+                            <p className="text-[9.5px] text-purple-500/80 truncate">Over full term</p>
                           </div>
 
                           {/* Total Repayable */}
-                          <div className="bg-white p-2.5 sm:p-3 rounded-xl border border-emerald-200/90 shadow-2xs bg-gradient-to-b from-emerald-50/30 to-white">
-                            <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider truncate">Total Due</p>
-                            <p className="text-sm sm:text-base font-black text-emerald-700 mt-0.5 truncate">
+                          <div className="bg-white p-2 sm:p-2.5 rounded-lg border border-emerald-200/90 shadow-2xs bg-gradient-to-b from-emerald-50/30 to-white leading-tight">
+                            <p className="text-[9.5px] font-bold text-emerald-600 uppercase tracking-wider truncate">Total Due</p>
+                            <p className="text-sm font-black text-emerald-700 mt-0.5 truncate tabular-nums">
                               ₹{loanProjection.totalRepayable.toLocaleString('en-IN')}
                             </p>
-                            <p className="text-[9.5px] text-emerald-600/80 mt-0.5 truncate">P + Interest</p>
+                            <p className="text-[9.5px] text-emerald-600/80 truncate">P + Interest</p>
                           </div>
                         </div>
 
@@ -15394,9 +15364,9 @@ ${scheduleHighlights}
                             <button
                               type="button"
                               onClick={() => setAdminProjectionScheduleExpanded(!adminProjectionScheduleExpanded)}
-                              className="flex-1 flex items-center justify-between px-3 py-2 bg-white hover:bg-slate-50 border border-indigo-200/80 rounded-xl text-xs font-bold text-indigo-700 transition-colors shadow-2xs cursor-pointer"
+                              className="flex-1 flex items-center justify-between px-2.5 py-1.5 bg-white hover:bg-slate-50 border border-indigo-200/80 rounded-lg text-xs font-bold text-indigo-700 transition-colors shadow-2xs cursor-pointer"
                             >
-                              <div className="flex items-center gap-2">
+                              <div className="flex items-center gap-1.5">
                                 <Table className="w-3.5 h-3.5 text-indigo-500" />
                                 <span>{adminProjectionScheduleExpanded ? 'Hide' : 'View'} Month-by-Month Projected Schedule ({loanProjection.tenure} Months)</span>
                               </div>
@@ -15408,7 +15378,7 @@ ${scheduleHighlights}
                                 label="Export"
                                 icon={<FileDown className="w-3.5 h-3.5" />}
                                 variant="indigo"
-                                size="sm"
+                                size="xs"
                                 disabled={isExportingProjectionPdf || loanProjection.principal <= 0}
                                 loading={isExportingProjectionPdf}
                                 title="Export loan projection schedule"
@@ -15443,19 +15413,19 @@ ${scheduleHighlights}
                           </div>
 
                           {adminProjectionScheduleExpanded && (
-                            <div className="mt-2.5 bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
-                              <div className="max-h-72 overflow-y-auto">
-                                <table className="w-full text-left text-xs">
-                                  <thead className="bg-slate-50 border-b border-slate-100 text-[10px] font-bold text-slate-500 uppercase tracking-wider sticky top-0 bg-slate-50/95 backdrop-blur-xs">
+                            <div className="mt-2 bg-white rounded-xl border border-slate-200/90 overflow-hidden shadow-2xs">
+                              <div className="max-h-72 overflow-x-auto overflow-y-auto">
+                                <table className="w-full text-left border-collapse text-xs whitespace-nowrap">
+                                  <thead className="sticky top-0 z-10 backdrop-blur-md bg-slate-50/95 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider shadow-2xs">
                                     <tr>
-                                      <th className="py-2 px-2.5">Month</th>
-                                      <th className="py-2 px-2 text-right">Principal</th>
-                                      <th className="py-2 px-2 text-right">Interest (0.5%)</th>
-                                      <th className="py-2 px-2 text-right">Monthly Due</th>
+                                      <th className="py-2 px-2.5 border-r border-slate-200/60">Month</th>
+                                      <th className="py-2 px-2.5 text-right border-r border-slate-200/60">Principal</th>
+                                      <th className="py-2 px-2.5 text-right border-r border-slate-200/60">Interest (0.5%)</th>
+                                      <th className="py-2 px-2.5 text-right border-r border-slate-200/60">Monthly Due</th>
                                       <th className="py-2 px-2.5 text-right">Balance</th>
                                     </tr>
                                   </thead>
-                                  <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+                                  <tbody className="divide-y divide-slate-100 font-medium text-slate-700 tabular-nums">
                                     {loanProjection.schedule.map((row) => (
                                       <tr 
                                         key={`admin-calc-row-${row.month}`}
@@ -15465,32 +15435,32 @@ ${scheduleHighlights}
                                           row.month === loanProjection.tenure && "bg-emerald-50/30"
                                         )}
                                       >
-                                        <td className="py-1.5 px-2.5 font-bold text-slate-900">
+                                        <td className="py-1.5 px-2.5 font-bold text-slate-900 border-r border-slate-200/60">
                                           Month {row.month}
-                                          {row.month === 1 && <span className="ml-1 text-[9px] text-indigo-600 font-semibold">(1st)</span>}
-                                          {row.month === loanProjection.tenure && <span className="ml-1 text-[9px] text-emerald-600 font-semibold">(Last)</span>}
+                                          {row.month === 1 && <span className="ml-1 text-[9.5px] text-indigo-600 font-semibold">(1st)</span>}
+                                          {row.month === loanProjection.tenure && <span className="ml-1 text-[9.5px] text-emerald-600 font-semibold">(Last)</span>}
                                         </td>
-                                        <td className="py-1.5 px-2 text-right">₹{row.principalPayment.toLocaleString('en-IN')}</td>
-                                        <td className="py-1.5 px-2 text-right text-indigo-600 font-semibold">₹{row.interestPayment.toLocaleString('en-IN')}</td>
-                                        <td className="py-1.5 px-2 text-right font-black text-slate-900">₹{row.totalPayment.toLocaleString('en-IN')}</td>
+                                        <td className="py-1.5 px-2.5 text-right border-r border-slate-200/60">₹{row.principalPayment.toLocaleString('en-IN')}</td>
+                                        <td className="py-1.5 px-2.5 text-right text-indigo-600 font-semibold border-r border-slate-200/60">₹{row.interestPayment.toLocaleString('en-IN')}</td>
+                                        <td className="py-1.5 px-2.5 text-right font-black text-slate-900 border-r border-slate-200/60">₹{row.totalPayment.toLocaleString('en-IN')}</td>
                                         <td className="py-1.5 px-2.5 text-right font-bold text-slate-500">
                                           {row.closingBalance > 0 ? `₹${row.closingBalance.toLocaleString('en-IN')}` : '₹0'}
                                         </td>
                                       </tr>
                                     ))}
                                   </tbody>
-                                  <tfoot className="bg-slate-100/90 border-t border-slate-200 text-xs font-black text-slate-900">
+                                  <tfoot className="bg-slate-100/90 border-t border-slate-200 text-xs font-black text-slate-900 tabular-nums">
                                     <tr>
-                                      <td className="py-2 px-2.5">Total</td>
-                                      <td className="py-2 px-2 text-right">₹{loanProjection.principal.toLocaleString('en-IN')}</td>
-                                      <td className="py-2 px-2 text-right text-indigo-600">₹{loanProjection.totalInterest.toLocaleString('en-IN')}</td>
-                                      <td className="py-2 px-2 text-right text-emerald-700">₹{loanProjection.totalRepayable.toLocaleString('en-IN')}</td>
-                                      <td className="py-2 px-2.5 text-right text-slate-500">-</td>
+                                      <td className="py-1.5 px-2.5 border-r border-slate-200/60">Total</td>
+                                      <td className="py-1.5 px-2.5 text-right border-r border-slate-200/60">₹{loanProjection.principal.toLocaleString('en-IN')}</td>
+                                      <td className="py-1.5 px-2.5 text-right text-indigo-600 border-r border-slate-200/60">₹{loanProjection.totalInterest.toLocaleString('en-IN')}</td>
+                                      <td className="py-1.5 px-2.5 text-right text-emerald-700 border-r border-slate-200/60">₹{loanProjection.totalRepayable.toLocaleString('en-IN')}</td>
+                                      <td className="py-1.5 px-2.5 text-right text-slate-500">-</td>
                                     </tr>
                                   </tfoot>
                                 </table>
                               </div>
-                              <p className="p-2 text-[10px] text-slate-400 text-center border-t border-slate-100 bg-slate-50/50">
+                              <p className="py-1.5 px-2.5 text-[10px] text-slate-400 text-center border-t border-slate-100 bg-slate-50/50">
                                 *Installments are due between the 1st and 10th of every month. Reducing interest rate is 0.5% monthly.
                               </p>
                             </div>
@@ -15499,9 +15469,9 @@ ${scheduleHighlights}
                       </div>
 
                       {/* Admin Guidance Box */}
-                      <div className="p-3.5 bg-blue-50/70 rounded-2xl border border-blue-200/80 flex items-start gap-3">
-                        <AlertCircle className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-                        <p className="text-xs text-blue-900 leading-relaxed font-medium">
+                      <div className="p-2.5 bg-blue-50/70 rounded-xl border border-blue-200/80 flex items-center gap-2">
+                        <AlertCircle className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                        <p className="text-[11px] text-blue-900 leading-snug font-medium">
                           Share projection before sanction: ₹5,000/mo principal, reducing interest &amp; due dates.
                         </p>
                       </div>
@@ -16458,37 +16428,37 @@ ${scheduleHighlights}
               };
 
               return (
-                <div className="space-y-5 sm:space-y-6 w-full max-w-full overflow-hidden">
+                <div className="space-y-3 w-full max-w-4xl overflow-hidden">
                   {/* 1. Monthly Collection Summary Card */}
-                  <div className="bg-gradient-to-r from-indigo-50/90 via-slate-50 to-white text-slate-900 rounded-2xl sm:rounded-3xl p-3.5 sm:p-6 shadow-sm border-2 border-indigo-200/90 transition-all max-w-full overflow-hidden">
-                    <div className={cn("flex flex-col lg:flex-row lg:items-center justify-between gap-4", isMonthlyCollectionSummaryExpanded && "pb-5 border-b border-indigo-100/80")}>
+                  <div className="bg-gradient-to-r from-indigo-50/90 via-slate-50 to-white text-slate-900 rounded-2xl p-3 sm:p-3.5 shadow-xs border border-indigo-200/90 transition-all max-w-full overflow-hidden">
+                    <div className={cn("flex flex-col lg:flex-row lg:items-center justify-between gap-2.5", isMonthlyCollectionSummaryExpanded && "pb-2.5 border-b border-indigo-100/80")}>
                       <div 
                         onClick={() => setIsMonthlyCollectionSummaryExpanded(!isMonthlyCollectionSummaryExpanded)}
-                        className="flex items-center gap-3.5 cursor-pointer group select-none"
+                        className="flex items-center gap-2.5 cursor-pointer group select-none"
                       >
-                        <div className="w-10 h-10 bg-indigo-600 rounded-2xl flex items-center justify-center text-white shrink-0 group-hover:scale-105 transition-transform shadow-xs">
-                          <IndianRupee className="w-5 h-5" />
+                        <div className="w-8 h-8 bg-indigo-600 rounded-xl flex items-center justify-center text-white shrink-0 group-hover:scale-105 transition-transform shadow-xs">
+                          <IndianRupee className="w-4 h-4" />
                         </div>
                         <div>
                           <div className="flex items-center gap-2">
-                            <h3 className="font-bold text-lg text-slate-900 group-hover:text-indigo-600 transition-colors flex items-center gap-2">
+                            <h3 className="font-bold text-sm sm:text-base text-slate-900 group-hover:text-indigo-600 transition-colors flex items-center gap-1.5">
                               Monthly Collection Summary
                               <ChevronDown className={cn("w-4 h-4 text-indigo-500 group-hover:text-indigo-600 transition-transform duration-200", !isMonthlyCollectionSummaryExpanded && "-rotate-90")} />
                             </h3>
-                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                               Live
                             </span>
                           </div>
                           {isMonthlyCollectionSummaryExpanded ? (
-                            <div className="flex items-center gap-2 sm:gap-3 flex-wrap text-[11px] sm:text-xs font-medium mt-1">
+                            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap text-[11px] font-medium mt-0.5">
                               {/* Contributions counts */}
-                              <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-                                <span className="font-bold text-slate-700 text-[11px] sm:text-xs">Contributions -</span>
-                                <span className="flex items-center gap-1 font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs whitespace-nowrap">
+                              <div className="flex items-center gap-1 flex-wrap shrink-0">
+                                <span className="font-bold text-slate-700 text-[11px]">Contributions -</span>
+                                <span className="flex items-center gap-1 font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-300 px-1.5 py-0.5 rounded text-[10.5px] shadow-2xs whitespace-nowrap">
                                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 inline-block" />
                                   Paid: {contribPaidCount}
                                 </span>
-                                <span className="flex items-center gap-1 font-bold text-amber-800 bg-amber-100/80 border border-amber-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs whitespace-nowrap">
+                                <span className="flex items-center gap-1 font-bold text-amber-800 bg-amber-100/80 border border-amber-300 px-1.5 py-0.5 rounded text-[10.5px] shadow-2xs whitespace-nowrap">
                                   <span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block" />
                                   Due: {contribDueCount}
                                 </span>
@@ -16497,13 +16467,13 @@ ${scheduleHighlights}
                               <span className="text-slate-300 hidden sm:inline select-none">•</span>
 
                               {/* Loan counts */}
-                              <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-                                <span className="font-bold text-slate-700 text-[11px] sm:text-xs">Loan -</span>
-                                <span className="flex items-center gap-1 font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs whitespace-nowrap">
+                              <div className="flex items-center gap-1 flex-wrap shrink-0">
+                                <span className="font-bold text-slate-700 text-[11px]">Loan -</span>
+                                <span className="flex items-center gap-1 font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-300 px-1.5 py-0.5 rounded text-[10.5px] shadow-2xs whitespace-nowrap">
                                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 inline-block" />
                                   Paid: {loanPaidCount}
                                 </span>
-                                <span className="flex items-center gap-1 font-bold text-amber-800 bg-amber-100/80 border border-amber-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs whitespace-nowrap">
+                                <span className="flex items-center gap-1 font-bold text-amber-800 bg-amber-100/80 border border-amber-300 px-1.5 py-0.5 rounded text-[10.5px] shadow-2xs whitespace-nowrap">
                                   <span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block" />
                                   Due: {loanDueCount}
                                 </span>
@@ -16527,7 +16497,7 @@ ${scheduleHighlights}
                         const isNextDisabled = collectionYear >= maxYear && collectionMonth >= 12;
 
                         return (
-                          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
+                          <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap shrink-0">
                             {isMonthlyCollectionSummaryExpanded && (
                               <>
                                 <div className="flex items-center bg-white rounded-2xl p-1 border border-slate-200 shadow-xs">
@@ -16608,7 +16578,7 @@ ${scheduleHighlights}
                                       setCollectionMonth(new Date().getMonth() + 1);
                                       setCollectionYear(new Date().getFullYear());
                                     }}
-                                    className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-xs font-bold rounded-2xl text-white transition-all shadow-sm whitespace-nowrap cursor-pointer"
+                                    className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-xs font-bold rounded-xl text-white transition-all shadow-xs whitespace-nowrap cursor-pointer"
                                   >
                                     Current Month
                                   </button>
@@ -16620,7 +16590,7 @@ ${scheduleHighlights}
                               label="Export"
                               icon={<FileDown className="w-3.5 h-3.5" />}
                               variant="blue"
-                              size="sm"
+                              size="xs"
                               stopPropagation
                               loading={isExportingMonthlyPdf}
                               title="Export Monthly Collection Statement"
@@ -16656,64 +16626,68 @@ ${scheduleHighlights}
                       })()}
                     </div>
 
-                    {/* Collection Metrics Grid - 3 Core Non-Overlapping Cards */}
+                    {/* Collection Metrics Grid - 3 Compact Non-Overlapping Cards */}
                     {isMonthlyCollectionSummaryExpanded && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-3.5 mt-4 sm:mt-5 max-w-full">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 mt-2.5 max-w-full">
                         {/* Card 1: Total Received (Emerald) */}
-                        <div className="bg-gradient-to-br from-emerald-50/90 via-emerald-50/40 to-white dark:from-emerald-950/35 dark:via-slate-900 dark:to-slate-900 p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-emerald-200/90 dark:border-emerald-800/70 hover:border-emerald-400 hover:shadow-md hover:shadow-emerald-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0 sm:col-span-2 lg:col-span-1">
+                        <div className="bg-gradient-to-br from-emerald-50/90 via-emerald-50/40 to-white dark:from-emerald-950/35 dark:via-slate-900 dark:to-slate-900 p-2.5 sm:p-3 rounded-xl shadow-2xs border border-emerald-200/90 dark:border-emerald-800/70 hover:border-emerald-400 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0 sm:col-span-2 lg:col-span-1">
                           <div>
-                            <div className="flex items-center justify-between gap-1.5 mb-2.5">
-                              <div className="w-7.5 h-7.5 rounded-xl bg-emerald-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                                <IndianRupee className="w-4 h-4" />
+                            <div className="flex items-center justify-between gap-1.5 mb-1">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <div className="w-6 h-6 rounded-lg bg-emerald-600 text-white shadow-2xs flex items-center justify-center shrink-0">
+                                  <IndianRupee className="w-3.5 h-3.5" />
+                                </div>
+                                <h4 className="text-emerald-950 dark:text-emerald-200 text-[10.5px] font-bold uppercase tracking-wider truncate">Total Received</h4>
                               </div>
-                              <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-100/90 dark:bg-emerald-950/80 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
+                              <span className="text-[9.5px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-100/90 dark:bg-emerald-950/80 border border-emerald-200 dark:border-emerald-800 px-1.5 py-0.5 rounded uppercase tracking-wider whitespace-nowrap shrink-0">
                                 Total
                               </span>
                             </div>
-                            <h4 className="text-emerald-950 dark:text-emerald-200 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Total Received</h4>
-                            <div className="mt-0.5 text-xl sm:text-2xl font-black text-emerald-700 dark:text-emerald-300 tracking-tight truncate">
+                            <div className="text-lg sm:text-xl font-black text-emerald-700 dark:text-emerald-300 tracking-tight leading-tight truncate">
                               ₹{grandTotalMonthlyReceived.toLocaleString("en-IN")}
                             </div>
-                            <p className="mt-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                            <p className="mt-0.5 text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate leading-tight">
                               Contributions + Loan Repayments
                             </p>
                           </div>
-                          <div className="mt-2.5 pt-2 border-t border-emerald-100/90 dark:border-emerald-900/60 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+                          <div className="mt-1.5 pt-1.5 border-t border-emerald-100/90 dark:border-emerald-900/60 flex items-center justify-between gap-2 text-[10px] flex-nowrap">
                             <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="By Cash" aria-label="By Cash">
-                              <Banknote className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                              <Banknote className="w-3 h-3 text-amber-600 shrink-0" />
                               <span className="font-black text-amber-700 dark:text-amber-400">₹{grandTotalCashReceived.toLocaleString("en-IN")}</span>
                             </div>
                             <span className="text-slate-300 dark:text-slate-700 select-none">|</span>
                             <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="By Online" aria-label="By Online">
-                              <Smartphone className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                              <Smartphone className="w-3 h-3 text-indigo-600 shrink-0" />
                               <span className="font-black text-indigo-700 dark:text-indigo-300">₹{grandTotalOnlineReceived.toLocaleString("en-IN")}</span>
                             </div>
                           </div>
                         </div>
 
                         {/* Card 2: Contributions (Indigo — Base + Late Fees unified) */}
-                        <div className="bg-gradient-to-br from-indigo-50/90 via-indigo-50/40 to-white dark:from-indigo-950/35 dark:via-slate-900 dark:to-slate-900 p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-indigo-200/90 dark:border-indigo-800/70 hover:border-indigo-400 hover:shadow-md hover:shadow-indigo-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
+                        <div className="bg-gradient-to-br from-indigo-50/90 via-indigo-50/40 to-white dark:from-indigo-950/35 dark:via-slate-900 dark:to-slate-900 p-2.5 sm:p-3 rounded-xl shadow-2xs border border-indigo-200/90 dark:border-indigo-800/70 hover:border-indigo-400 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
                           <div>
-                            <div className="flex items-center justify-between gap-1.5 mb-2.5">
-                              <div className="w-7.5 h-7.5 rounded-xl bg-indigo-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                                <Wallet className="w-4 h-4" />
+                            <div className="flex items-center justify-between gap-1.5 mb-1">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <div className="w-6 h-6 rounded-lg bg-indigo-600 text-white shadow-2xs flex items-center justify-center shrink-0">
+                                  <Wallet className="w-3.5 h-3.5" />
+                                </div>
+                                <h4 className="text-indigo-950 dark:text-indigo-200 text-[10.5px] font-bold uppercase tracking-wider truncate">Contributions</h4>
                               </div>
-                              <div className="flex items-center gap-1.5 shrink-0">
+                              <div className="flex items-center gap-1 shrink-0">
                                 {monthlyLateFeesTotal > 0 && (
-                                  <span className="text-[10px] font-bold text-rose-700 dark:text-rose-300 bg-rose-100/90 dark:bg-rose-950/70 border border-rose-200 dark:border-rose-800 px-1.5 py-0.5 rounded-md whitespace-nowrap">
+                                  <span className="text-[9.5px] font-bold text-rose-700 dark:text-rose-300 bg-rose-100/90 dark:bg-rose-950/70 border border-rose-200 dark:border-rose-800 px-1.5 py-0.5 rounded whitespace-nowrap">
                                     {monthlyLateFeesCount} Late
                                   </span>
                                 )}
-                                <span className="text-[10px] font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-100/90 dark:bg-indigo-950/80 border border-indigo-200 dark:border-indigo-800 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
+                                <span className="text-[9.5px] font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-100/90 dark:bg-indigo-950/80 border border-indigo-200 dark:border-indigo-800 px-1.5 py-0.5 rounded uppercase tracking-wider whitespace-nowrap">
                                   {monthlyPaidContributions.length} Paid
                                 </span>
                               </div>
                             </div>
-                            <h4 className="text-indigo-950 dark:text-indigo-200 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Contributions</h4>
-                            <div className="mt-0.5 text-xl sm:text-2xl font-black text-indigo-950 dark:text-white tracking-tight truncate">
+                            <div className="text-lg sm:text-xl font-black text-indigo-950 dark:text-white tracking-tight leading-tight truncate">
                               ₹{monthlyContributionTotal.toLocaleString("en-IN")}
                             </div>
-                            <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[11px] font-semibold">
+                            <div className="mt-0.5 flex items-center gap-1.5 flex-wrap text-[10.5px] font-semibold leading-tight">
                               <span className="text-slate-600 dark:text-slate-300">
                                 Base: <span className="font-bold text-slate-800 dark:text-slate-100">₹{monthlyBaseContributionsTotal.toLocaleString("en-IN")}</span>
                               </span>
@@ -16727,35 +16701,37 @@ ${scheduleHighlights}
                               )}
                             </div>
                           </div>
-                          <div className="mt-2.5 pt-2 border-t border-indigo-100/90 dark:border-indigo-900/60 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+                          <div className="mt-1.5 pt-1.5 border-t border-indigo-100/90 dark:border-indigo-900/60 flex items-center justify-between gap-2 text-[10px] flex-nowrap">
                             <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="Contributions Cash" aria-label="Contributions Cash">
-                              <Banknote className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                              <Banknote className="w-3 h-3 text-amber-600 shrink-0" />
                               <span className="font-black text-amber-700 dark:text-amber-400">₹{monthlyContribCashReceived.toLocaleString("en-IN")}</span>
                             </div>
                             <span className="text-slate-300 dark:text-slate-700 select-none">|</span>
                             <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="Contributions Online" aria-label="Contributions Online">
-                              <Smartphone className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                              <Smartphone className="w-3 h-3 text-indigo-600 shrink-0" />
                               <span className="font-black text-indigo-700 dark:text-indigo-300">₹{monthlyContribOnlineReceived.toLocaleString("en-IN")}</span>
                             </div>
                           </div>
                         </div>
 
                         {/* Card 3: Loan Repayments (Purple — Total + Principal & Interest split unified) */}
-                        <div className="bg-gradient-to-br from-purple-50/90 via-purple-50/40 to-white dark:from-purple-950/35 dark:via-slate-900 dark:to-slate-900 p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-purple-200/90 dark:border-purple-800/70 hover:border-purple-400 hover:shadow-md hover:shadow-purple-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
+                        <div className="bg-gradient-to-br from-purple-50/90 via-purple-50/40 to-white dark:from-purple-950/35 dark:via-slate-900 dark:to-slate-900 p-2.5 sm:p-3 rounded-xl shadow-2xs border border-purple-200/90 dark:border-purple-800/70 hover:border-purple-400 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
                           <div>
-                            <div className="flex items-center justify-between gap-1.5 mb-2.5">
-                              <div className="w-7.5 h-7.5 rounded-xl bg-purple-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                                <Coins className="w-4 h-4" />
+                            <div className="flex items-center justify-between gap-1.5 mb-1">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <div className="w-6 h-6 rounded-lg bg-purple-600 text-white shadow-2xs flex items-center justify-center shrink-0">
+                                  <Coins className="w-3.5 h-3.5" />
+                                </div>
+                                <h4 className="text-purple-950 dark:text-purple-200 text-[10.5px] font-bold uppercase tracking-wider truncate">Loan Repayments</h4>
                               </div>
-                              <span className="text-[10px] font-bold text-purple-700 dark:text-purple-300 bg-purple-100/90 dark:bg-purple-950/80 border border-purple-200 dark:border-purple-800 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
+                              <span className="text-[9.5px] font-bold text-purple-700 dark:text-purple-300 bg-purple-100/90 dark:bg-purple-950/80 border border-purple-200 dark:border-purple-800 px-1.5 py-0.5 rounded uppercase tracking-wider whitespace-nowrap shrink-0">
                                 {monthlyPaidLoanPayments.length} Paid
                               </span>
                             </div>
-                            <h4 className="text-purple-950 dark:text-purple-200 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">Loan Repayments</h4>
-                            <div className="mt-0.5 text-xl sm:text-2xl font-black text-purple-950 dark:text-white tracking-tight truncate">
+                            <div className="text-lg sm:text-xl font-black text-purple-950 dark:text-white tracking-tight leading-tight truncate">
                               ₹{monthlyLoanTotalCollected.toLocaleString("en-IN")}
                             </div>
-                            <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[11px] font-semibold">
+                            <div className="mt-0.5 flex items-center gap-1.5 flex-wrap text-[10.5px] font-semibold leading-tight">
                               <span className="text-slate-600 dark:text-slate-300">
                                 Prin: <span className="font-bold text-slate-800 dark:text-slate-100">₹{monthlyLoanPrincipalCollected.toLocaleString("en-IN")}</span>
                               </span>
@@ -16765,14 +16741,14 @@ ${scheduleHighlights}
                               </span>
                             </div>
                           </div>
-                          <div className="mt-2.5 pt-2 border-t border-purple-100/90 dark:border-purple-900/60 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+                          <div className="mt-1.5 pt-1.5 border-t border-purple-100/90 dark:border-purple-900/60 flex items-center justify-between gap-2 text-[10px] flex-nowrap">
                             <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="By Cash" aria-label="By Cash">
-                              <Banknote className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                              <Banknote className="w-3 h-3 text-amber-600 shrink-0" />
                               <span className="font-black text-amber-700 dark:text-amber-400">₹{monthlyLoanCashReceived.toLocaleString("en-IN")}</span>
                             </div>
                             <span className="text-slate-300 dark:text-slate-700 select-none">|</span>
                             <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="By Online" aria-label="By Online">
-                              <Smartphone className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                              <Smartphone className="w-3 h-3 text-indigo-600 shrink-0" />
                               <span className="font-black text-indigo-700 dark:text-indigo-300">₹{monthlyLoanOnlineReceived.toLocaleString("en-IN")}</span>
                             </div>
                           </div>
@@ -16782,108 +16758,108 @@ ${scheduleHighlights}
                   </div>
 
                   {/* Detailed Sections: Member Contributions and Loan Repayments */}
-                  <div className="flex flex-col gap-6">
+                  <div className="flex flex-col gap-3">
                     {/* Section 2: Paid Member Contributions */}
-                    <div className="space-y-4">
+                    <div className="space-y-2.5">
                       <div 
                         onClick={() => setIsContribListExpanded(!isContribListExpanded)}
-                        className="flex items-center justify-between p-4 bg-gradient-to-r from-indigo-50/90 via-slate-50 to-white hover:from-indigo-100 hover:to-indigo-50/60 border-2 border-indigo-200/90 rounded-2xl cursor-pointer select-none group transition-all shadow-xs"
+                        className="flex items-center justify-between gap-2 p-3 sm:p-3.5 bg-gradient-to-r from-indigo-50/90 via-slate-50 to-white hover:from-indigo-100/80 hover:to-indigo-50/40 border border-indigo-200/90 rounded-2xl cursor-pointer select-none group transition-all shadow-xs"
                         title={isContribListExpanded ? "Click to collapse" : "Click to expand"}
                       >
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold shadow-xs shrink-0 group-hover:scale-105 transition-transform">
-                            <Wallet className="w-5 h-5" />
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold shadow-xs shrink-0 group-hover:scale-105 transition-transform">
+                            <Wallet className="w-4 h-4" />
                           </div>
-                          <div>
-                            <h4 className="font-bold text-slate-900 text-sm sm:text-base group-hover:text-indigo-600 transition-colors flex items-center gap-2">
+                          <div className="min-w-0">
+                            <h4 className="font-bold text-slate-900 text-sm sm:text-base group-hover:text-indigo-600 transition-colors flex items-center gap-1.5 leading-tight">
                               Member Contributions
                               <ChevronDown className={cn("w-4 h-4 text-indigo-500 group-hover:text-indigo-600 transition-transform duration-200", !isContribListExpanded && "-rotate-90")} />
                             </h4>
-                            <p className="text-xs text-slate-500">
+                            <p className="text-[11px] text-slate-500 truncate leading-tight mt-0.5">
                               Paid for {format(new Date(collectionYear, collectionMonth - 1, 1), "MMMM yyyy")} • {monthlyPaidContributions.length} Members
-                              <span className="hidden sm:inline font-semibold text-slate-700 ml-1.5">
+                              <span className="hidden sm:inline font-semibold text-slate-700 ml-1">
                                 (Base: ₹{monthlyBaseContributionsTotal.toLocaleString("en-IN")} • Late Fees: ₹{monthlyLateFeesTotal.toLocaleString("en-IN")})
                               </span>
                             </p>
                           </div>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1.5 shrink-0">
                           {monthlyLateFeesTotal > 0 && (
-                            <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 bg-rose-50 text-rose-700 rounded-xl text-xs font-bold border border-rose-200 shadow-2xs">
-                              <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
+                            <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 bg-rose-50 text-rose-700 rounded-lg text-[11px] font-bold border border-rose-200 shadow-2xs">
+                              <AlertCircle className="w-3 h-3 text-rose-600" />
                               ₹{monthlyLateFeesTotal.toLocaleString("en-IN")} Penalties
                             </span>
                           )}
-                          <span className="px-3.5 py-1.5 bg-indigo-600 text-white rounded-xl text-xs sm:text-sm font-bold shadow-xs">
+                          <span className="px-2.5 py-1 bg-indigo-600 text-white rounded-xl text-xs sm:text-sm font-bold shadow-xs tabular-nums">
                             ₹{monthlyContributionTotal.toLocaleString("en-IN")}
                           </span>
                         </div>
                       </div>
 
                       {isContribListExpanded && (
-                        <div className="bg-white rounded-2xl sm:rounded-3xl p-3 sm:p-6 shadow-sm border border-slate-200/90 space-y-3 sm:space-y-4 max-w-full overflow-hidden">
+                        <div className="bg-white rounded-2xl shadow-xs border border-slate-200/90 max-w-full overflow-hidden">
                           {sortedContribs.length === 0 ? (
                             <p className="text-slate-400 text-xs italic py-8 text-center">
                               {searchQuery && searchQuery.trim() ? "No contributions match your search." : "No paid contributions recorded for this month."}
                             </p>
                           ) : (
-                            <div className="overflow-x-auto overflow-y-auto max-h-[75vh] w-full touch-pan-x overscroll-x-contain rounded-xl sm:rounded-2xl border border-slate-200/90 shadow-2xs bg-white">
-                              <table className="w-full min-w-full text-left border-collapse text-xs">
+                            <div className="overflow-x-auto overflow-y-auto max-h-[75vh] w-full touch-pan-x overscroll-x-contain bg-white">
+                              <table className="w-full text-left border-collapse text-xs whitespace-nowrap">
                                 <thead className="sticky top-0 z-10 backdrop-blur-md bg-slate-50/90 shadow-2xs">
-                                  <tr className="bg-slate-50/90 backdrop-blur-md border-b border-slate-200 text-[10.5px] sm:text-xs font-bold text-slate-500 uppercase tracking-wider select-none">
+                                  <tr className="bg-slate-50/90 backdrop-blur-md border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider select-none">
                                     <th 
                                       onClick={() => handleContribSort('sno')}
-                                      className="px-2 sm:px-3.5 py-2.5 sm:py-3 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors w-8 sm:w-12 text-center select-none"
+                                      className="px-2.5 py-2 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors w-9 text-center select-none"
                                     >
-                                      <div className="flex items-center justify-center gap-0.5 sm:gap-1">
+                                      <div className="flex items-center justify-center gap-0.5">
                                         #
                                         {collectionContribSortConfig.field === 'sno' ? (
-                                          collectionContribSortConfig.direction === 'asc' ? <ArrowUp className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-indigo-600" /> : <ArrowDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-indigo-600" />
-                                        ) : <ArrowUpDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-slate-300" />}
+                                          collectionContribSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
+                                        ) : <ArrowUpDown className="w-3 h-3 text-slate-300" />}
                                       </div>
                                     </th>
                                     <th 
                                       onClick={() => handleContribSort('member')}
-                                      className="px-2.5 sm:px-3.5 py-2.5 sm:py-3 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors select-none"
+                                      className="px-2.5 py-2 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors select-none"
                                     >
                                       <div className="flex items-center gap-1">
                                         Member
                                         {collectionContribSortConfig.field === 'member' ? (
-                                          collectionContribSortConfig.direction === 'asc' ? <ArrowUp className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-indigo-600" /> : <ArrowDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-indigo-600" />
-                                        ) : <ArrowUpDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-slate-300" />}
+                                          collectionContribSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
+                                        ) : <ArrowUpDown className="w-3 h-3 text-slate-300" />}
                                       </div>
                                     </th>
                                     <th 
                                       onClick={() => handleContribSort('amount')}
-                                      className="px-2.5 sm:px-3.5 py-2.5 sm:py-3 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors select-none"
+                                      className="px-2.5 py-2 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors select-none"
                                     >
                                       <div className="flex items-center gap-1">
                                         Total Paid
                                         {collectionContribSortConfig.field === 'amount' ? (
-                                          collectionContribSortConfig.direction === 'asc' ? <ArrowUp className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-indigo-600" /> : <ArrowDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-indigo-600" />
-                                        ) : <ArrowUpDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-slate-300" />}
+                                          collectionContribSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
+                                        ) : <ArrowUpDown className="w-3 h-3 text-slate-300" />}
                                       </div>
                                     </th>
                                     <th 
                                       onClick={() => handleContribSort('method')}
-                                      className="px-2 sm:px-3 py-2.5 sm:py-3 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors select-none text-center"
+                                      className="px-2.5 py-2 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors select-none text-center"
                                     >
-                                      <div className="flex items-center justify-center gap-0.5 sm:gap-1">
+                                      <div className="flex items-center justify-center gap-0.5">
                                         Method
                                         {collectionContribSortConfig.field === 'method' ? (
-                                          collectionContribSortConfig.direction === 'asc' ? <ArrowUp className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-indigo-600" /> : <ArrowDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-indigo-600" />
-                                        ) : <ArrowUpDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-slate-300" />}
+                                          collectionContribSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
+                                        ) : <ArrowUpDown className="w-3 h-3 text-slate-300" />}
                                       </div>
                                     </th>
                                     <th 
                                       onClick={() => handleContribSort('date')}
-                                      className="px-2.5 sm:px-3.5 py-2.5 sm:py-3 cursor-pointer hover:bg-slate-100 transition-colors select-none"
+                                      className="px-2.5 py-2 cursor-pointer hover:bg-slate-100 transition-colors select-none"
                                     >
                                       <div className="flex items-center gap-1">
                                         Date
                                         {collectionContribSortConfig.field === 'date' ? (
-                                          collectionContribSortConfig.direction === 'asc' ? <ArrowUp className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-indigo-600" /> : <ArrowDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-indigo-600" />
-                                        ) : <ArrowUpDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-slate-300" />}
+                                          collectionContribSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
+                                        ) : <ArrowUpDown className="w-3 h-3 text-slate-300" />}
                                       </div>
                                     </th>
                                   </tr>
@@ -16891,29 +16867,29 @@ ${scheduleHighlights}
                                 <tbody className="divide-y divide-slate-100 font-medium text-slate-700 text-xs">
                                   {sortedContribs.map((item, rowIdx) => (
                                     <tr key={`coll-contrib-${item.id}-${rowIdx}`} className="hover:bg-slate-50/70 transition-colors">
-                                      <td className="px-2 sm:px-3.5 py-2.5 sm:py-3 font-bold text-slate-400 border-r border-slate-200/60 text-center w-8 sm:w-12">
+                                      <td className="px-2.5 py-1.5 font-bold text-[11px] text-slate-400 border-r border-slate-200/60 text-center w-9">
                                         {rowIdx + 1}
                                       </td>
-                                      <td className="px-2.5 sm:px-3.5 py-2.5 sm:py-3 font-bold text-slate-900 border-r border-slate-200/60 break-words max-w-[130px] sm:max-w-none">
+                                      <td className="px-2.5 py-1.5 text-xs font-semibold text-slate-900 border-r border-slate-200/60 truncate max-w-[180px] sm:max-w-none">
                                         {item.memberName}
                                       </td>
-                                      <td className="px-2.5 sm:px-3.5 py-2.5 sm:py-3 border-r border-slate-200/60 whitespace-nowrap">
-                                        <div className="font-bold text-emerald-600">₹{item.amount.toLocaleString('en-IN')}</div>
+                                      <td className="px-2.5 py-1.5 border-r border-slate-200/60 whitespace-nowrap leading-tight">
+                                        <span className="text-xs font-bold text-emerald-600 tabular-nums">₹{item.amount.toLocaleString('en-IN')}</span>
                                         {item.lateFee > 0 ? (
-                                          <div className="text-[9.5px] sm:text-[10px] text-slate-500 font-medium">
-                                            {item.baseAmount.toLocaleString('en-IN')} + {item.lateFee.toLocaleString('en-IN')}
-                                          </div>
+                                          <span className="text-[10px] text-slate-500 font-medium ml-1">
+                                            ({item.baseAmount.toLocaleString('en-IN')}+{item.lateFee.toLocaleString('en-IN')})
+                                          </span>
                                         ) : null}
                                       </td>
-                                      <td className="px-2 sm:px-3 py-2.5 sm:py-3 border-r border-slate-200/60 text-center">
+                                      <td className="px-2.5 py-1.5 border-r border-slate-200/60 text-center">
                                         <span className={cn(
-                                          "px-2 py-0.5 rounded-md text-[9.5px] sm:text-[10px] font-bold uppercase inline-block whitespace-nowrap",
+                                          "px-2 py-0.5 rounded-md text-[10px] font-bold uppercase inline-block whitespace-nowrap",
                                           item.method === 'cash' ? "bg-amber-50 text-amber-700 border border-amber-200" : "bg-indigo-50 text-indigo-700 border border-indigo-200"
                                         )}>
                                           {item.method}
                                         </span>
                                       </td>
-                                      <td className="px-2.5 sm:px-3.5 py-2.5 sm:py-3 text-slate-500 text-[10.5px] sm:text-xs whitespace-nowrap">
+                                      <td className="px-2.5 py-1.5 text-slate-500 text-[11px] whitespace-nowrap">
                                         {item.dateFormatted}
                                       </td>
                                     </tr>
@@ -16927,106 +16903,106 @@ ${scheduleHighlights}
                     </div>
 
                     {/* Section 3: Loan Repayments Collected */}
-                    <div className="space-y-4">
+                    <div className="space-y-2.5">
                       <div 
                         onClick={() => setIsLoanListExpanded(!isLoanListExpanded)}
-                        className="flex items-center justify-between p-4 bg-gradient-to-r from-emerald-50/90 via-slate-50 to-white hover:from-emerald-100 hover:to-emerald-50/60 border-2 border-emerald-200/90 rounded-2xl cursor-pointer select-none group transition-all shadow-xs"
+                        className="flex items-center justify-between gap-2 p-3 sm:p-3.5 bg-gradient-to-r from-emerald-50/90 via-slate-50 to-white hover:from-emerald-100/80 hover:to-emerald-50/40 border border-emerald-200/90 rounded-2xl cursor-pointer select-none group transition-all shadow-xs"
                         title={isLoanListExpanded ? "Click to collapse" : "Click to expand"}
                       >
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold shadow-xs shrink-0 group-hover:scale-105 transition-transform">
-                            <IndianRupee className="w-5 h-5" />
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold shadow-xs shrink-0 group-hover:scale-105 transition-transform">
+                            <IndianRupee className="w-4 h-4" />
                           </div>
-                          <div>
-                            <h4 className="font-bold text-slate-900 text-sm sm:text-base group-hover:text-emerald-700 transition-colors flex items-center gap-2">
+                          <div className="min-w-0">
+                            <h4 className="font-bold text-slate-900 text-sm sm:text-base group-hover:text-emerald-700 transition-colors flex items-center gap-1.5 leading-tight">
                               Loan Repayments Collected
                               <ChevronDown className={cn("w-4 h-4 text-emerald-600 group-hover:text-emerald-700 transition-transform duration-200", !isLoanListExpanded && "-rotate-90")} />
                             </h4>
-                            <p className="text-xs text-slate-500">Principal + Interest for {format(new Date(collectionYear, collectionMonth - 1, 1), "MMMM yyyy")} • {monthlyPaidLoanPayments.length} Repayments</p>
+                            <p className="text-[11px] text-slate-500 truncate leading-tight mt-0.5">Principal + Interest for {format(new Date(collectionYear, collectionMonth - 1, 1), "MMMM yyyy")} • {monthlyPaidLoanPayments.length} Repayments</p>
                           </div>
                         </div>
-                        <span className="px-3.5 py-1.5 bg-emerald-600 text-white rounded-xl text-xs sm:text-sm font-bold shadow-xs">
+                        <span className="px-2.5 py-1 bg-emerald-600 text-white rounded-xl text-xs sm:text-sm font-bold shadow-xs tabular-nums shrink-0">
                           ₹{monthlyLoanTotalCollected.toLocaleString("en-IN")}
                         </span>
                       </div>
 
                       {isLoanListExpanded && (
-                        <div className="bg-white rounded-2xl sm:rounded-3xl p-3 sm:p-6 shadow-sm border border-slate-200/90 space-y-3 sm:space-y-4 max-w-full overflow-hidden">
+                        <div className="bg-white rounded-2xl shadow-xs border border-slate-200/90 max-w-full overflow-hidden">
                           {sortedLoanPayments.length === 0 ? (
                             <p className="text-slate-400 text-xs italic py-8 text-center">
                               {searchQuery && searchQuery.trim() ? "No loan repayments match your search." : "No loan repayments collected for this month."}
                             </p>
                           ) : (
-                              <div className="overflow-x-auto overflow-y-auto max-h-[75vh] w-full touch-pan-x overscroll-x-contain rounded-xl sm:rounded-2xl border border-slate-200/90 shadow-2xs bg-white">
-                                <table className="w-full min-w-full text-left border-collapse text-xs">
+                              <div className="overflow-x-auto overflow-y-auto max-h-[75vh] w-full touch-pan-x overscroll-x-contain bg-white">
+                                <table className="w-full text-left border-collapse text-xs whitespace-nowrap">
                                   <thead className="sticky top-0 z-10 backdrop-blur-md bg-slate-50/90 shadow-2xs">
-                                    <tr className="bg-slate-50/90 backdrop-blur-md border-b border-slate-200 text-[10.5px] sm:text-xs font-bold text-slate-500 uppercase tracking-wider select-none">
+                                    <tr className="bg-slate-50/90 backdrop-blur-md border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider select-none">
                                       <th 
                                         onClick={() => handleLoanSort('sno')}
-                                        className="px-2 sm:px-3.5 py-2.5 sm:py-3 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors w-8 sm:w-12 text-center select-none"
+                                        className="px-2.5 py-2 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors w-9 text-center select-none"
                                       >
-                                        <div className="flex items-center justify-center gap-0.5 sm:gap-1">
+                                        <div className="flex items-center justify-center gap-0.5">
                                           #
                                           {collectionLoanSortConfig.field === 'sno' ? (
-                                            collectionLoanSortConfig.direction === 'asc' ? <ArrowUp className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-indigo-600" /> : <ArrowDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-indigo-600" />
-                                          ) : <ArrowUpDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-slate-300" />}
+                                            collectionLoanSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
+                                          ) : <ArrowUpDown className="w-3 h-3 text-slate-300" />}
                                         </div>
                                       </th>
                                       <th 
                                         onClick={() => handleLoanSort('borrower')}
-                                        className="px-2.5 sm:px-3.5 py-2.5 sm:py-3 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors select-none"
+                                        className="px-2.5 py-2 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors select-none"
                                       >
                                         <div className="flex items-center gap-1">
                                           Borrower
                                           {collectionLoanSortConfig.field === 'borrower' ? (
-                                            collectionLoanSortConfig.direction === 'asc' ? <ArrowUp className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-indigo-600" /> : <ArrowDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-indigo-600" />
-                                          ) : <ArrowUpDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-slate-300" />}
+                                            collectionLoanSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
+                                          ) : <ArrowUpDown className="w-3 h-3 text-slate-300" />}
                                         </div>
                                       </th>
                                       <th 
                                         onClick={() => handleLoanSort('total')}
-                                        className="px-2.5 sm:px-3.5 py-2.5 sm:py-3 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors select-none"
+                                        className="px-2.5 py-2 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors select-none"
                                       >
                                         <div className="flex items-center gap-1">
                                           Total Paid
                                           {collectionLoanSortConfig.field === 'total' ? (
-                                            collectionLoanSortConfig.direction === 'asc' ? <ArrowUp className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-indigo-600" /> : <ArrowDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-indigo-600" />
-                                          ) : <ArrowUpDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-slate-300" />}
+                                            collectionLoanSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
+                                          ) : <ArrowUpDown className="w-3 h-3 text-slate-300" />}
                                         </div>
                                       </th>
                                       {hasLoanPenalties && (
                                         <th 
                                           onClick={() => handleLoanSort('lateFee')}
-                                          className="px-2 sm:px-3.5 py-2.5 sm:py-3 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors select-none"
+                                          className="px-2.5 py-2 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors select-none"
                                         >
                                           <div className="flex items-center gap-1">
                                             Late Fee
                                             {collectionLoanSortConfig.field === 'lateFee' ? (
-                                              collectionLoanSortConfig.direction === 'asc' ? <ArrowUp className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-indigo-600" /> : <ArrowDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-indigo-600" />
-                                            ) : <ArrowUpDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-slate-300" />}
+                                              collectionLoanSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
+                                            ) : <ArrowUpDown className="w-3 h-3 text-slate-300" />}
                                           </div>
                                         </th>
                                       )}
                                       <th 
                                         onClick={() => handleLoanSort('mode')}
-                                        className="px-2 sm:px-3 py-2.5 sm:py-3 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors select-none text-center"
+                                        className="px-2.5 py-2 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100 transition-colors select-none text-center"
                                       >
-                                        <div className="flex items-center justify-center gap-0.5 sm:gap-1">
+                                        <div className="flex items-center justify-center gap-0.5">
                                           Mode
                                           {collectionLoanSortConfig.field === 'mode' ? (
-                                            collectionLoanSortConfig.direction === 'asc' ? <ArrowUp className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-indigo-600" /> : <ArrowDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-indigo-600" />
-                                          ) : <ArrowUpDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-slate-300" />}
+                                            collectionLoanSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
+                                          ) : <ArrowUpDown className="w-3 h-3 text-slate-300" />}
                                         </div>
                                       </th>
                                       <th 
                                         onClick={() => handleLoanSort('date')}
-                                        className="px-2.5 sm:px-3.5 py-2.5 sm:py-3 cursor-pointer hover:bg-slate-100 transition-colors select-none"
+                                        className="px-2.5 py-2 cursor-pointer hover:bg-slate-100 transition-colors select-none"
                                       >
                                         <div className="flex items-center gap-1">
                                           Date
                                           {collectionLoanSortConfig.field === 'date' ? (
-                                            collectionLoanSortConfig.direction === 'asc' ? <ArrowUp className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-indigo-600" /> : <ArrowDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-indigo-600" />
-                                          ) : <ArrowUpDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-slate-300" />}
+                                            collectionLoanSortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
+                                          ) : <ArrowUpDown className="w-3 h-3 text-slate-300" />}
                                         </div>
                                       </th>
                                     </tr>
@@ -17034,38 +17010,36 @@ ${scheduleHighlights}
                                   <tbody className="divide-y divide-slate-100 font-medium text-slate-700 text-xs">
                                     {sortedLoanPayments.map((p, rowIdx) => (
                                       <tr key={`coll-loan-p-${p.id}-${rowIdx}`} className="hover:bg-slate-50/70 transition-colors">
-                                        <td className="px-2 sm:px-3.5 py-2.5 sm:py-3 font-bold text-slate-400 border-r border-slate-200/60 text-center w-8 sm:w-12">
+                                        <td className="px-2.5 py-1.5 font-bold text-[11px] text-slate-400 border-r border-slate-200/60 text-center w-9">
                                           {rowIdx + 1}
                                         </td>
-                                        <td className="px-2.5 sm:px-3.5 py-2.5 sm:py-3 font-bold text-slate-900 border-r border-slate-200/60 break-words max-w-[130px] sm:max-w-none">
+                                        <td className="px-2.5 py-1.5 text-xs font-semibold text-slate-900 border-r border-slate-200/60 truncate max-w-[180px] sm:max-w-none">
                                           {p.borrowerName}
                                         </td>
-                                        <td className="px-2.5 sm:px-3.5 py-2.5 sm:py-3 border-r border-slate-200/60 whitespace-nowrap">
-                                          <div className="flex flex-col">
-                                            <span className="font-bold text-emerald-600">
-                                              ₹{p.total.toLocaleString('en-IN')}
-                                            </span>
-                                            <span className="text-[10px] text-slate-500 font-medium whitespace-nowrap">
-                                              ₹{p.principal.toLocaleString('en-IN')} (P) + ₹{p.interest.toLocaleString('en-IN')} (I)
-                                            </span>
-                                          </div>
+                                        <td className="px-2.5 py-1.5 border-r border-slate-200/60 whitespace-nowrap leading-tight">
+                                          <span className="text-xs font-bold text-emerald-600 tabular-nums">
+                                            ₹{p.total.toLocaleString('en-IN')}
+                                          </span>
+                                          <span className="text-[10px] text-slate-500 font-medium ml-1.5 whitespace-nowrap">
+                                            (₹{p.principal.toLocaleString('en-IN')} P + ₹{p.interest.toLocaleString('en-IN')} I)
+                                          </span>
                                         </td>
                                         {hasLoanPenalties && (
-                                          <td className="px-2.5 sm:px-3.5 py-2.5 sm:py-3 border-r border-slate-200/60 whitespace-nowrap">
+                                          <td className="px-2.5 py-1.5 border-r border-slate-200/60 whitespace-nowrap">
                                             {p.lateFee > 0 ? (
-                                              <span className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
                                                 +₹{p.lateFee.toLocaleString('en-IN')} Late
                                               </span>
                                             ) : (
-                                              <span className="text-slate-400 font-medium text-[10.5px] sm:text-[11px]">
+                                              <span className="text-slate-400 font-medium text-[10.5px]">
                                                 ₹0 (On-time)
                                               </span>
                                             )}
                                           </td>
                                         )}
-                                        <td className="px-2 sm:px-3 py-2.5 sm:py-3 border-r border-slate-200/60 text-center">
+                                        <td className="px-2.5 py-1.5 border-r border-slate-200/60 text-center">
                                           <span className={cn(
-                                            "px-1.5 sm:px-2 py-0.5 rounded-md text-[9.5px] sm:text-[10px] font-bold uppercase inline-block whitespace-nowrap",
+                                            "px-2 py-0.5 rounded-md text-[10px] font-bold uppercase inline-block whitespace-nowrap",
                                             p.paymentMode.toLowerCase() === 'cash' 
                                               ? "bg-amber-50 text-amber-700 border border-amber-200" 
                                               : "bg-indigo-50 text-indigo-700 border border-indigo-200"
@@ -17073,7 +17047,7 @@ ${scheduleHighlights}
                                             {p.paymentMode}
                                           </span>
                                         </td>
-                                        <td className="px-2.5 sm:px-3.5 py-2.5 sm:py-3 text-slate-500 text-[10.5px] sm:text-xs whitespace-nowrap">
+                                        <td className="px-2.5 py-1.5 text-slate-500 text-[11px] whitespace-nowrap">
                                           {p.dateFormatted}
                                         </td>
                                       </tr>
@@ -17122,9 +17096,9 @@ ${scheduleHighlights}
             onSelectReportIdExternal={setSelectedReportId}
           />
         ) : (
-          <div className="space-y-6">
+          <div className="space-y-3 max-w-4xl">
             {/* Filter Section */}
-                <div className="bg-gradient-to-r from-indigo-50/90 via-slate-50 to-white p-5 sm:p-6 rounded-3xl shadow-sm border-2 border-indigo-200/90">
+                <div className="bg-gradient-to-r from-indigo-50/90 via-slate-50 to-white p-3 sm:p-3.5 rounded-2xl shadow-xs border border-indigo-200/90">
                   {(() => {
                     const currentCalMonth = new Date().getMonth() + 1;
                     const currentCalYear = new Date().getFullYear();
@@ -17192,17 +17166,17 @@ ${scheduleHighlights}
                     };
 
                     return (
-                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                        <div className="flex items-center gap-3.5">
-                          <div className="w-10 h-10 bg-indigo-600 rounded-2xl flex items-center justify-center text-white shrink-0 shadow-xs">
-                            <Calendar className="w-5 h-5" />
+                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-8 h-8 bg-indigo-600 rounded-xl flex items-center justify-center text-white shrink-0 shadow-xs">
+                            <Calendar className="w-4 h-4" />
                           </div>
                           <div>
                             <div className="flex items-center gap-2 flex-wrap">
-                              <h3 className="font-bold text-base sm:text-lg text-slate-900">
+                              <h3 className="font-bold text-sm sm:text-base text-slate-900">
                                 {isAdmin ? 'All Contributions Filter' : 'Contribution History Filter'}
                               </h3>
-                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700 border border-indigo-200">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700 border border-indigo-200">
                                 {filterMonth === 'all' && filterYear === 'all'
                                   ? 'Lifetime History'
                                   : filterMonth === 'all'
@@ -17216,8 +17190,8 @@ ${scheduleHighlights}
                         </div>
 
                         {/* Smart Traversable Month & Year Controls matching Monthly Collection Summary */}
-                        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap self-start lg:self-auto">
-                          <div className="flex items-center bg-white rounded-2xl p-1 border-2 border-indigo-200/90 shadow-2xs">
+                        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap self-start md:self-auto shrink-0">
+                          <div className="flex items-center bg-white rounded-2xl p-1 border border-slate-200 shadow-xs">
                             <button 
                               type="button"
                               disabled={isPrevDisabled}
@@ -17233,17 +17207,18 @@ ${scheduleHighlights}
                               <ChevronLeft className="w-4 h-4" />
                             </button>
                             
-                            {/* Month Dropdown with 'All Months (Full Year)' option */}
+                            {/* Month Dropdown sized to match Monthly Collection Summary */}
                             <select 
                               value={filterMonth}
+                              title="Filter by Month"
                               onChange={(e) => {
                                 const val = e.target.value === 'all' ? 'all' : Number(e.target.value);
                                 handleFilterChange(val, filterYear);
                               }}
-                              className="bg-transparent text-slate-800 font-bold text-xs sm:text-sm px-2 sm:px-2.5 py-1 focus:outline-none cursor-pointer"
+                              className="bg-transparent text-slate-800 font-bold text-xs px-2.5 py-1 focus:outline-none cursor-pointer"
                             >
                               <option value="all" className="bg-white text-slate-900 font-semibold">
-                                All Months (Full Year)
+                                All Mo
                               </option>
                               {Array.from({ length: 12 }, (_, i) => i + 1).map(m => (
                                 <option key={`filter-m-${m}`} value={m} className="bg-white text-slate-900 font-semibold">
@@ -17252,17 +17227,18 @@ ${scheduleHighlights}
                               ))}
                             </select>
 
-                            {/* Year Dropdown with 'All Years (Lifetime History)' option */}
+                            {/* Year Dropdown sized to match Monthly Collection Summary */}
                             <select 
                               value={filterYear}
+                              title="Filter by Year"
                               onChange={(e) => {
                                 const val = e.target.value === 'all' ? 'all' : Number(e.target.value);
                                 handleFilterChange(filterMonth, val);
                               }}
-                              className="bg-transparent text-slate-800 font-bold text-xs sm:text-sm px-2 sm:px-2.5 py-1 focus:outline-none cursor-pointer border-l border-slate-200"
+                              className="bg-transparent text-slate-800 font-bold text-xs px-2.5 py-1 focus:outline-none cursor-pointer border-l border-slate-200"
                             >
                               <option value="all" className="bg-white text-slate-900 font-semibold">
-                                All Years (Lifetime)
+                                All Yr
                               </option>
                               {availableContributionYears.map(y => (
                                 <option key={`filter-y-${y}`} value={y} className="bg-white text-slate-900 font-semibold">
@@ -17291,7 +17267,7 @@ ${scheduleHighlights}
                             <button 
                               type="button"
                               onClick={() => handleFilterChange(currentCalMonth, currentCalYear)}
-                              className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-xs font-bold rounded-2xl text-white transition-all shadow-sm whitespace-nowrap cursor-pointer"
+                              className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-xs font-bold rounded-xl text-white transition-all shadow-xs whitespace-nowrap cursor-pointer"
                             >
                               Current Month
                             </button>
@@ -17302,7 +17278,7 @@ ${scheduleHighlights}
                   })()}
 
                   {isAdmin && appliedFilter && (
-                    <div className="mt-3.5 pt-3.5 border-t border-indigo-100/90 dark:border-slate-800 flex flex-wrap items-center gap-2">
+                    <div className="mt-2.5 pt-2.5 border-t border-indigo-100/90 dark:border-slate-800 flex flex-wrap items-center gap-1.5">
                       {(() => {
                         const filtered = contributions.filter(c => 
                           (appliedFilter.month === 'all' ? true : c.month === appliedFilter.month) && 
@@ -17322,7 +17298,7 @@ ${scheduleHighlights}
                               type="button"
                               onClick={() => setPaymentMethodFilter(prev => prev === 'online' ? 'all' : 'online')}
                               className={cn(
-                                "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap select-none",
+                                "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap select-none",
                                 paymentMethodFilter === 'online'
                                   ? "bg-emerald-600 border-emerald-600 text-white shadow-xs"
                                   : "bg-emerald-50/90 border-emerald-200/90 text-emerald-800 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:border-emerald-800 dark:text-emerald-200"
@@ -17331,7 +17307,7 @@ ${scheduleHighlights}
                             >
                               <span>Online</span>
                               <span className={cn(
-                                "px-1.5 py-0.5 rounded-md text-[11px] font-black font-mono tabular-nums leading-none",
+                                "px-1.5 py-0.5 rounded text-[10px] font-black font-mono tabular-nums leading-none",
                                 paymentMethodFilter === 'online'
                                   ? "bg-emerald-700 text-white"
                                   : "bg-emerald-200/70 text-emerald-900 dark:bg-emerald-900 dark:text-emerald-100"
@@ -17344,7 +17320,7 @@ ${scheduleHighlights}
                               type="button"
                               onClick={() => setPaymentMethodFilter(prev => prev === 'cash' ? 'all' : 'cash')}
                               className={cn(
-                                "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap select-none",
+                                "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap select-none",
                                 paymentMethodFilter === 'cash'
                                   ? "bg-amber-600 border-amber-600 text-white shadow-xs"
                                   : "bg-amber-50/90 border-amber-200/90 text-amber-800 hover:bg-amber-100 dark:bg-amber-950/50 dark:border-amber-800 dark:text-amber-200"
@@ -17353,7 +17329,7 @@ ${scheduleHighlights}
                             >
                               <span>Cash</span>
                               <span className={cn(
-                                "px-1.5 py-0.5 rounded-md text-[11px] font-black font-mono tabular-nums leading-none",
+                                "px-1.5 py-0.5 rounded text-[10px] font-black font-mono tabular-nums leading-none",
                                 paymentMethodFilter === 'cash'
                                   ? "bg-amber-700 text-white"
                                   : "bg-amber-200/70 text-amber-900 dark:bg-amber-900 dark:text-amber-100"
@@ -17366,7 +17342,7 @@ ${scheduleHighlights}
                               type="button"
                               onClick={() => setPaymentMethodFilter(prev => prev === 'advance' ? 'all' : 'advance')}
                               className={cn(
-                                "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap select-none",
+                                "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap select-none",
                                 paymentMethodFilter === 'advance'
                                   ? "bg-purple-600 border-purple-600 text-white shadow-xs"
                                   : "bg-purple-50/90 border-purple-200/90 text-purple-800 hover:bg-purple-100 dark:bg-purple-950/50 dark:border-purple-800 dark:text-purple-200"
@@ -17376,7 +17352,7 @@ ${scheduleHighlights}
                               <Sparkles className={cn("w-3 h-3 shrink-0", paymentMethodFilter === 'advance' ? "text-purple-200" : "text-purple-600 dark:text-purple-400")} />
                               <span>Advance ({advanceCount})</span>
                               <span className={cn(
-                                "px-1.5 py-0.5 rounded-md text-[11px] font-black font-mono tabular-nums leading-none",
+                                "px-1.5 py-0.5 rounded text-[10px] font-black font-mono tabular-nums leading-none",
                                 paymentMethodFilter === 'advance'
                                   ? "bg-purple-700 text-white"
                                   : "bg-purple-200/70 text-purple-900 dark:bg-purple-900 dark:text-purple-100"
@@ -17389,7 +17365,7 @@ ${scheduleHighlights}
                               type="button"
                               onClick={() => setPaymentMethodFilter('all')}
                               className={cn(
-                                "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap select-none",
+                                "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap select-none",
                                 paymentMethodFilter === 'all'
                                   ? "bg-indigo-600 border-indigo-600 text-white shadow-xs"
                                   : "bg-indigo-50/90 border-indigo-200/90 text-indigo-800 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:border-indigo-800 dark:text-indigo-200"
@@ -17398,7 +17374,7 @@ ${scheduleHighlights}
                             >
                               <span>Total</span>
                               <span className={cn(
-                                "px-1.5 py-0.5 rounded-md text-[11px] font-black font-mono tabular-nums leading-none",
+                                "px-1.5 py-0.5 rounded text-[10px] font-black font-mono tabular-nums leading-none",
                                 paymentMethodFilter === 'all'
                                   ? "bg-indigo-700 text-white"
                                   : "bg-indigo-200/70 text-indigo-900 dark:bg-indigo-900 dark:text-indigo-100"
@@ -17417,18 +17393,18 @@ ${scheduleHighlights}
             {appliedFilter ? (
               <>
                 {/* Desktop Table View */}
-                <div className="hidden lg:block bg-white rounded-3xl shadow-sm border border-slate-200 w-full max-w-full overflow-hidden">
+                <div className="hidden lg:block bg-white rounded-2xl shadow-xs border border-slate-200 w-full max-w-full overflow-hidden">
                   <div className="overflow-x-auto overflow-y-auto max-h-[75vh] w-full touch-pan-x overscroll-x-contain">
-                    <table className="w-full min-w-[760px] text-left border-collapse whitespace-nowrap">
+                    <table className="w-full text-left border-collapse whitespace-nowrap">
                       <thead className="sticky top-0 z-10 backdrop-blur-md bg-slate-50/90 shadow-2xs">
                         <tr className="bg-slate-50/90 backdrop-blur-md border-b border-slate-200/80">
-                          <th className="px-3 sm:px-3.5 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider w-10 border-r border-slate-200/60 select-none">#</th>
+                          <th className="px-2.5 py-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider w-9 border-r border-slate-200/60 select-none">#</th>
                           {isAdmin && (
                             <th 
-                              className="px-3 sm:px-3.5 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors group border-r border-slate-200/60 select-none"
+                              className="px-2.5 py-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors group border-r border-slate-200/60 select-none"
                               onClick={() => handleSort('member')}
                             >
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-1">
                                 Member
                                 {sortConfig.field === 'member' ? (
                                   sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
@@ -17440,10 +17416,10 @@ ${scheduleHighlights}
                           )}
                           {(!isAdmin || appliedFilter.month === 'all' || appliedFilter.year === 'all') && (
                             <th 
-                              className="px-3 sm:px-3.5 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors group border-r border-slate-200/60 select-none"
+                              className="px-2.5 py-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors group border-r border-slate-200/60 select-none"
                               onClick={() => handleSort('month')}
                             >
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-1">
                                 Month / Period
                                 {sortConfig.field === 'month' ? (
                                   sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
@@ -17453,12 +17429,12 @@ ${scheduleHighlights}
                               </div>
                             </th>
                           )}
-                          <th className="px-3 sm:px-3.5 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider border-r border-slate-200/60 select-none">Amount</th>
+                          <th className="px-2.5 py-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider border-r border-slate-200/60 select-none">Amount</th>
                           <th 
-                            className="px-3 sm:px-3.5 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors group border-r border-slate-200/60 select-none"
+                            className="px-2.5 py-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors group border-r border-slate-200/60 select-none"
                             onClick={() => handleSort('status')}
                           >
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-1">
                               Status
                               {sortConfig.field === 'status' ? (
                                 sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
@@ -17468,10 +17444,10 @@ ${scheduleHighlights}
                             </div>
                           </th>
                           <th 
-                            className="px-3 sm:px-3.5 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors group border-r border-slate-200/60 select-none"
+                            className="px-2.5 py-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors group border-r border-slate-200/60 select-none"
                             onClick={() => handleSort('date')}
                           >
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-1">
                               Date
                               {sortConfig.field === 'date' ? (
                                 sortConfig.direction === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
@@ -17480,7 +17456,7 @@ ${scheduleHighlights}
                               )}
                             </div>
                           </th>
-                          <th className="px-3 sm:px-3.5 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider text-right select-none">
+                          <th className="px-2.5 py-2 text-[11px] font-bold text-slate-500 uppercase tracking-wider text-right select-none">
                             Actions
                           </th>
                         </tr>
@@ -17496,24 +17472,24 @@ ${scheduleHighlights}
                               key={`desktop-contrib-${idx}-${c.id || 'cont-d'}`} 
                               className="hover:bg-slate-50/60 transition-colors"
                             >
-                              <td className="px-3 sm:px-3.5 py-3 border-r border-slate-200/60">
-                                <span className="text-xs font-bold text-slate-400">{idx + 1}</span>
+                              <td className="px-2.5 py-1.5 border-r border-slate-200/60">
+                                <span className="text-[11px] font-bold text-slate-400">{idx + 1}</span>
                               </td>
                               {isAdmin && (
-                                <td className="px-3 sm:px-3.5 py-3 border-r border-slate-200/60">
-                                  <span className="text-sm font-semibold text-slate-900 truncate">
+                                <td className="px-2.5 py-1.5 border-r border-slate-200/60">
+                                  <span className="text-xs font-semibold text-slate-900 truncate">
                                     {getSafeMemberDisplayName(targetUser, null, c.userEmail) || targetUser?.displayName || (c as any).userName || c.userEmail.split('@')[0]}
                                   </span>
                                 </td>
                               )}
                               {(!isAdmin || appliedFilter.month === 'all' || appliedFilter.year === 'all') && (
-                                <td className="px-3 sm:px-3.5 py-3 border-r border-slate-200/60">
+                                <td className="px-2.5 py-1.5 border-r border-slate-200/60">
                                   <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className="text-sm font-bold text-slate-800">
+                                    <span className="text-xs font-bold text-slate-800">
                                       {format(new Date(c.year, c.month - 1), 'MMMM yyyy')}
                                     </span>
                                     {c.isAdvance && (
-                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200 shadow-2xs">
+                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9.5px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200 shadow-2xs">
                                         <Sparkles className="w-2.5 h-2.5 text-indigo-600" />
                                         Advance
                                       </span>
@@ -17526,23 +17502,23 @@ ${scheduleHighlights}
                                   )}
                                 </td>
                               )}
-                              <td className="px-3 sm:px-3.5 py-3 border-r border-slate-200/60">
-                                <span className="text-sm font-bold text-slate-900">₹{c.amount.toLocaleString('en-IN')}</span>
+                              <td className="px-2.5 py-1.5 border-r border-slate-200/60">
+                                <span className="text-xs font-bold text-slate-900 tabular-nums">₹{c.amount.toLocaleString('en-IN')}</span>
                               </td>
-                              <td className="px-3 sm:px-3.5 py-3 border-r border-slate-200/60">
-                                <div className="flex flex-col items-start gap-1">
+                              <td className="px-2.5 py-1.5 border-r border-slate-200/60">
+                                <div className="flex items-center gap-1.5">
                                   <span className={cn(
-                                    "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold w-fit border",
+                                    "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold w-fit border",
                                     c.status === 'paid' 
                                       ? "bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/80 dark:text-emerald-200 dark:border-emerald-600" 
                                       : "bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/80 dark:text-amber-200 dark:border-amber-600"
                                   )}>
-                                    {c.status === 'paid' ? <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" /> : <Clock className="w-3 h-3 text-amber-600 dark:text-amber-400" />}
+                                    {c.status === 'paid' ? <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400" /> : <Clock className="w-2.5 h-2.5 text-amber-600 dark:text-amber-400" />}
                                     <span>{c.status.toUpperCase()}</span>
                                   </span>
                                   {c.status === 'paid' && (
                                     <span className={cn(
-                                      "text-[10.5px] font-semibold ml-0.5",
+                                      "text-[10px] font-semibold",
                                       c.paymentMethod === 'online' ? "text-indigo-600" : c.paymentMethod === 'cash' ? "text-amber-600" : "text-slate-500"
                                     )}>
                                       ({c.paymentMethod || 'online'})
@@ -17550,22 +17526,22 @@ ${scheduleHighlights}
                                   )}
                                 </div>
                               </td>
-                              <td className="px-3 sm:px-3.5 py-3 border-r border-slate-200/60">
-                                <span className="text-xs text-slate-500">
+                              <td className="px-2.5 py-1.5 border-r border-slate-200/60">
+                                <span className="text-[11px] text-slate-500">
                                   {c.timestamp?.toDate ? format(c.timestamp.toDate(), 'MMM dd, yyyy') : 'Just now'}
                                 </span>
                               </td>
-                              <td className="px-3 sm:px-3.5 py-3 text-right">
-                                <div className="flex items-center justify-end gap-1.5">
+                              <td className="px-2.5 py-1.5 text-right">
+                                <div className="flex items-center justify-end gap-1">
                                   {c.status === 'paid' ? (
                                     <div className="inline-flex items-center rounded-lg shadow-2xs border border-indigo-200/90 overflow-hidden bg-white">
                                       <button 
                                         type="button"
                                         onClick={() => setSelectedReceiptContribution(c)}
-                                        className="px-2.5 py-1 bg-indigo-50/80 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+                                        className="px-2 py-0.5 bg-indigo-50/80 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer active:scale-95"
                                         title="View & Print Payment Receipt"
                                       >
-                                        <FileText className="w-3.5 h-3.5 text-indigo-600" />
+                                        <FileText className="w-3 h-3 text-indigo-600" />
                                         <span>Rcpt</span>
                                       </button>
                                       <button 
@@ -17575,7 +17551,7 @@ ${scheduleHighlights}
                                         className="p-1 text-indigo-600 hover:text-indigo-800 hover:bg-indigo-100 border-l border-indigo-200/90 transition-all cursor-pointer disabled:opacity-50"
                                         title="Direct Download PDF Receipt"
                                       >
-                                        <FileDown className="w-3.5 h-3.5" />
+                                        <FileDown className="w-3 h-3" />
                                       </button>
                                     </div>
                                   ) : (
@@ -17589,7 +17565,7 @@ ${scheduleHighlights}
                                     <button 
                                       type="button"
                                       onClick={() => updateStatus(c.id!, 'paid')}
-                                      className="px-2.5 py-1 bg-emerald-600 text-white text-xs font-bold rounded-lg hover:bg-emerald-700 transition-all shadow-sm shadow-emerald-100 cursor-pointer"
+                                      className="px-2 py-0.5 bg-emerald-600 text-white text-[11px] font-bold rounded-md hover:bg-emerald-700 transition-all shadow-2xs cursor-pointer"
                                       title="Approve Payment"
                                     >
                                       Approve
@@ -17604,14 +17580,14 @@ ${scheduleHighlights}
                                           disabled={isClosed}
                                           onClick={() => setDeletingId(c.id!)}
                                           className={cn(
-                                            "p-1.5 rounded-lg transition-all",
+                                            "p-1 rounded-md transition-all",
                                             isClosed
                                               ? "text-slate-300 opacity-40 cursor-not-allowed hover:bg-transparent"
                                               : "text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
                                           )}
                                           title={isClosed ? "Deletion disabled post monthly close (after 10th)" : "Delete"}
                                         >
-                                          <Trash2 className="w-4 h-4" />
+                                          <Trash2 className="w-3.5 h-3.5" />
                                         </button>
                                       );
                                     })()
@@ -17623,7 +17599,7 @@ ${scheduleHighlights}
                         })}
                         {sortedContributions.length === 0 && (
                           <tr>
-                            <td colSpan={isAdmin ? (appliedFilter.month === 'all' || appliedFilter.year === 'all' ? 7 : 6) : 6} className="px-6 py-12 text-center text-slate-400 italic">
+                            <td colSpan={isAdmin ? (appliedFilter.month === 'all' || appliedFilter.year === 'all' ? 7 : 6) : 6} className="px-4 py-8 text-center text-xs text-slate-400 italic">
                               No records found for {appliedFilter.year === 'all' 
                                 ? (appliedFilter.month === 'all' ? 'any recorded year' : `all years in ${format(new Date(2024, (appliedFilter.month as number) - 1), 'MMMM')}`)
                                 : (appliedFilter.month === 'all' ? `year ${appliedFilter.year}` : format(new Date(appliedFilter.year, (appliedFilter.month as number) - 1), 'MMMM yyyy'))}.
@@ -17910,8 +17886,7 @@ ${scheduleHighlights}
                               const theme = mainTabThemes[tab.id];
                               const isSelected = activeTab === tab.id;
                               const showLoanTree = isAdmin && tab.id === 'loans' && isSelected && isLoansSidebarExpanded;
-                              const showReportsTree = isAdmin && tab.id === 'reports' && isSelected && isReportsSidebarExpanded;
-                              const hasSidebarTree = isAdmin && (tab.id === 'loans' || tab.id === 'reports');
+                              const hasSidebarTree = isAdmin && tab.id === 'loans';
                               const hasPendingAlert =
                                 isAdmin &&
                                 ((tab.id === 'contributions' && pendingContribCount > 0) ||
@@ -17929,19 +17904,12 @@ ${scheduleHighlights}
                                           setActiveTab('loans');
                                           setIsLoansSidebarExpanded(true);
                                         }
-                                      } else if (tab.id === 'reports' && isAdmin) {
-                                        if (isSelected) {
-                                          setIsReportsSidebarExpanded((prev) => !prev);
-                                        } else {
-                                          setActiveTab('reports');
-                                          setIsReportsSidebarExpanded(true);
-                                        }
                                       } else {
                                         setActiveTab(tab.id);
                                       }
                                     }}
                                     aria-current={isSelected ? 'page' : undefined}
-                                    aria-expanded={hasSidebarTree ? (tab.id === 'loans' ? showLoanTree : showReportsTree) : undefined}
+                                    aria-expanded={hasSidebarTree ? showLoanTree : undefined}
                                     className={cn(
                                       'w-full px-2.5 py-2 rounded-xl flex items-center gap-3 text-left transition-all duration-150 cursor-pointer group border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500',
                                       isSelected
@@ -17987,7 +17955,7 @@ ${scheduleHighlights}
                                       className={cn(
                                         'w-4 h-4 shrink-0 transition-transform duration-150',
                                         isSelected
-                                          ? cn(theme.activeChevron, 'opacity-100', (showLoanTree || showReportsTree) && 'rotate-90')
+                                          ? cn(theme.activeChevron, 'opacity-100', showLoanTree && 'rotate-90')
                                           : 'text-slate-400 opacity-0 group-hover:opacity-70'
                                       )}
                                     />
@@ -18026,32 +17994,6 @@ ${scheduleHighlights}
                                       })}
                                     </div>
                                   )}
-
-                                  {showReportsTree && (
-                                    <div className="mt-1.5 ml-4 pl-2.5 border-l border-violet-200/80 dark:border-violet-800/60 space-y-1">
-                                      {reportsLevel2Items.map((rep) => {
-                                        const RepIcon = rep.icon;
-                                        const isRepSelected = selectedReportId === rep.id;
-                                        return (
-                                          <button
-                                            key={rep.id}
-                                            type="button"
-                                            onClick={() => setSelectedReportId(rep.id)}
-                                            aria-current={isRepSelected ? 'page' : undefined}
-                                            className={cn(
-                                              'w-full px-2.5 py-2 rounded-lg border flex items-center gap-2 text-left text-xs font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap',
-                                              isRepSelected
-                                                ? cn(theme.subActive, 'shadow-2xs')
-                                                : 'border-transparent text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 hover:border-slate-200/70 dark:hover:border-slate-700/70 hover:text-slate-900 dark:hover:text-white'
-                                            )}
-                                          >
-                                            <RepIcon className={cn('w-3.5 h-3.5 shrink-0', isRepSelected ? 'text-violet-600 dark:text-violet-300' : 'text-slate-400')} />
-                                            <span className="truncate">{rep.label}</span>
-                                          </button>
-                                        );
-                                      })}
-                                    </div>
-                                  )}
                                 </div>
                               );
                             })}
@@ -18062,24 +18004,28 @@ ${scheduleHighlights}
                   </nav>
 
                   <section aria-label={activeMainMeta.workspaceTitle} className="min-w-0 flex flex-col">
-                    <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700/80 flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
+                    <div className={cn(
+                      "border-b border-slate-200 dark:border-slate-700/80 flex flex-wrap items-center justify-between",
+                      (activeTab === 'members' || activeTab === 'monthlyCollection' || activeTab === 'loans' || activeTab === 'reports') ? "px-4 py-2.5 gap-2" : "px-5 py-4 gap-3"
+                    )}>
+                      <div className="flex items-center gap-2.5 min-w-0">
                         <div className={cn(
-                          'w-9 h-9 rounded-xl border flex items-center justify-center shrink-0',
+                          'rounded-xl border flex items-center justify-center shrink-0',
+                          (activeTab === 'members' || activeTab === 'monthlyCollection' || activeTab === 'loans' || activeTab === 'reports') ? 'w-8 h-8' : 'w-9 h-9',
                           mainTabThemes[activeMainMeta.id]?.iconIdle || 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
                         )}>
                           <activeMainMeta.icon className="w-4 h-4" />
                         </div>
                         <div className="min-w-0">
-                          <div className="text-xs font-medium text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
+                          <div className={cn("font-medium text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate", (activeTab === 'members' || activeTab === 'monthlyCollection' || activeTab === 'loans' || activeTab === 'reports') ? "text-[11px] leading-tight" : "text-xs")}>
                             {activeMainMeta.groupLabel} · {activeTab === 'loans' && isAdmin ? (isKn ? '0.5% ಮಾಸಿಕ ಕಡಿಮೆಯಾಗುವ ಬಡ್ಡಿ' : '0.5% Monthly Reducing Rate') : activeMainMeta.sidebarMeta}
                           </div>
-                          <h2 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight truncate">
+                          <h2 className={cn("font-bold text-slate-900 dark:text-white tracking-tight truncate", (activeTab === 'members' || activeTab === 'monthlyCollection' || activeTab === 'loans' || activeTab === 'reports') ? "text-base leading-tight" : "text-lg")}>
                             {activeMainMeta.workspaceTitle}
                           </h2>
                           {isAdmin && activeTab === 'members' && !isSmtpConfigured && (
-                            <div className="mt-1 flex items-center gap-1.5 text-amber-600 text-[11px] font-semibold">
-                              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                            <div className="mt-0.5 flex items-center gap-1 text-amber-600 text-[10.5px] font-semibold">
+                              <AlertCircle className="w-3 h-3 shrink-0" />
                               <span>{t('smtpWarning')}</span>
                             </div>
                           )}
@@ -18089,7 +18035,7 @@ ${scheduleHighlights}
                       {renderWorkspaceHeaderControls(activeTab)}
                     </div>
 
-                    <div className="p-4 sm:p-5 xl:p-6 min-w-0 flex-1">
+                    <div className={cn("min-w-0 flex-1", (activeTab === 'members' || activeTab === 'monthlyCollection' || activeTab === 'loans' || activeTab === 'reports') ? "p-3 sm:p-4" : "p-4 sm:p-5 xl:p-6")}>
                       {renderWorkspaceBody()}
                     </div>
                   </section>
@@ -23216,19 +23162,19 @@ ${scheduleHighlights}
                     </button>
 
                     {showLoanCalculatorSchedule && (
-                      <div className="mt-2.5 bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
-                        <div className="max-h-56 overflow-y-auto">
-                          <table className="w-full text-left text-xs">
-                            <thead className="bg-slate-50 border-b border-slate-100 text-[10px] font-bold text-slate-500 uppercase tracking-wider sticky top-0 bg-slate-50/95 backdrop-blur-xs">
+                      <div className="mt-2 bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
+                        <div className="max-h-56 overflow-y-auto overflow-x-auto">
+                          <table className="w-full text-left border-collapse text-xs whitespace-nowrap">
+                            <thead className="bg-slate-50/95 backdrop-blur-md border-b border-slate-200/80 text-[11px] font-semibold text-slate-600 uppercase tracking-wider sticky top-0 z-10">
                               <tr>
-                                <th className="py-2 px-2.5">Month</th>
-                                <th className="py-2 px-2 text-right">Principal</th>
-                                <th className="py-2 px-2 text-right">Interest (0.5%)</th>
-                                <th className="py-2 px-2 text-right">Monthly Due</th>
+                                <th className="py-2 px-2.5 border-r border-slate-200/60">Month</th>
+                                <th className="py-2 px-2.5 text-right border-r border-slate-200/60">Principal</th>
+                                <th className="py-2 px-2.5 text-right border-r border-slate-200/60">Interest (0.5%)</th>
+                                <th className="py-2 px-2.5 text-right border-r border-slate-200/60">Monthly Due</th>
                                 <th className="py-2 px-2.5 text-right">Balance</th>
                               </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+                            <tbody className="divide-y divide-slate-200/60 font-medium text-slate-700">
                               {loanProjection.schedule.map((row) => (
                                 <tr 
                                   key={`apply-calc-row-${row.month}`}
@@ -23238,15 +23184,15 @@ ${scheduleHighlights}
                                     row.month === loanProjection.tenure && "bg-emerald-50/30"
                                   )}
                                 >
-                                  <td className="py-1.5 px-2.5 font-bold text-slate-900">
+                                  <td className="py-1.5 px-2.5 font-bold text-slate-900 border-r border-slate-200/60">
                                     Month {row.month}
                                     {row.month === 1 && <span className="ml-1 text-[9px] text-indigo-600 font-semibold">(1st)</span>}
                                     {row.month === loanProjection.tenure && <span className="ml-1 text-[9px] text-emerald-600 font-semibold">(Last)</span>}
                                   </td>
-                                  <td className="py-1.5 px-2 text-right">₹{row.principalPayment.toLocaleString('en-IN')}</td>
-                                  <td className="py-1.5 px-2 text-right text-indigo-600 font-semibold">₹{row.interestPayment.toLocaleString('en-IN')}</td>
-                                  <td className="py-1.5 px-2 text-right font-black text-slate-900">₹{row.totalPayment.toLocaleString('en-IN')}</td>
-                                  <td className="py-1.5 px-2.5 text-right font-bold text-slate-500">
+                                  <td className="py-1.5 px-2.5 text-right tabular-nums border-r border-slate-200/60">₹{row.principalPayment.toLocaleString('en-IN')}</td>
+                                  <td className="py-1.5 px-2.5 text-right tabular-nums text-indigo-600 font-semibold border-r border-slate-200/60">₹{row.interestPayment.toLocaleString('en-IN')}</td>
+                                  <td className="py-1.5 px-2.5 text-right tabular-nums font-black text-slate-900 border-r border-slate-200/60">₹{row.totalPayment.toLocaleString('en-IN')}</td>
+                                  <td className="py-1.5 px-2.5 text-right tabular-nums font-bold text-slate-500">
                                     {row.closingBalance > 0 ? `₹${row.closingBalance.toLocaleString('en-IN')}` : '₹0'}
                                   </td>
                                 </tr>
@@ -23254,16 +23200,16 @@ ${scheduleHighlights}
                             </tbody>
                             <tfoot className="bg-slate-100/90 border-t border-slate-200 text-xs font-black text-slate-900">
                               <tr>
-                                <td className="py-2 px-2.5">Total</td>
-                                <td className="py-2 px-2 text-right">₹{loanProjection.principal.toLocaleString('en-IN')}</td>
-                                <td className="py-2 px-2 text-right text-indigo-600">₹{loanProjection.totalInterest.toLocaleString('en-IN')}</td>
-                                <td className="py-2 px-2 text-right text-emerald-700">₹{loanProjection.totalRepayable.toLocaleString('en-IN')}</td>
-                                <td className="py-2 px-2.5 text-right text-slate-500">-</td>
+                                <td className="py-1.5 px-2.5 border-r border-slate-200/60">Total</td>
+                                <td className="py-1.5 px-2.5 text-right tabular-nums border-r border-slate-200/60">₹{loanProjection.principal.toLocaleString('en-IN')}</td>
+                                <td className="py-1.5 px-2.5 text-right tabular-nums text-indigo-600 border-r border-slate-200/60">₹{loanProjection.totalInterest.toLocaleString('en-IN')}</td>
+                                <td className="py-1.5 px-2.5 text-right tabular-nums text-emerald-700 border-r border-slate-200/60">₹{loanProjection.totalRepayable.toLocaleString('en-IN')}</td>
+                                <td className="py-1.5 px-2.5 text-right text-slate-500">-</td>
                               </tr>
                             </tfoot>
                           </table>
                         </div>
-                        <p className="p-2 text-[10px] text-slate-400 text-center border-t border-slate-100 bg-slate-50/50">
+                        <p className="px-2.5 py-1.5 text-[10px] text-slate-400 text-center border-t border-slate-100 bg-slate-50/50">
                           *Installments are due between the 1st and 10th of every month. Reducing interest rate is 0.5% monthly.
                         </p>
                       </div>

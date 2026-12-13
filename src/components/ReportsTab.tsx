@@ -13,7 +13,6 @@ import {
   Printer,
   FileText,
   Coins,
-  AlertCircle,
 } from 'lucide-react';
 import { getAppAvailableYears, cn } from '../lib/utils';
 import { UserProfile, Contribution, Loan, LoanPayment } from '../types';
@@ -60,19 +59,17 @@ interface ReportsTabProps {
 
 export type ReportId =
   | 'dividend-pay'
-  | 'master'
-  | 'balance-sheet'
   | 'monthly'
   | 'member-statements'
-  | 'loan-list'
-  | 'backup';
+  | 'loan-list';
 
-type ReportGroup = 'Financial Statements' | 'Member & Loan Exports' | 'System';
+type ReportGroup = 'Financial Statements' | 'Member & Loan Exports';
 
 interface ReportMeta {
   id: ReportId;
   group: ReportGroup;
   title: string;
+  tabLabel: string;
   sidebarMeta: string;
   formatLabel: string;
   description: string;
@@ -97,7 +94,6 @@ const MONTHS = [
 const REPORT_GROUPS: ReportGroup[] = [
   'Financial Statements',
   'Member & Loan Exports',
-  'System',
 ];
 
 function useIsDesktop(): boolean {
@@ -205,33 +201,17 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
         id: 'dividend-pay',
         group: 'Financial Statements',
         title: 'Dividend Pay',
+        tabLabel: 'Dividend Pay',
         sidebarMeta: `.xlsx · Print PDF`,
         formatLabel: 'Spreadsheet (.xlsx) & Quick Print',
         description: 'Annual member dividend payout rounded to lower ₹10.',
         icon: Coins,
       },
       {
-        id: 'master',
-        group: 'Financial Statements',
-        title: 'Master Report',
-        sidebarMeta: '.xlsx · All Years',
-        formatLabel: 'Spreadsheet (.xlsx)',
-        description: 'All-years member savings, balances, and loan summary.',
-        icon: FileSpreadsheet,
-      },
-      {
-        id: 'balance-sheet',
-        group: 'Financial Statements',
-        title: 'Balance Sheet',
-        sidebarMeta: '.xlsx · Audit Statement',
-        formatLabel: 'Audit Statement (.xlsx)',
-        description: 'Audited trust assets, cash vs bank reconciliation, and loan pool.',
-        icon: Scale,
-      },
-      {
         id: 'monthly',
         group: 'Financial Statements',
         title: 'Monthly Report',
+        tabLabel: 'Monthly Report',
         sidebarMeta: `.xlsx · ${selectedMonthLabel} ${collectionYear}`,
         formatLabel: 'Cycle Statement (.xlsx)',
         description: 'Monthly subscriptions, EMI split, and cash vs online ledger.',
@@ -241,6 +221,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
         id: 'member-statements',
         group: 'Member & Loan Exports',
         title: 'All Member Statements',
+        tabLabel: 'Member Statements',
         sidebarMeta: `.zip · ${totalMembersCount} members`,
         formatLabel: 'Archive (.zip)',
         description: 'Individual PDF statements for all members in one ZIP archive.',
@@ -250,19 +231,11 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
         id: 'loan-list',
         group: 'Member & Loan Exports',
         title: 'Loan Portfolio & Balances',
+        tabLabel: 'Loan Portfolio',
         sidebarMeta: 'PDF · Quick Print',
         formatLabel: 'PDF & Quick Print',
         description: 'Sanctioned loans, paid EMIs, pending principal & interest balances.',
         icon: FileText,
-      },
-      {
-        id: 'backup',
-        group: 'System',
-        title: 'Send Backup',
-        sidebarMeta: 'Email Dispatch · SMTP',
-        formatLabel: 'Email Dispatch',
-        description: 'Emails full financial ledger, members & loan logs backup.',
-        icon: Mail,
       },
     ],
     [selectedMonthLabel, collectionYear, totalMembersCount]
@@ -271,6 +244,54 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
   const activeReport = useMemo(
     () => reportDirectory.find((r) => r.id === selectedReportId) || reportDirectory[0],
     [reportDirectory, selectedReportId]
+  );
+
+  const renderAuditAndBackupDropdown = (
+    size: 'xs' | 'sm' = 'xs',
+    align: 'left' | 'right' = 'right'
+  ) => (
+    <CompactDropdownMenu
+      triggerId={`btn-audit-backup-menu-${size}`}
+      label={isSendingReport ? knText('Sending Backup...') : knText('Audit & Backup')}
+      icon={<FileDown className="w-3.5 h-3.5 shrink-0" />}
+      variant="blue"
+      size={size}
+      align={align}
+      menuWidthClass="w-64"
+      disabled={isSendingReport || isTriggeringReminders}
+      loading={isSendingReport}
+      title={knText('Balance Sheet, Master Report & Send Backup')}
+      items={[
+        {
+          id: 'audit-balance-sheet',
+          label: knText('Balance Sheet'),
+          sublabel: knText('.xlsx · Audit Statement'),
+          icon: <Scale className="w-3.5 h-3.5" />,
+          tone: 'indigo',
+          onClick: exportBalanceSheetExcel,
+        },
+        {
+          id: 'audit-master-report',
+          label: knText('Master Report'),
+          sublabel: knText('.xlsx · All Years'),
+          icon: <FileSpreadsheet className="w-3.5 h-3.5" />,
+          tone: 'emerald',
+          onClick: exportAllDataToExcel,
+        },
+        {
+          id: 'audit-send-backup',
+          label: knText('Send Backup'),
+          sublabel: isSmtpConfigured
+            ? 'Email · jpvenu2000@gmail.com'
+            : knText('SMTP configuration required'),
+          icon: <Mail className="w-3.5 h-3.5" />,
+          tone: 'amber',
+          dividerBefore: true,
+          disabled: isSendingReport || isTriggeringReminders,
+          onClick: triggerFullBackupReport,
+        },
+      ]}
+    />
   );
 
   const handleExportDividendExcel = async () => {
@@ -507,56 +528,6 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
                   },
                 ]}
               />
-            </div>
-          </div>
-        );
-
-      case 'master':
-        return (
-          <div className="space-y-4" id={`report-card-${report.id}`}>
-            {!compact && (
-              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-                {knText(report.description)}
-              </p>
-            )}
-
-            <div className="pt-1">
-              <button
-                type="button"
-                id="btn-export-master-report"
-                onClick={exportAllDataToExcel}
-                className="w-full sm:w-auto py-2.5 px-5 bg-teal-600 hover:bg-teal-700 active:scale-[0.99] text-white rounded-lg font-semibold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
-                title={knText('Export all member contributions and financial data to Excel')}
-              >
-                <FileSpreadsheet className="w-4 h-4 shrink-0" />
-                <span>{knText('Download Master Report')}</span>
-                <ArrowRight className="w-4 h-4 opacity-80" />
-              </button>
-            </div>
-          </div>
-        );
-
-      case 'balance-sheet':
-        return (
-          <div className="space-y-4" id={`report-card-${report.id}`}>
-            {!compact && (
-              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-                {knText(report.description)}
-              </p>
-            )}
-
-            <div className="pt-1">
-              <button
-                type="button"
-                id="btn-export-balance-sheet"
-                onClick={exportBalanceSheetExcel}
-                className="w-full sm:w-auto py-2.5 px-5 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white rounded-lg font-semibold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
-                title={knText('Download comprehensive trust Balance Sheet Excel report')}
-              >
-                <Scale className="w-4 h-4 shrink-0" />
-                <span>{knText('Download Balance Sheet')}</span>
-                <ArrowRight className="w-4 h-4 opacity-80" />
-              </button>
             </div>
           </div>
         );
@@ -811,56 +782,6 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
           </div>
         );
 
-      case 'backup':
-        return (
-          <div className="space-y-4" id={`report-card-${report.id}`}>
-            {!compact && (
-              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-                {knText(report.description)}
-              </p>
-            )}
-
-            <div className="border-t border-b border-slate-200 dark:border-slate-700/80 text-sm">
-              <div className="py-2.5 flex items-center justify-between gap-4 flex-wrap">
-                <span className="text-slate-500 dark:text-slate-400">{knText('Recipient')}</span>
-                <span className="font-mono text-xs sm:text-sm font-semibold text-slate-900 dark:text-white">
-                  jpvenu2000@gmail.com
-                </span>
-              </div>
-            </div>
-
-            {!isSmtpConfigured && (
-              <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300 text-xs font-medium">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{knText('SMTP configuration required in environment before dispatch.')}</span>
-              </div>
-            )}
-
-            <div className="pt-1">
-              <button
-                type="button"
-                id="btn-trigger-backup-now"
-                onClick={triggerFullBackupReport}
-                disabled={isSendingReport || isTriggeringReminders}
-                className="w-full sm:w-auto py-2.5 px-5 bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 dark:hover:bg-slate-600 active:scale-[0.99] text-white rounded-lg font-semibold text-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                title={knText('Send full financial backup report to jpvenu2000@gmail.com')}
-              >
-                {isSendingReport ? (
-                  <>
-                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    <span>{knText('Generating Backup...')}</span>
-                  </>
-                ) : (
-                  <>
-                    <FileDown className="w-4 h-4 shrink-0" />
-                    <span>{knText('Send Backup')}</span>
-                    <ArrowRight className="w-4 h-4 opacity-80" />
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        );
     }
   };
 
@@ -868,106 +789,145 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
     return (
       <div id="reports-tab-container">
         {isDesktop ? (
-          <section
-            aria-label={knText(activeReport.title)}
-            className="flex flex-col justify-start"
-          >
-            <div className="pb-4 mb-5 border-b border-slate-200 dark:border-slate-700/80 flex items-start justify-between gap-4">
-              <div className="flex items-start gap-3.5">
-                <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 border border-violet-200/80 dark:bg-violet-950/50 dark:text-violet-300 dark:border-violet-800/60 flex items-center justify-center shrink-0 shadow-2xs">
-                  <activeReport.icon className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                    {knText(activeReport.group)} · {knText(activeReport.formatLabel)}
-                  </div>
-                  <h3 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight mt-0.5">
-                    {knText(activeReport.title)}
-                  </h3>
-                </div>
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-xs w-full max-w-full overflow-hidden">
+            {/* Right-side Horizontal Underline Tabs + Audit & Backup Dropdown (matching Loan -> Loan Applications) */}
+            <div className="px-3 sm:px-4 border-b border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-3 flex-wrap bg-slate-50/50 dark:bg-slate-900/40">
+              <nav aria-label={knText('Reports Directory')} className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar">
+                {reportDirectory.map((item) => {
+                  const Icon = item.icon;
+                  const isSelected = activeReport.id === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setSelectedReportId(item.id)}
+                      aria-current={isSelected ? 'page' : undefined}
+                      className={cn(
+                        'relative py-2 px-2 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer focus-visible:outline-none',
+                        isSelected
+                          ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 dark:border-indigo-400'
+                          : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-300 dark:hover:border-slate-600'
+                      )}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{knText(item.tabLabel)}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+
+              <div className="flex items-center gap-2 py-1.5 shrink-0 ml-auto">
+                {renderAuditAndBackupDropdown('xs', 'right')}
               </div>
             </div>
 
-            {renderReportDetail(activeReport, false)}
-          </section>
+            <section
+              aria-label={knText(activeReport.title)}
+              className="p-4 sm:p-5 flex flex-col justify-start min-w-0"
+            >
+              <div className="pb-3 mb-4 border-b border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-violet-50 text-violet-600 border border-violet-200/80 dark:bg-violet-950/50 dark:text-violet-300 dark:border-violet-800/60 flex items-center justify-center shrink-0 shadow-2xs">
+                    <activeReport.icon className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
+                      {knText(activeReport.group)} · {knText(activeReport.formatLabel)}
+                    </div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-white tracking-tight truncate">
+                      {knText(activeReport.title)}
+                    </h3>
+                  </div>
+                </div>
+              </div>
+
+              {renderReportDetail(activeReport, false)}
+            </section>
+          </div>
         ) : (
-          <div className="space-y-2">
-            {reportDirectory.map((item) => {
-              const Icon = item.icon;
-              const isExpanded = mobileExpandedId === item.id;
-              const tileTints: Record<ReportId, string> = {
-                'dividend-pay': 'bg-amber-50 text-amber-600 border-amber-200/80 dark:bg-amber-950/50 dark:text-amber-400 dark:border-amber-800/60',
-                'master': 'bg-emerald-50 text-emerald-600 border-emerald-200/80 dark:bg-emerald-950/50 dark:text-emerald-400 dark:border-emerald-800/60',
-                'balance-sheet': 'bg-sky-50 text-sky-600 border-sky-200/80 dark:bg-sky-950/50 dark:text-sky-400 dark:border-sky-800/60',
-                'monthly': 'bg-cyan-50 text-cyan-600 border-cyan-200/80 dark:bg-cyan-950/50 dark:text-cyan-400 dark:border-cyan-800/60',
-                'member-statements': 'bg-indigo-50 text-indigo-600 border-indigo-200/80 dark:bg-indigo-950/50 dark:text-indigo-400 dark:border-indigo-800/60',
-                'loan-list': 'bg-rose-50 text-rose-600 border-rose-200/80 dark:bg-rose-950/50 dark:text-rose-400 dark:border-rose-800/60',
-                'backup': 'bg-orange-50 text-orange-600 border-orange-200/80 dark:bg-orange-950/50 dark:text-orange-400 dark:border-orange-800/60',
-              };
-              return (
-                <div
-                  key={item.id}
-                  className={cn(
-                    'rounded-xl border transition-all overflow-hidden',
-                    isExpanded
-                      ? 'bg-white dark:bg-slate-900 border-violet-200/90 dark:border-violet-700/70 ring-1 ring-violet-500/15 shadow-xs'
-                      : 'bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-700/80'
-                  )}
-                >
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setMobileExpandedId((prev) => (prev === item.id ? null : item.id))
-                    }
-                    aria-expanded={isExpanded}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
+                {knText('Reports & Exports')}
+              </span>
+              {renderAuditAndBackupDropdown('xs', 'right')}
+            </div>
+
+            <div className="space-y-2">
+              {reportDirectory.map((item) => {
+                const Icon = item.icon;
+                const isExpanded = mobileExpandedId === item.id;
+                const tileTints: Record<ReportId, string> = {
+                  'dividend-pay': 'bg-amber-50 text-amber-600 border-amber-200/80 dark:bg-amber-950/50 dark:text-amber-400 dark:border-amber-800/60',
+                  'monthly': 'bg-cyan-50 text-cyan-600 border-cyan-200/80 dark:bg-cyan-950/50 dark:text-cyan-400 dark:border-cyan-800/60',
+                  'member-statements': 'bg-indigo-50 text-indigo-600 border-indigo-200/80 dark:bg-indigo-950/50 dark:text-indigo-400 dark:border-indigo-800/60',
+                  'loan-list': 'bg-rose-50 text-rose-600 border-rose-200/80 dark:bg-rose-950/50 dark:text-rose-400 dark:border-rose-800/60',
+                };
+                return (
+                  <div
+                    key={item.id}
                     className={cn(
-                      'w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer',
+                      'rounded-xl border transition-all overflow-hidden',
                       isExpanded
-                        ? 'bg-violet-50/50 dark:bg-violet-950/30'
-                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                        ? 'bg-white dark:bg-slate-900 border-violet-200/90 dark:border-violet-700/70 ring-1 ring-violet-500/15 shadow-xs'
+                        : 'bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-700/80'
                     )}
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className={cn(
-                          'w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border transition-colors',
-                          isExpanded
-                            ? 'bg-violet-600 text-white border-violet-600 shadow-2xs'
-                            : tileTints[item.id]
-                        )}
-                      >
-                        <Icon className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                          {knText(item.title)}
-                        </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 truncate font-mono tabular-nums">
-                          {knText(item.formatLabel)}
-                        </div>
-                      </div>
-                    </div>
-
-                    <span className={cn('shrink-0', isExpanded ? 'text-violet-600 dark:text-violet-300' : 'text-slate-400 dark:text-slate-400')}>
-                      {isExpanded ? (
-                        <ChevronUp className="w-4 h-4" />
-                      ) : (
-                        <ChevronDown className="w-4 h-4" />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setMobileExpandedId((prev) => (prev === item.id ? null : item.id))
+                      }
+                      aria-expanded={isExpanded}
+                      className={cn(
+                        'w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer',
+                        isExpanded
+                          ? 'bg-violet-50/50 dark:bg-violet-950/30'
+                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
                       )}
-                    </span>
-                  </button>
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className={cn(
+                            'w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border transition-colors',
+                            isExpanded
+                              ? 'bg-violet-600 text-white border-violet-600 shadow-2xs'
+                              : tileTints[item.id]
+                          )}
+                        >
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                            {knText(item.title)}
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 truncate font-mono tabular-nums">
+                            {knText(item.formatLabel)}
+                          </div>
+                        </div>
+                      </div>
 
-                  {isExpanded && (
-                    <div className="px-3.5 pb-4 pt-3 border-t border-violet-100/80 dark:border-slate-700/60 space-y-4">
-                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                        {knText(item.description)}
-                      </p>
-                      {renderReportDetail(item, true)}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                      <span className={cn('shrink-0', isExpanded ? 'text-violet-600 dark:text-violet-300' : 'text-slate-400 dark:text-slate-400')}>
+                        {isExpanded ? (
+                          <ChevronUp className="w-4 h-4" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4" />
+                        )}
+                      </span>
+                    </button>
+
+                    {isExpanded && (
+                      <div className="px-3.5 pb-4 pt-3 border-t border-violet-100/80 dark:border-slate-700/60 space-y-4">
+                        <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                          {knText(item.description)}
+                        </p>
+                        {renderReportDetail(item, true)}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
@@ -982,6 +942,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({
           <h2 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
             {knText('Reports & Exports')}
           </h2>
+          {renderAuditAndBackupDropdown('xs', 'right')}
         </div>
 
         {isDesktop ? (
