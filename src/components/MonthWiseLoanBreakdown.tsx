@@ -502,7 +502,7 @@ export const MonthWiseLoanBreakdown: React.FC<MonthWiseLoanBreakdownProps> = ({
   }, [allMonthsFlat, selectedMonthKey]);
 
   return (
-    <div className={cn("space-y-6", isAndroid && "space-y-4")}>
+    <div className="space-y-3">
       {/* Principal vs. Interest Breakdown Recharts Visualization */}
       <div ref={chartContainerRef}>
         <LoanPrincipalInterestChart

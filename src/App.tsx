@@ -11558,7 +11558,7 @@ ${scheduleHighlights}
 
               <div>
         {activeTab === 'financialInsights' && isAdmin ? (
-          <div className="space-y-4">
+          <div className="space-y-3">
             <div className="p-2.5 sm:p-3 bg-gradient-to-r from-indigo-50/70 via-slate-50 to-white border border-indigo-200/90 rounded-xl shadow-xs">
               <div className="flex items-center gap-2.5">
                 <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
@@ -11608,31 +11608,31 @@ ${scheduleHighlights}
             </div>
 
             <div className={cn(
-              "grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2.5 sm:gap-3.5",
-              isMobileVisual && "gap-2 sm:gap-2.5"
+              "grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2.5",
+              isMobileVisual && "gap-2"
             )}>
               {/* Card 1: Monthly Received */}
               <motion.div
                 key="dashboard-card-status"
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="bg-gradient-to-br from-indigo-50/90 via-indigo-50/40 to-white p-3 sm:p-4 rounded-2xl shadow-xs border-2 border-indigo-200/90 hover:border-indigo-400 hover:shadow-md hover:shadow-indigo-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0"
+                className="bg-gradient-to-br from-indigo-50/90 via-indigo-50/40 to-white p-2.5 sm:p-3 rounded-xl shadow-2xs border border-indigo-200/90 hover:border-indigo-400 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0"
               >
                 <div>
-                  <div className="flex items-center justify-between gap-1.5 mb-2">
-                    <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-indigo-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                      <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  <div className="flex items-center justify-between gap-1.5 mb-1">
+                    <div className="w-6 h-6 rounded-lg bg-indigo-600 text-white shadow-2xs flex items-center justify-center shrink-0">
+                      <Calendar className="w-3.5 h-3.5" />
                     </div>
-                    <span className="text-[9.5px] sm:text-[10px] font-bold text-indigo-700 bg-indigo-100/90 border border-indigo-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
+                    <span className="text-[9.5px] font-bold text-indigo-700 bg-indigo-100/90 border border-indigo-200 px-1.5 py-0.5 rounded uppercase tracking-wider whitespace-nowrap shrink-0">
                       {format(new Date(), 'MMM yyyy')}
                     </span>
                   </div>
-                  <h3 className="text-indigo-950 text-[10.5px] font-bold uppercase tracking-wider">{t('monthlyReceived')}</h3>
-                  <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-indigo-950 tracking-tight whitespace-nowrap">
+                  <h3 className="text-indigo-950 text-[10px] font-bold uppercase tracking-wider leading-snug">{t('monthlyReceived')}</h3>
+                  <div className="mt-0.5 text-base sm:text-lg font-black text-indigo-950 tracking-tight leading-tight tabular-nums">
                     ₹{adminCurrentMonthTotalReceived.toLocaleString('en-IN')}
                   </div>
                 </div>
-                <div className="mt-2.5 pt-2 border-t border-indigo-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
+                <div className="mt-1.5 pt-1.5 border-t border-indigo-100/90 flex items-center justify-between text-[10px] gap-x-1.5 gap-y-0.5 flex-wrap">
                   <span className="font-semibold text-slate-500">{t('statusLabel')}</span>
                   <div>
                     {(() => {
@@ -11649,27 +11649,27 @@ ${scheduleHighlights}
                       if (allSocietyPaid) {
                         return (
                           <span className="inline-flex items-center gap-1 font-bold text-emerald-600 whitespace-nowrap">
-                            <CheckCircle2 className="w-3.5 h-3.5" /> {t('paid')}
+                            <CheckCircle2 className="w-3 h-3" /> {t('paid')}
                           </span>
                         );
                       }
                       if (hasSocietyPending) {
                         return (
                           <span className="inline-flex items-center gap-1 font-bold text-amber-600 whitespace-nowrap">
-                            <Clock className="w-3.5 h-3.5" /> {t('pending')}
+                            <Clock className="w-3 h-3" /> {t('pending')}
                           </span>
                         );
                       }
                       if (isSocietyLate) {
                         return (
                           <span className="inline-flex items-center gap-1 font-bold text-red-600 whitespace-nowrap">
-                            <AlertCircle className="w-3.5 h-3.5" /> {t('overdue')}
+                            <AlertCircle className="w-3 h-3" /> {t('overdue')}
                           </span>
                         );
                       }
                       return (
                         <span className="inline-flex items-center gap-1 font-bold text-amber-600 whitespace-nowrap">
-                          <Clock className="w-3.5 h-3.5" /> {t('pending')}
+                          <Clock className="w-3 h-3" /> {t('pending')}
                         </span>
                       );
                     })()}
@@ -11683,23 +11683,23 @@ ${scheduleHighlights}
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.04 }}
-                className="bg-gradient-to-br from-purple-50/90 via-purple-50/40 to-white p-3 sm:p-4 rounded-2xl shadow-xs border-2 border-purple-200/90 hover:border-purple-400 hover:shadow-md hover:shadow-purple-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0"
+                className="bg-gradient-to-br from-purple-50/90 via-purple-50/40 to-white p-2.5 sm:p-3 rounded-xl shadow-2xs border border-purple-200/90 hover:border-purple-400 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0"
               >
                 <div>
-                  <div className="flex items-center justify-between gap-1.5 mb-2">
-                    <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-purple-600 text-white shadow-xs flex items-center justify-center shrink-0">
-                      <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  <div className="flex items-center justify-between gap-1.5 mb-1">
+                    <div className="w-6 h-6 rounded-lg bg-purple-600 text-white shadow-2xs flex items-center justify-center shrink-0">
+                      <Users className="w-3.5 h-3.5" />
                     </div>
-                    <span className="text-[9.5px] sm:text-[10px] font-bold text-purple-700 bg-purple-100/90 border border-purple-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
+                    <span className="text-[9.5px] font-bold text-purple-700 bg-purple-100/90 border border-purple-200 px-1.5 py-0.5 rounded uppercase tracking-wider whitespace-nowrap shrink-0">
                       {t('groupSize')}
                     </span>
                   </div>
-                  <h3 className="text-purple-950 text-[10.5px] font-bold uppercase tracking-wider">{t('activeMembers')}</h3>
-                  <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-purple-950 tracking-tight whitespace-nowrap">
+                  <h3 className="text-purple-950 text-[10px] font-bold uppercase tracking-wider leading-snug">{t('activeMembers')}</h3>
+                  <div className="mt-0.5 text-base sm:text-lg font-black text-purple-950 tracking-tight leading-tight tabular-nums">
                     {allUsers.filter(u => u.email !== SYSTEM_ADMIN_EMAIL).length}
                   </div>
                 </div>
-                <div className="mt-2.5 pt-2 border-t border-purple-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
+                <div className="mt-1.5 pt-1.5 border-t border-purple-100/90 flex items-center justify-between text-[10px] gap-x-1.5 gap-y-0.5 flex-wrap tabular-nums">
                   <span className="font-semibold text-slate-500">{t('totalSub')}</span>
                   <span className="font-bold text-purple-700 whitespace-nowrap">₹{financials.totalCollected.toLocaleString('en-IN')}</span>
                 </div>
@@ -11711,23 +11711,23 @@ ${scheduleHighlights}
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.08 }}
-                className="bg-gradient-to-br from-emerald-50/90 via-emerald-50/40 to-white p-3 sm:p-4 rounded-2xl shadow-xs border-2 border-emerald-200/90 hover:border-emerald-400 hover:shadow-md hover:shadow-emerald-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0"
+                className="bg-gradient-to-br from-emerald-50/90 via-emerald-50/40 to-white p-2.5 sm:p-3 rounded-xl shadow-2xs border border-emerald-200/90 hover:border-emerald-400 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0"
               >
                 <div>
-                  <div className="flex items-center justify-between gap-1.5 mb-2">
-                    <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-emerald-600 text-white shadow-xs flex items-center justify-center shrink-0">
-                      <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  <div className="flex items-center justify-between gap-1.5 mb-1">
+                    <div className="w-6 h-6 rounded-lg bg-emerald-600 text-white shadow-2xs flex items-center justify-center shrink-0">
+                      <TrendingUp className="w-3.5 h-3.5" />
                     </div>
-                    <span className="text-[9.5px] sm:text-[10px] font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
+                    <span className="text-[9.5px] font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-200 px-1.5 py-0.5 rounded uppercase tracking-wider whitespace-nowrap shrink-0">
                       {t('savingsTag')}
                     </span>
                   </div>
-                  <h3 className="text-emerald-950 text-[10.5px] font-bold uppercase tracking-wider">{t('groupFunds')}</h3>
-                  <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-emerald-950 tracking-tight whitespace-nowrap">
+                  <h3 className="text-emerald-950 text-[10px] font-bold uppercase tracking-wider leading-snug">{t('groupFunds')}</h3>
+                  <div className="mt-0.5 text-base sm:text-lg font-black text-emerald-950 tracking-tight leading-tight tabular-nums">
                     ₹{financials.totalSavings.toLocaleString('en-IN')}
                   </div>
                 </div>
-                <div className="mt-2.5 pt-2 border-t border-emerald-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
+                <div className="mt-1.5 pt-1.5 border-t border-emerald-100/90 flex items-center justify-between text-[10px] gap-x-1.5 gap-y-0.5 flex-wrap tabular-nums">
                   <span className="font-semibold text-slate-500">{t('interestLabel')}</span>
                   <span className="font-bold text-emerald-700 whitespace-nowrap">₹{financials.totalInterest.toLocaleString('en-IN')}</span>
                 </div>
@@ -11739,25 +11739,25 @@ ${scheduleHighlights}
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.12 }}
-                className="bg-gradient-to-br from-amber-50/90 via-amber-50/40 to-white p-3 sm:p-4 rounded-2xl shadow-xs border-2 border-amber-200/90 hover:border-amber-400 hover:shadow-md hover:shadow-amber-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0"
+                className="bg-gradient-to-br from-amber-50/90 via-amber-50/40 to-white p-2.5 sm:p-3 rounded-xl shadow-2xs border border-amber-200/90 hover:border-amber-400 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0"
               >
                 <div>
-                  <div className="flex items-center justify-between gap-1.5 mb-2">
-                    <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-amber-600 text-white shadow-xs flex items-center justify-center shrink-0">
-                      <CreditCard className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  <div className="flex items-center justify-between gap-1.5 mb-1">
+                    <div className="w-6 h-6 rounded-lg bg-amber-600 text-white shadow-2xs flex items-center justify-center shrink-0">
+                      <CreditCard className="w-3.5 h-3.5" />
                     </div>
-                    <span className="text-[9.5px] sm:text-[10px] font-bold text-amber-800 bg-amber-100/90 border border-amber-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
+                    <span className="text-[9.5px] font-bold text-amber-800 bg-amber-100/90 border border-amber-200 px-1.5 py-0.5 rounded uppercase tracking-wider whitespace-nowrap shrink-0">
                       {t('loansTag')}
                     </span>
                   </div>
-                  <h3 className="text-amber-950 text-[10.5px] font-bold uppercase tracking-wider">{t('outstandingLoan')}</h3>
-                  <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-amber-700 tracking-tight whitespace-nowrap">
+                  <h3 className="text-amber-950 text-[10px] font-bold uppercase tracking-wider leading-snug">{t('outstandingLoan')}</h3>
+                  <div className="mt-0.5 text-base sm:text-lg font-black text-amber-700 tracking-tight leading-tight tabular-nums">
                     ₹{financials.outstandingPrincipal.toLocaleString('en-IN')}
                   </div>
                 </div>
-                <div className="mt-2.5 pt-2 border-t border-amber-100/90 flex items-center justify-between text-[10px] sm:text-[10.5px] gap-1 flex-wrap">
+                <div className="mt-1.5 pt-1.5 border-t border-amber-100/90 flex items-center justify-between text-[10px] gap-x-1.5 gap-y-0.5 flex-wrap">
                   <span className="font-semibold text-slate-500">{t('activePrefix')}</span>
-                  <span className="font-bold text-amber-800 whitespace-nowrap">{loans.filter(l => l.status === 'approved').length} {t('activeLoansSuffix')}</span>
+                  <span className="font-bold text-amber-800 leading-tight">{loans.filter(l => l.status === 'approved').length} {t('activeLoansSuffix')}</span>
                 </div>
               </motion.div>
 
@@ -11767,30 +11767,30 @@ ${scheduleHighlights}
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.16 }}
-                className="bg-gradient-to-br from-cyan-50/90 via-sky-50/40 to-white p-3 sm:p-4 rounded-2xl shadow-xs border-2 border-cyan-200/90 hover:border-cyan-400 hover:shadow-md hover:shadow-cyan-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0 col-span-2 sm:col-span-1"
+                className="bg-gradient-to-br from-cyan-50/90 via-sky-50/40 to-white p-2.5 sm:p-3 rounded-xl shadow-2xs border border-cyan-200/90 hover:border-cyan-400 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0 col-span-2 sm:col-span-1"
               >
                 <div>
-                  <div className="flex items-center justify-between gap-1.5 mb-2">
-                    <div className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-xl bg-cyan-600 text-white shadow-xs flex items-center justify-center shrink-0">
-                      <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  <div className="flex items-center justify-between gap-1.5 mb-1">
+                    <div className="w-6 h-6 rounded-lg bg-cyan-600 text-white shadow-2xs flex items-center justify-center shrink-0">
+                      <Wallet className="w-3.5 h-3.5" />
                     </div>
-                    <span className="text-[9.5px] sm:text-[10px] font-bold text-cyan-700 bg-cyan-100/90 border border-cyan-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap">
+                    <span className="text-[9.5px] font-bold text-cyan-700 bg-cyan-100/90 border border-cyan-200 px-1.5 py-0.5 rounded uppercase tracking-wider whitespace-nowrap shrink-0">
                       {t('liquidTag')}
                     </span>
                   </div>
-                  <h3 className="text-cyan-950 text-[10.5px] font-bold uppercase tracking-wider">{t('availableBalance')}</h3>
-                  <div className="mt-0.5 text-lg sm:text-xl lg:text-2xl font-black text-cyan-950 tracking-tight whitespace-nowrap">
+                  <h3 className="text-cyan-950 text-[10px] font-bold uppercase tracking-wider leading-snug">{t('availableBalance')}</h3>
+                  <div className="mt-0.5 text-base sm:text-lg font-black text-cyan-950 tracking-tight leading-tight tabular-nums">
                     ₹{financials.availableBalance.toLocaleString('en-IN')}
                   </div>
                 </div>
-                <div className="mt-2.5 pt-2 border-t border-cyan-100/90 dark:border-cyan-900/60 flex items-center justify-between gap-2 text-[10px] sm:text-[10.5px] flex-nowrap">
+                <div className="mt-1.5 pt-1.5 border-t border-cyan-100/90 dark:border-cyan-900/60 flex items-center justify-between gap-x-1.5 gap-y-0.5 text-[10px] flex-wrap tabular-nums">
                   <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="Cash in Hand" aria-label="Cash in Hand">
-                    <Banknote className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <Banknote className="w-3 h-3 text-amber-600 shrink-0" />
                     <span className="font-black text-amber-700 dark:text-amber-400">₹{Math.round(financials.cashBalance).toLocaleString('en-IN')}</span>
                   </div>
                   <span className="text-slate-300 dark:text-slate-700 select-none">|</span>
                   <div className="flex items-center gap-1 whitespace-nowrap min-w-0" title="Online / Bank Balance" aria-label="Online / Bank Balance">
-                    <Smartphone className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                    <Smartphone className="w-3 h-3 text-indigo-600 shrink-0" />
                     <span className="font-black text-indigo-700 dark:text-indigo-300">₹{Math.round(financials.onlineBalance).toLocaleString('en-IN')}</span>
                   </div>
                 </div>
@@ -18006,21 +18006,21 @@ ${scheduleHighlights}
                   <section aria-label={activeMainMeta.workspaceTitle} className="min-w-0 flex flex-col">
                     <div className={cn(
                       "border-b border-slate-200 dark:border-slate-700/80 flex flex-wrap items-center justify-between",
-                      (activeTab === 'members' || activeTab === 'monthlyCollection' || activeTab === 'loans' || activeTab === 'reports') ? "px-4 py-2.5 gap-2" : "px-5 py-4 gap-3"
+                      (activeTab === 'members' || activeTab === 'monthlyCollection' || activeTab === 'loans' || activeTab === 'reports' || activeTab === 'financialInsights') ? "px-4 py-2.5 gap-2" : "px-5 py-4 gap-3"
                     )}>
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div className={cn(
                           'rounded-xl border flex items-center justify-center shrink-0',
-                          (activeTab === 'members' || activeTab === 'monthlyCollection' || activeTab === 'loans' || activeTab === 'reports') ? 'w-8 h-8' : 'w-9 h-9',
+                          (activeTab === 'members' || activeTab === 'monthlyCollection' || activeTab === 'loans' || activeTab === 'reports' || activeTab === 'financialInsights') ? 'w-8 h-8' : 'w-9 h-9',
                           mainTabThemes[activeMainMeta.id]?.iconIdle || 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
                         )}>
                           <activeMainMeta.icon className="w-4 h-4" />
                         </div>
                         <div className="min-w-0">
-                          <div className={cn("font-medium text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate", (activeTab === 'members' || activeTab === 'monthlyCollection' || activeTab === 'loans' || activeTab === 'reports') ? "text-[11px] leading-tight" : "text-xs")}>
+                          <div className={cn("font-medium text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate", (activeTab === 'members' || activeTab === 'monthlyCollection' || activeTab === 'loans' || activeTab === 'reports' || activeTab === 'financialInsights') ? "text-[11px] leading-tight" : "text-xs")}>
                             {activeMainMeta.groupLabel} · {activeTab === 'loans' && isAdmin ? (isKn ? '0.5% ಮಾಸಿಕ ಕಡಿಮೆಯಾಗುವ ಬಡ್ಡಿ' : '0.5% Monthly Reducing Rate') : activeMainMeta.sidebarMeta}
                           </div>
-                          <h2 className={cn("font-bold text-slate-900 dark:text-white tracking-tight truncate", (activeTab === 'members' || activeTab === 'monthlyCollection' || activeTab === 'loans' || activeTab === 'reports') ? "text-base leading-tight" : "text-lg")}>
+                          <h2 className={cn("font-bold text-slate-900 dark:text-white tracking-tight truncate", (activeTab === 'members' || activeTab === 'monthlyCollection' || activeTab === 'loans' || activeTab === 'reports' || activeTab === 'financialInsights') ? "text-base leading-tight" : "text-lg")}>
                             {activeMainMeta.workspaceTitle}
                           </h2>
                           {isAdmin && activeTab === 'members' && !isSmtpConfigured && (
@@ -18035,7 +18035,7 @@ ${scheduleHighlights}
                       {renderWorkspaceHeaderControls(activeTab)}
                     </div>
 
-                    <div className={cn("min-w-0 flex-1", (activeTab === 'members' || activeTab === 'monthlyCollection' || activeTab === 'loans' || activeTab === 'reports') ? "p-3 sm:p-4" : "p-4 sm:p-5 xl:p-6")}>
+                    <div className={cn("min-w-0 flex-1", (activeTab === 'members' || activeTab === 'monthlyCollection' || activeTab === 'loans' || activeTab === 'reports' || activeTab === 'financialInsights') ? "p-3 sm:p-4" : "p-4 sm:p-5 xl:p-6")}>
                       {renderWorkspaceBody()}
                     </div>
                   </section>

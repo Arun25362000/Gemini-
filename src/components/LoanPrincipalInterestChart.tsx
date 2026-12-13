@@ -352,34 +352,34 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
 
   return (
     <div className={cn(
-      "bg-gradient-to-r from-indigo-50/90 via-slate-50 to-white text-slate-900 rounded-3xl shadow-sm border-2 border-indigo-200/90 transition-all mb-6",
-      isExpanded ? "p-5 sm:p-6" : "px-5 py-3.5 sm:px-6 sm:py-4"
+      "bg-gradient-to-r from-indigo-50/90 via-slate-50 to-white text-slate-900 rounded-2xl shadow-xs border border-indigo-200/90 transition-all",
+      isExpanded ? "p-3 sm:p-3.5" : "px-3 py-2.5 sm:px-3.5 sm:py-2.5"
     )}>
       {/* Top Ribbon Header: Icon, Clickable Title to Collapse/Expand, Details, and Compact Dropdown */}
       <div className={cn(
-        "flex flex-col lg:flex-row lg:items-center justify-between gap-4",
-        isExpanded && "pb-4.5 border-b border-indigo-100/90"
+        "flex flex-col lg:flex-row lg:items-center justify-between gap-2.5",
+        isExpanded && "pb-2.5 border-b border-indigo-100/80"
       )}>
-        <div className="flex items-start sm:items-center gap-3.5">
+        <div className="flex items-start sm:items-center gap-2.5 min-w-0">
           {/* Header Icon container matching Monthly Collection Summary */}
           <button
             type="button"
             onClick={handleToggleExpanded}
             aria-expanded={isExpanded}
-            className="w-10 h-10 bg-indigo-600 rounded-2xl flex items-center justify-center text-white shrink-0 shadow-xs hover:scale-105 transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            className="w-8 h-8 bg-indigo-600 rounded-xl flex items-center justify-center text-white shrink-0 shadow-xs hover:scale-105 transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
             title={isExpanded ? knText("Collapse Recovery Analytics") : knText("Expand Recovery Analytics")}
           >
-            <IndianRupee className="w-5 h-5" />
+            <IndianRupee className="w-4 h-4" />
           </button>
 
-          <div>
+          <div className="min-w-0">
             {/* Clickable Title matching Loan Overview collapsible heading */}
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <button
                 type="button"
                 onClick={handleToggleExpanded}
                 aria-expanded={isExpanded}
-                className="font-bold text-base sm:text-lg text-slate-900 hover:text-indigo-600 transition-colors flex items-center gap-1.5 text-left cursor-pointer group select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg"
+                className="font-bold text-sm sm:text-base text-slate-900 hover:text-indigo-600 transition-colors flex items-center gap-1.5 text-left cursor-pointer group select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg"
                 title={isExpanded ? knText("Click to collapse") : knText("Click to expand")}
               >
                 <span>{knText('Principal vs. Interest Recovery Analytics')}</span>
@@ -388,96 +388,91 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
                   !isExpanded && "-rotate-90"
                 )} />
               </button>
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700 border border-indigo-200">
+              <span className="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-indigo-100 text-indigo-700 border border-indigo-200">
                 0.5% {knText('Monthly')}
               </span>
             </div>
 
             {isExpanded && (
-              <>
-                {/* Loan Repayment Counts placed directly under the ribbon title label */}
-                <div className="flex items-center gap-1.5 flex-nowrap shrink-0 mt-1.5 text-[11px] sm:text-xs">
+              <div className="flex items-center gap-x-2.5 gap-y-1 flex-wrap mt-1 text-[11px] font-medium">
+                {/* Loan Repayment Counts */}
+                <div className="flex items-center gap-1 flex-nowrap shrink-0">
                   <span className="font-bold text-slate-700">{knText(currentMonthShort)} {knText('Loan Payments')} -</span>
-                  <span className="flex items-center gap-1 font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs">
+                  <span className="flex items-center gap-1 font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-300 px-1.5 py-0.5 rounded text-[10.5px] shadow-2xs leading-none whitespace-nowrap">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 inline-block" />
                     {knText('Paid')}: {collectionCounts.loanPaidCount}
                   </span>
-                  <span className="flex items-center gap-1 font-bold text-amber-800 bg-amber-100/80 border border-amber-300 px-1.5 sm:px-2 py-0.5 rounded-md shadow-2xs">
+                  <span className="flex items-center gap-1 font-bold text-amber-800 bg-amber-100/80 border border-amber-300 px-1.5 py-0.5 rounded text-[10.5px] shadow-2xs leading-none whitespace-nowrap">
                     <span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block" />
                     {knText('Due')}: {collectionCounts.loanDueCount}
                   </span>
                 </div>
 
-                {/* Member Details: Member Name + L#, (LN-XXXXXX), and Sanctioned Date come below */}
-                <div className="flex items-center gap-2 sm:gap-3 flex-wrap text-[11px] sm:text-xs font-medium mt-1.5">
-                  {/* Member Name + L# */}
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="font-bold text-slate-800 text-xs sm:text-sm">
-                      {knName(stats.memberName)}
-                    </span>
-                    <span className="text-indigo-600 font-extrabold text-xs">
-                      L#{stats.loanSeqNum}
-                    </span>
-                    <span className="text-[11px] font-bold text-slate-400">
-                      (LN-{(stats.loan.id || '').slice(-6).toUpperCase()})
-                    </span>
-                  </div>
+                <span className="text-slate-300 hidden sm:inline select-none">•</span>
 
-                  <span className="text-slate-300 hidden sm:inline select-none">•</span>
-
-                  {/* Sanctioned Date */}
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200/90 shadow-2xs font-semibold text-[11px]">
+                {/* Member Name + L#, (LN-XXXXXX), and Sanctioned Date */}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="font-bold text-slate-800 text-xs">
+                    {knName(stats.memberName)}
+                  </span>
+                  <span className="text-indigo-600 font-extrabold text-[11px]">
+                    L#{stats.loanSeqNum}
+                  </span>
+                  <span className="text-[10.5px] font-bold text-slate-400">
+                    (LN-{(stats.loan.id || '').slice(-6).toUpperCase()})
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200/90 shadow-2xs font-semibold text-[10.5px] leading-none">
                     <span className="text-sky-600 font-medium">{knText('Sanctioned Date:')}</span>
                     <span className="font-bold text-sky-900">{knText(stats.sanctionedDateStr)}</span>
                   </span>
                 </div>
-              </>
+              </div>
             )}
           </div>
         </div>
 
         {!isExpanded && (
-          <p className="text-[11px] sm:text-xs text-slate-500 font-semibold tabular-nums lg:text-right">
+          <p className="text-[11px] text-slate-500 font-semibold tabular-nums lg:text-right">
             {knText(currentMonthShort)}: {knText('Paid')} {collectionCounts.loanPaidCount} • {knText('Due')} {collectionCounts.loanDueCount} • {activeLoans.length} {knText('Active')}
           </p>
         )}
 
         {/* Loan Member Traverser (1/X) & Compact Dropdown */}
         {isExpanded && (
-          <div className="flex items-center gap-2 self-stretch lg:self-auto shrink-0 flex-wrap sm:flex-nowrap">
+          <div className="flex items-center gap-1.5 self-stretch lg:self-auto shrink-0 flex-wrap sm:flex-nowrap">
           {/* Previous / Next buttons traversing across active loans */}
-          <div className="flex items-center bg-white border-2 border-indigo-200/90 rounded-xl shadow-2xs overflow-hidden shrink-0 h-[38px]">
+          <div className="flex items-center bg-white border border-indigo-200/90 rounded-xl shadow-2xs overflow-hidden shrink-0 h-8">
             <button
               type="button"
               onClick={handlePrevLoan}
-              className="px-2 h-full hover:bg-indigo-50 text-slate-500 hover:text-indigo-600 transition-colors border-r border-indigo-200/90 disabled:opacity-40 cursor-pointer flex items-center justify-center"
+              className="px-1.5 h-full hover:bg-indigo-50 text-slate-500 hover:text-indigo-600 transition-colors border-r border-indigo-200/90 disabled:opacity-40 cursor-pointer flex items-center justify-center"
               title={knText("Previous Active Loan Member")}
             >
-              <ChevronLeft className="w-4 h-4" />
+              <ChevronLeft className="w-3.5 h-3.5" />
             </button>
-            <span className="px-2.5 text-[11px] font-bold text-slate-700 select-none whitespace-nowrap">
+            <span className="px-2 text-[11px] font-bold text-slate-700 select-none whitespace-nowrap tabular-nums">
               {currentLoanIndex + 1} / {activeLoans.length}
             </span>
             <button
               type="button"
               onClick={handleNextLoan}
-              className="px-2 h-full hover:bg-indigo-50 text-slate-500 hover:text-indigo-600 transition-colors disabled:opacity-40 cursor-pointer flex items-center justify-center"
+              className="px-1.5 h-full hover:bg-indigo-50 text-slate-500 hover:text-indigo-600 transition-colors disabled:opacity-40 cursor-pointer flex items-center justify-center"
               title={knText("Next Active Loan Member")}
             >
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>
 
           {/* Compact Dropdown: Member name on left, colored box status right-aligned */}
-          <div className="relative flex-1 min-w-[200px] sm:min-w-[240px] lg:min-w-[260px]">
+          <div className="relative flex-1 min-w-[180px] sm:min-w-[220px] lg:min-w-[240px]">
             {/* Dropdown Trigger Button */}
             <button
               type="button"
               onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-              className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2 bg-white hover:bg-slate-50 border-2 border-indigo-200/90 hover:border-indigo-300 rounded-xl shadow-2xs transition-all text-left text-xs font-bold text-slate-800 cursor-pointer"
+              className="w-full h-8 flex items-center justify-between gap-2 px-2.5 bg-white hover:bg-slate-50 border border-indigo-200/90 hover:border-indigo-300 rounded-xl shadow-2xs transition-all text-left text-xs font-bold text-slate-800 cursor-pointer"
               title={knText("Select Active Loan Member")}
             >
-              <div className="flex items-center gap-2 min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
                 <span className="truncate text-slate-900 font-bold">
                   {knName(stats.memberName)}
                 </span>
@@ -486,7 +481,7 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
                 </span>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 {renderStatusBadge(stats.currentMonthStatus)}
                 <ChevronDown className={cn("w-3.5 h-3.5 text-slate-400 transition-transform duration-200", isDropdownOpen && "rotate-180")} />
               </div>
@@ -580,69 +575,75 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
 
       {isExpanded && (
         <>
-          {/* 4 Cards Ribbon matching Monthly Collection / Loan Repayment color and pattern */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5 mt-4 sm:mt-5">
+          {/* 4 Compact Cards matching Monthly Collection Summary layout & density */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 mt-2.5">
         {/* Card 1: Principal (Purple) */}
-        <div className="bg-gradient-to-br from-purple-50/90 via-purple-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-purple-200/90 hover:border-purple-400 hover:shadow-md hover:shadow-purple-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
+        <div className="bg-gradient-to-br from-purple-50/90 via-purple-50/40 to-white p-2.5 sm:p-3 rounded-xl shadow-2xs border border-purple-200/90 hover:border-purple-400 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
           <div>
-            <div className="flex items-center justify-between gap-1.5 mb-2.5">
-              <div className="w-7.5 h-7.5 rounded-xl bg-purple-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                <CreditCard className="w-4 h-4" />
+            <div className="flex items-center justify-between gap-1.5 mb-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <div className="w-6 h-6 rounded-lg bg-purple-600 text-white shadow-2xs flex items-center justify-center shrink-0">
+                  <CreditCard className="w-3.5 h-3.5" />
+                </div>
+                <h4 className="text-purple-950 text-[10.5px] font-bold uppercase tracking-wider truncate">{knText('Principal')}</h4>
               </div>
-              <span className="text-[10px] font-bold text-purple-700 bg-purple-100/90 border border-purple-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
+              <span className="text-[9.5px] font-bold text-purple-700 bg-purple-100/90 border border-purple-200 px-1.5 py-0.5 rounded uppercase tracking-wider whitespace-nowrap shrink-0">
                 {knText('Sanctioned')}
               </span>
             </div>
-            <h4 className="text-purple-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">{knText('Principal')}</h4>
-            <div className="mt-0.5 text-xl sm:text-2xl font-black text-purple-950 tracking-tight truncate">
+            <div className="text-lg sm:text-xl font-black text-purple-950 tracking-tight leading-tight truncate tabular-nums">
               ₹{stats.sanctionedAmount.toLocaleString('en-IN')}
             </div>
           </div>
-          <div className="mt-2.5 pt-2 border-t border-purple-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+          <div className="mt-1.5 pt-1.5 border-t border-purple-100/90 flex items-center justify-between gap-2 text-[10px] flex-nowrap">
             <span className="font-semibold text-slate-500 whitespace-nowrap">{knText('Tenure')}:</span>
-            <span className="font-bold text-purple-700 whitespace-nowrap">{stats.totalTenure} {knText('Mo')} • 0.5%</span>
+            <span className="font-bold text-purple-700 whitespace-nowrap tabular-nums">{stats.totalTenure} {knText('Mo')} • 0.5%</span>
           </div>
         </div>
 
         {/* Card 2: Total Paid (Emerald) */}
-        <div className="bg-gradient-to-br from-emerald-50/90 via-emerald-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-emerald-200/90 hover:border-emerald-400 hover:shadow-md hover:shadow-emerald-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
+        <div className="bg-gradient-to-br from-emerald-50/90 via-emerald-50/40 to-white p-2.5 sm:p-3 rounded-xl shadow-2xs border border-emerald-200/90 hover:border-emerald-400 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
           <div>
-            <div className="flex items-center justify-between gap-1.5 mb-2.5">
-              <div className="w-7.5 h-7.5 rounded-xl bg-emerald-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                <CheckCircle2 className="w-4 h-4" />
+            <div className="flex items-center justify-between gap-1.5 mb-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <div className="w-6 h-6 rounded-lg bg-emerald-600 text-white shadow-2xs flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                </div>
+                <h4 className="text-emerald-950 text-[10.5px] font-bold uppercase tracking-wider truncate">{knText('Total Paid')}</h4>
               </div>
-              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
+              <span className="text-[9.5px] font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-200 px-1.5 py-0.5 rounded uppercase tracking-wider whitespace-nowrap shrink-0 tabular-nums">
                 {stats.totalMonthsPaid}/{stats.totalTenure}
               </span>
             </div>
-            <h4 className="text-emerald-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">{knText('Total Paid')}</h4>
-            <div className="mt-0.5 text-xl sm:text-2xl font-black text-emerald-700 tracking-tight truncate">
+            <div className="text-lg sm:text-xl font-black text-emerald-700 tracking-tight leading-tight truncate tabular-nums">
               ₹{stats.totalPaid.toLocaleString('en-IN')}
             </div>
           </div>
-          <div className="mt-2.5 pt-2 border-t border-emerald-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+          <div className="mt-1.5 pt-1.5 border-t border-emerald-100/90 flex items-center justify-between gap-2 text-[10px] flex-nowrap tabular-nums">
             <span className="font-semibold text-slate-500 whitespace-nowrap">{knText('Prin')}: ₹{stats.repaidPrincipal.toLocaleString('en-IN')}</span>
             <span className="font-bold text-emerald-700 whitespace-nowrap">{knText('Int')}: ₹{stats.repaidInterest.toLocaleString('en-IN')}</span>
           </div>
         </div>
 
         {/* Card 3: Next Installment (Indigo) */}
-        <div className="bg-gradient-to-br from-indigo-50/90 via-indigo-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-indigo-200/90 hover:border-indigo-400 hover:shadow-md hover:shadow-indigo-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
+        <div className="bg-gradient-to-br from-indigo-50/90 via-indigo-50/40 to-white p-2.5 sm:p-3 rounded-xl shadow-2xs border border-indigo-200/90 hover:border-indigo-400 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
           <div>
-            <div className="flex items-center justify-between gap-1.5 mb-2.5">
-              <div className="w-7.5 h-7.5 rounded-xl bg-indigo-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                <Calendar className="w-4 h-4" />
+            <div className="flex items-center justify-between gap-1.5 mb-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <div className="w-6 h-6 rounded-lg bg-indigo-600 text-white shadow-2xs flex items-center justify-center shrink-0">
+                  <Calendar className="w-3.5 h-3.5" />
+                </div>
+                <h4 className="text-indigo-950 text-[10.5px] font-bold uppercase tracking-wider truncate">{knText('Next Installment')}</h4>
               </div>
-              <span className="text-[10px] font-bold text-indigo-700 bg-indigo-100/90 border border-indigo-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
+              <span className="text-[9.5px] font-bold text-indigo-700 bg-indigo-100/90 border border-indigo-200 px-1.5 py-0.5 rounded uppercase tracking-wider whitespace-nowrap shrink-0 tabular-nums">
                 {stats.nextInstallmentNumber}/{stats.totalTenure}
               </span>
             </div>
-            <h4 className="text-indigo-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">{knText('Next Installment')}</h4>
-            <div className="mt-0.5 text-xl sm:text-2xl font-black text-indigo-700 tracking-tight truncate">
+            <div className="text-lg sm:text-xl font-black text-indigo-700 tracking-tight leading-tight truncate tabular-nums">
               ₹{stats.nextTotalAmount.toLocaleString('en-IN')}
             </div>
           </div>
-          <div className="mt-2.5 pt-2 border-t border-indigo-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+          <div className="mt-1.5 pt-1.5 border-t border-indigo-100/90 flex items-center justify-between gap-2 text-[10px] flex-nowrap tabular-nums">
             <span
               className="font-semibold text-slate-500 whitespace-nowrap truncate"
               title={stats.isStartsNextMonth ? knText('Starts Next Month') : `${knText('Due')}: ${knText(stats.nextPaymentDateStr)}`}
@@ -656,22 +657,24 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
         </div>
 
         {/* Card 4: Outstanding Balance (Rose) */}
-        <div className="bg-gradient-to-br from-rose-50/90 via-rose-50/40 to-white p-3.5 sm:p-4 rounded-2xl shadow-xs border-2 border-rose-200/90 hover:border-rose-400 hover:shadow-md hover:shadow-rose-100/50 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
+        <div className="bg-gradient-to-br from-rose-50/90 via-rose-50/40 to-white p-2.5 sm:p-3 rounded-xl shadow-2xs border border-rose-200/90 hover:border-rose-400 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
           <div>
-            <div className="flex items-center justify-between gap-1.5 mb-2.5">
-              <div className="w-7.5 h-7.5 rounded-xl bg-rose-600 text-white shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                <AlertCircle className="w-4 h-4" />
+            <div className="flex items-center justify-between gap-1.5 mb-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <div className="w-6 h-6 rounded-lg bg-rose-600 text-white shadow-2xs flex items-center justify-center shrink-0">
+                  <AlertCircle className="w-3.5 h-3.5" />
+                </div>
+                <h4 className="text-rose-950 text-[10.5px] font-bold uppercase tracking-wider truncate">{knText('Outstanding Balance')}</h4>
               </div>
-              <span className="text-[10px] font-bold text-rose-700 bg-rose-100/90 border border-rose-200 px-2 py-0.5 rounded-md uppercase tracking-wider whitespace-nowrap shrink-0">
+              <span className="text-[9.5px] font-bold text-rose-700 bg-rose-100/90 border border-rose-200 px-1.5 py-0.5 rounded uppercase tracking-wider whitespace-nowrap shrink-0">
                 {knText('Pending')}
               </span>
             </div>
-            <h4 className="text-rose-950 text-[10.5px] font-bold uppercase tracking-wider line-clamp-1">{knText('Outstanding Balance')}</h4>
-            <div className="mt-0.5 text-xl sm:text-2xl font-black text-rose-700 tracking-tight truncate">
+            <div className="text-lg sm:text-xl font-black text-rose-700 tracking-tight leading-tight truncate tabular-nums">
               ₹{stats.remainingPrincipal.toLocaleString('en-IN')}
             </div>
           </div>
-          <div className="mt-2.5 pt-2 border-t border-rose-100/90 flex items-center justify-between gap-2 text-[10.5px] flex-nowrap">
+          <div className="mt-1.5 pt-1.5 border-t border-rose-100/90 flex items-center justify-between gap-2 text-[10px] flex-nowrap tabular-nums">
             <span className="font-semibold text-slate-500 whitespace-nowrap">{knText('Balance')}:</span>
             <span className="font-bold text-rose-700 whitespace-nowrap">{stats.remainingInstallmentsCount} {knText('EMIs Left')}</span>
           </div>
@@ -679,15 +682,15 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
       </div>
 
       {/* Dynamic Principal Repayment Progress Bar with Color Gradient (Orange 0% to Green 100%) */}
-      <div className="mt-5 pt-4.5 border-t border-indigo-100/90">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
+      <div className="mt-2.5 pt-2.5 border-t border-indigo-100/90">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 mb-1.5">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
               <TrendingUp className="w-3.5 h-3.5 text-indigo-600" />
               {knText('Principal Recovery Progress')}
             </span>
             <span className={cn(
-              "text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border shadow-2xs",
+              "text-[10px] font-extrabold px-2 py-0.5 rounded-full border shadow-2xs leading-none",
               stats.percentRepaid >= 100 
                 ? "bg-emerald-50 text-emerald-800 border-emerald-300"
                 : stats.percentRepaid >= 50
@@ -697,7 +700,7 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
               {stats.percentRepaid >= 100 ? `${knText('Fully Repaid')} (100%)` : `${stats.percentRepaid.toFixed(1)}% ${knText('Repaid')}`}
             </span>
           </div>
-          <div className="text-[11px] sm:text-xs text-slate-600 font-medium flex items-center gap-2">
+          <div className="text-[11px] text-slate-600 font-medium flex items-center gap-2 tabular-nums">
             <span>
               {knText('Repaid')}: <strong className="text-emerald-700 font-bold">₹{stats.repaidPrincipalAllTime.toLocaleString('en-IN')}</strong>
             </span>
@@ -705,7 +708,7 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
         </div>
 
         {/* Progress Bar Track with Gradient Fill from Orange (0%) to Green (100%) */}
-        <div className="relative w-full h-3.5 sm:h-4 bg-slate-200/80 rounded-full overflow-hidden p-0.5 border border-slate-300/70 shadow-inner">
+        <div className="relative w-full h-2.5 sm:h-3 bg-slate-200/80 rounded-full overflow-hidden p-0.5 border border-slate-300/70 shadow-inner">
           <div 
             className="h-full rounded-full transition-all duration-700 ease-out bg-gradient-to-r from-orange-500 via-amber-400 to-emerald-500 shadow-xs relative"
             style={{ width: `${Math.max(stats.percentRepaid, stats.percentRepaid > 0 ? 2 : 0)}%` }}
@@ -716,7 +719,7 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
         </div>
 
         {/* Milestone Percentage Indicators */}
-        <div className="flex justify-between items-center text-[10px] text-slate-400 font-semibold mt-1.5 px-0.5 select-none">
+        <div className="flex justify-between items-center text-[9.5px] text-slate-400 font-semibold mt-1 px-0.5 select-none">
           <span className="text-orange-600 font-bold">0% ({knText('Sanctioned')})</span>
           <span className="hidden sm:inline">25%</span>
           <span>50%</span>
