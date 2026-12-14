@@ -13834,10 +13834,10 @@ ${scheduleHighlights}
                             </div>
                           </div>
 
-                          {/* KPI 4: Outstanding Balance */}
+                          {/* KPI 4: Loan Due */}
                           <div className="px-3 sm:px-3.5 py-2.5 sm:py-3 hover:bg-rose-50/30 dark:hover:bg-rose-950/20 transition-colors flex flex-col justify-between min-w-0">
                             <div className="flex items-center justify-between gap-1.5 min-w-0">
-                              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 truncate">Outstanding Balance</span>
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 truncate">Loan Due</span>
                               <AlertCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
                             </div>
                             <div className="mt-1 min-w-0">

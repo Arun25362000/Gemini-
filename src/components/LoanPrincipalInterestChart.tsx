@@ -367,7 +367,7 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
             onClick={handleToggleExpanded}
             aria-expanded={isExpanded}
             className="w-8 h-8 bg-indigo-600 rounded-xl flex items-center justify-center text-white shrink-0 shadow-xs hover:scale-105 transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-            title={isExpanded ? knText("Collapse Recovery Analytics") : knText("Expand Recovery Analytics")}
+            title={isExpanded ? knText("Collapse Member Loan Analytics") : knText("Expand Member Loan Analytics")}
           >
             <IndianRupee className="w-4 h-4" />
           </button>
@@ -382,7 +382,7 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
                 className="font-bold text-sm sm:text-base text-slate-900 hover:text-indigo-600 transition-colors flex items-center gap-1.5 text-left cursor-pointer group select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg"
                 title={isExpanded ? knText("Click to collapse") : knText("Click to expand")}
               >
-                <span>{knText('Principal vs. Interest Recovery Analytics')}</span>
+                <span>{knText('Member Loan Analytics')}</span>
                 <ChevronDown className={cn(
                   "w-4 h-4 text-indigo-500 group-hover:text-indigo-600 transition-transform duration-200 shrink-0",
                   !isExpanded && "-rotate-90"
@@ -625,7 +625,7 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
           </div>
         </div>
 
-        {/* Card 3: Next Installment (Indigo) */}
+        {/* Card 3: Next EMI (Indigo) */}
         <div className="bg-gradient-to-br from-indigo-50/90 via-indigo-50/40 to-white p-2.5 sm:p-3 rounded-xl shadow-2xs border border-indigo-200/90 hover:border-indigo-400 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
           <div>
             <div className="flex items-center justify-between gap-1.5 mb-1">
@@ -633,7 +633,7 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
                 <div className="w-6 h-6 rounded-lg bg-indigo-600 text-white shadow-2xs flex items-center justify-center shrink-0">
                   <Calendar className="w-3.5 h-3.5" />
                 </div>
-                <h4 className="text-indigo-950 text-[10.5px] font-bold uppercase tracking-wider truncate">{knText('Next Installment')}</h4>
+                <h4 className="text-indigo-950 text-[10.5px] font-bold uppercase tracking-wider truncate">{knText('Next EMI')}</h4>
               </div>
               <span className="text-[9.5px] font-bold text-indigo-700 bg-indigo-100/90 border border-indigo-200 px-1.5 py-0.5 rounded uppercase tracking-wider whitespace-nowrap shrink-0 tabular-nums">
                 {stats.nextInstallmentNumber}/{stats.totalTenure}
@@ -656,7 +656,7 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
           </div>
         </div>
 
-        {/* Card 4: Outstanding Balance (Rose) */}
+        {/* Card 4: Loan Due (Rose) */}
         <div className="bg-gradient-to-br from-rose-50/90 via-rose-50/40 to-white p-2.5 sm:p-3 rounded-xl shadow-2xs border border-rose-200/90 hover:border-rose-400 transition-all flex flex-col justify-between group relative overflow-hidden min-w-0">
           <div>
             <div className="flex items-center justify-between gap-1.5 mb-1">
@@ -664,7 +664,7 @@ export const LoanPrincipalInterestChart: React.FC<LoanPrincipalInterestChartProp
                 <div className="w-6 h-6 rounded-lg bg-rose-600 text-white shadow-2xs flex items-center justify-center shrink-0">
                   <AlertCircle className="w-3.5 h-3.5" />
                 </div>
-                <h4 className="text-rose-950 text-[10.5px] font-bold uppercase tracking-wider truncate">{knText('Outstanding Balance')}</h4>
+                <h4 className="text-rose-950 text-[10.5px] font-bold uppercase tracking-wider truncate">{knText('Loan Due')}</h4>
               </div>
               <span className="text-[9.5px] font-bold text-rose-700 bg-rose-100/90 border border-rose-200 px-1.5 py-0.5 rounded uppercase tracking-wider whitespace-nowrap shrink-0">
                 {knText('Pending')}
