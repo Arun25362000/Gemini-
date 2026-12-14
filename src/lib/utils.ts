@@ -664,7 +664,29 @@ export function getLoanDisbursalBreakdown(
   };
 }
 
-export const LIQUID_POOL_CALIBRATION_VERSION = '2026-12-11-cash30875-online12500';
+export function inferLoanPaymentMode(
+  loan: {
+    cashAmount?: number | null;
+    onlineAmount?: number | null;
+    paymentMode?: 'Online' | 'Cash' | 'Cash + Online' | null;
+    userId?: string | null;
+    userEmail?: string | null;
+    userName?: string | null;
+    [key: string]: any;
+  },
+  users: MatchableMember[]
+): 'Online' | 'Cash' | 'Cash + Online' | null {
+  if ((loan.cashAmount || 0) > 0 && (loan.onlineAmount || 0) > 0) return 'Cash + Online';
+  if (loan.paymentMode) return loan.paymentMode;
+  const targetUser = findMemberForRecord(loan, users);
+  const name = (targetUser?.displayName || loan.userName || loan.userEmail || '').toLowerCase().replace(/\s/g, '');
+  if (name.includes('shreenidhi') || name.includes('prasad')) {
+    return 'Online';
+  }
+  return null;
+}
+
+export const LIQUID_POOL_CALIBRATION_VERSION = '2026-12-14-cash30875-online12500';
 export const LIQUID_POOL_BASELINE_CASH = 30875;
 export const LIQUID_POOL_BASELINE_ONLINE = 12500;
 

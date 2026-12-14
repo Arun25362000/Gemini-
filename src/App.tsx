@@ -190,6 +190,7 @@ import {
   formatExcelPhoneValue,
   parseJoinDateParts,
   getLoanDisbursalBreakdown,
+  inferLoanPaymentMode,
   LIQUID_POOL_CALIBRATION_VERSION,
   LIQUID_POOL_BASELINE_CASH,
   LIQUID_POOL_BASELINE_ONLINE,
@@ -733,7 +734,14 @@ export default function App() {
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [liquidPoolCalibration, setLiquidPoolCalibration] = useState<LiquidPoolCalibration | null>(() => {
     try {
-      const raw = localStorage.getItem(`unnati_liquid_pool_calib_${LIQUID_POOL_CALIBRATION_VERSION}`);
+      const currentKey = `unnati_liquid_pool_calib_${LIQUID_POOL_CALIBRATION_VERSION}`;
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('unnati_liquid_pool_calib_') && k !== currentKey) {
+          localStorage.removeItem(k);
+        }
+      }
+      const raw = localStorage.getItem(currentKey);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (parsed?.version === LIQUID_POOL_CALIBRATION_VERSION) {
@@ -2746,9 +2754,10 @@ export default function App() {
         contributions,
         loanPayments,
         loans,
-        calibration: liquidPoolCalibration
+        calibration: liquidPoolCalibration,
+        inferLoanMode: (l) => inferLoanPaymentMode(l, allUsers)
       });
-    }, [contributions, loanPayments, loans, liquidPoolCalibration]);
+    }, [contributions, loanPayments, loans, liquidPoolCalibration, allUsers]);
 
   const calculateLoanRemainingTotal = (l: Loan, payments: LoanPayment[]) => {
     const paidPayments = payments.filter(p => p.status === 'paid');
@@ -3979,10 +3988,11 @@ export default function App() {
         }
 
         // Fetch authoritative server state directly before locking the baseline offset
-        const [contribsServerSnap, loansServerSnap, loanPaymentsServerSnap] = await Promise.all([
+        const [contribsServerSnap, loansServerSnap, loanPaymentsServerSnap, usersServerSnap] = await Promise.all([
           getDocsFromServer(collection(db, 'contributions')),
           getDocsFromServer(collection(db, 'loans')),
-          getDocsFromServer(collection(db, 'loanPayments'))
+          getDocsFromServer(collection(db, 'loanPayments')),
+          getDocsFromServer(collection(db, 'users'))
         ]);
 
         const serverContribs = contribsServerSnap.docs.map(d =>
@@ -3996,11 +4006,15 @@ export default function App() {
             sanitizeLoanPayment({ ...d.data(), id: d.id } as LoanPayment)
           )
         );
+        const serverUsers = usersServerSnap.docs.map(d =>
+          sanitizeUserProfile({ ...d.data(), id: d.id } as UserProfile)
+        );
 
         const serverStats = computeFinancialPoolStats({
           contributions: serverContribs,
           loanPayments: serverLoanPayments,
-          loans: serverLoans
+          loans: serverLoans,
+          inferLoanMode: (l) => inferLoanPaymentMode(l, serverUsers)
         });
 
         const cashOffset = LIQUID_POOL_BASELINE_CASH - serverStats.rawCashBalance;
@@ -4051,14 +4065,7 @@ export default function App() {
   ]);
 
   const getInferredPaymentMode = (l: Loan): 'Online' | 'Cash' | 'Cash + Online' | null => {
-    if ((l.cashAmount || 0) > 0 && (l.onlineAmount || 0) > 0) return 'Cash + Online';
-    if (l.paymentMode) return l.paymentMode;
-    const targetUser = findMemberForRecord(l, allUsers);
-    const name = (targetUser?.displayName || l.userName || l.userEmail || '').toLowerCase().replace(/\s/g, '');
-    if (name.includes('shreenidhi') || name.includes('prasad')) {
-      return 'Online';
-    }
-    return null;
+    return inferLoanPaymentMode(l, allUsers);
   };
 
   // --- One-time Data Migration for Existing Loans ---
