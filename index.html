@@ -23,32 +23,28 @@
 
       // Emergency cache clear if app is stuck - check this FIRST
       if (window.location.search.includes('reset=true')) {
-        console.log('Resetting application...');
-        if ('serviceWorker' in navigator) {
-          navigator.serviceWorker.getRegistrations().then(registrations => {
-            for (const registration of registrations) registration.unregister();
-          });
-        }
-        if ('caches' in window) {
-          caches.keys().then(names => {
-            for (let name of names) {
-              caches.open(name).then(cache => {
-                cache.delete('/u-logo.png');
-                cache.delete('/logo.png');
-                cache.delete('/identity-unnati-final.png');
-                cache.delete('/brand-unnati-official.png');
-              });
-              caches.delete(name);
+        (async function() {
+          try {
+            if ('serviceWorker' in navigator) {
+              var registrations = await navigator.serviceWorker.getRegistrations();
+              await Promise.all(registrations.map(function(reg) { return reg.unregister(); }));
             }
-          });
-        }
-        localStorage.clear();
-        sessionStorage.clear();
-        // Clear cookies
-        document.cookie.split(";").forEach(function(c) { 
-          document.cookie = c.replace(/^ +/, "").replace(/=.*/, "=;expires=" + new Date().toUTCString() + ";path=/"); 
-        });
-        window.location.href = window.location.origin;
+          } catch (e) {}
+          try {
+            if ('caches' in window) {
+              var names = await caches.keys();
+              await Promise.all(names.map(function(name) { return caches.delete(name); }));
+            }
+          } catch (e) {}
+          try { localStorage.clear(); } catch (e) {}
+          try { sessionStorage.clear(); } catch (e) {}
+          try {
+            document.cookie.split(';').forEach(function(c) {
+              document.cookie = c.replace(/^ +/, '').replace(/=.*/, '=;expires=' + new Date().toUTCString() + ';path=/');
+            });
+          } catch (e) {}
+          window.location.replace(window.location.origin + '/?v=' + Date.now());
+        })();
       }
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
