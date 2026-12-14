@@ -2326,8 +2326,8 @@ export default function App() {
 
     if (memberSortConfig.field) {
       items = [...items].sort((a, b) => {
-        const aContribs = contributions.filter(c => isContribMatchUser(c, a));
-        const bContribs = contributions.filter(c => isContribMatchUser(c, b));
+        const aContribs = contributions.filter(c => isRecordMatchMember(c, a, allUsers));
+        const bContribs = contributions.filter(c => isRecordMatchMember(c, b, allUsers));
         
         switch (memberSortConfig.field) {
           case 'name': {
@@ -2394,7 +2394,7 @@ export default function App() {
         return false;
       }
       const userContribs = contributions.filter(c => 
-        isContribMatchUser(c, u) &&
+        isRecordMatchMember(c, u, allUsers) &&
         c.year >= 2026
       );
       const paidThisMonth = userContribs.some(c => c.month === currentMonth && c.year === currentYear && (c.status === 'paid' || !c.status));
@@ -12037,7 +12037,7 @@ ${scheduleHighlights}
                   <tbody className="divide-y divide-slate-100">
                     {sortedMembers.map((u, idx) => {
                       const userContribs = contributions.filter(c => 
-                        isContribMatchUser(c, u) && c.year >= 2026
+                        isRecordMatchMember(c, u, allUsers) && c.year >= 2026
                       );
                       const totalPaid = userContribs.reduce((acc, c) => acc + c.amount, 0);
                       const paidThisMonth = userContribs.some(c => c.month === currentMonth && c.year === currentYear);
@@ -12552,7 +12552,7 @@ ${scheduleHighlights}
               />
               {sortedMembers.map((u, idx) => {
                 const userContribs = contributions.filter(c => 
-                  isContribMatchUser(c, u) && c.year >= 2026
+                  isRecordMatchMember(c, u, allUsers) && c.year >= 2026
                 );
                 const totalPaid = userContribs.reduce((acc, c) => acc + c.amount, 0);
                 const paidThisMonth = userContribs.some(c => c.month === currentMonth && c.year === currentYear);

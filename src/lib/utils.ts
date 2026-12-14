@@ -361,6 +361,7 @@ type MatchableMember = {
   displayName?: string | null;
   userName?: string | null;
   phoneNumber?: string | null;
+  joinDate?: string | null;
 };
 
 type MatchableRecord = {
@@ -370,7 +371,16 @@ type MatchableRecord = {
   userName?: string | null;
   displayName?: string | null;
   phoneNumber?: string | null;
+  year?: any;
+  month?: any;
+  timestamp?: any;
 };
+
+function getNumericJoinDateRank(joinDate?: string | null): number {
+  const parts = parseJoinDateParts(joinDate);
+  if (!parts) return 20260101;
+  return parts.year * 10000 + parts.month * 100 + parts.day;
+}
 
 /**
  * Finds the exact member from allUsers that owns a contribution, loan, or payment record,
@@ -416,10 +426,10 @@ export function findMemberForRecord<T extends MatchableMember>(
           const aHasUid = a.uid && !String(a.uid).includes('@') ? 0 : 1;
           const bHasUid = b.uid && !String(b.uid).includes('@') ? 0 : 1;
           if (aHasUid !== bHasUid) return aHasUid - bHasUid;
-          const aStart = getMemberContributionStart((a as any).joinDate).startYear;
-          const bStart = getMemberContributionStart((b as any).joinDate).startYear;
+          const aStart = getMemberContributionStart(a.joinDate).startYear;
+          const bStart = getMemberContributionStart(b.joinDate).startYear;
           if (aStart !== bStart) return aStart - bStart;
-          return String((a as any).joinDate || '9999').localeCompare(String((b as any).joinDate || '9999'));
+          return getNumericJoinDateRank(a.joinDate) - getNumericJoinDateRank(b.joinDate);
         });
         return sortedMatches[0];
       }
@@ -502,20 +512,37 @@ export function isRecordMatchMember(
       const aHasUid = a.uid && !String(a.uid).includes('@') ? 0 : 1;
       const bHasUid = b.uid && !String(b.uid).includes('@') ? 0 : 1;
       if (aHasUid !== bHasUid) return aHasUid - bHasUid;
-      const aStart = getMemberContributionStart((a as any).joinDate).startYear;
-      const bStart = getMemberContributionStart((b as any).joinDate).startYear;
+      const aStart = getMemberContributionStart(a.joinDate).startYear;
+      const bStart = getMemberContributionStart(b.joinDate).startYear;
       if (aStart !== bStart) return aStart - bStart;
-      return String((a as any).joinDate || '9999').localeCompare(String((b as any).joinDate || '9999'));
+      return getNumericJoinDateRank(a.joinDate) - getNumericJoinDateRank(b.joinDate);
     });
     const targetKey = getMemberIdentifier(targetUser);
     const firstKey = getMemberIdentifier(sortedSameEmail[0]);
-    return Boolean(targetKey && firstKey && targetKey === firstKey);
+    if (!(targetKey && firstKey && targetKey === firstKey)) {
+      return false;
+    }
   }
 
-  // Unique email: if record carries an explicit non-email userId that mismatches BOTH uid and docId
-  // and targetUser already has a uid (authenticated), be careful not to steal another doc if userName explicitly mismatches
-  if (recName && targetName && recName !== targetName && recId && !recId.includes('@') && targetUid && recId !== targetUid && targetDocId !== recId) {
+  // Even when only one active member currently holds this email (e.g. legacy deleted/stale member or pre-sync cache):
+  // 1) Never steal a record carrying a distinct non-email member ID when targetUser has its own ID
+  if (recId && !recId.includes('@') && (targetUid || targetDocId) && recId !== targetUid && recId !== targetDocId) {
     return false;
+  }
+
+  // 2) Never attribute a record labeled for a different member name to a newly added / distinct member
+  if (recName && targetName && recName !== targetName && !isGururajMember(targetUser as any)) {
+    return false;
+  }
+
+  // 3) For members whose contribution start year is later than the record's year (e.g. post-Dec 10 member starting Jan next year),
+  // never attribute prior-year email-only records unless explicitly matched by ID above or exact name.
+  const recYear = resolveRecordYear(record);
+  if (recYear > 0 && targetUser.joinDate) {
+    const { startYear } = getMemberContributionStart(targetUser.joinDate);
+    if (recYear < startYear && (!recName || !targetName || recName !== targetName)) {
+      return false;
+    }
   }
 
   return true;
